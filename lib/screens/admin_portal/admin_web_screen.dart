@@ -37,83 +37,47 @@ class _AdminWebScreenState extends State<AdminWebScreen> {
     _check();
   }
 
-  Future<void> _check() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      if (!mounted) return;
-      setState(() {
-        _checking = false;
-        _authorized = false;
-        _deniedWhileSignedIn = false;
-      });
-      return;
+  /// Wait for Firebase Auth persistence restore on web (currentUser alone can
+  /// still be null briefly). Never block longer than [timeout].
+  Future<User?> _waitForAuthUser({
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    final existing = FirebaseAuth.instance.currentUser;
+    if (existing != null) return existing;
+
+    final completer = Completer<User?>();
+    StreamSubscription<User?>? sub;
+    Timer? timer;
+
+    void complete(User? user) {
+      if (!completer.isCompleted) completer.complete(user);
     }
+
     try {
-      unawaited(RolePermissionsService.ensureDefaults());
-
-      Set<UserRole> roles;
-      try {
-        roles = await UserService.getCurrentRoles()
-            .timeout(const Duration(seconds: 10));
-      } catch (e) {
-        debugPrint('AdminWebScreen roles: $e');
-        // Dernier recours : isAdmin() seul (même timeout).
-        try {
-          final isAdmin = await UserService.isAdmin()
-              .timeout(const Duration(seconds: 5));
-          roles = isAdmin ? {UserRole.admin} : const <UserRole>{};
-        } catch (_) {
-          roles = const <UserRole>{};
-        }
-      }
-
-      Map<String, List<String>> config;
-      try {
-        config = await RolePermissionsService.stream()
-            .first
-            .timeout(const Duration(seconds: 6));
-      } catch (_) {
-        config = RolePermissionsService.defaultPermissions;
-      }
-
-      // Staff only : Team DVCR / bénévole ne passe pas même si
-      // `admin.access` a été ajouté par erreur dans la matrice Firestore.
-      final ok = UserService.canAccessAdminPanel(roles) &&
-          (RolePermissionsService.hasPermission(
-                roles,
-                RolePermissionsService.adminAccess,
-                config,
-              ) ||
-              roles.contains(UserRole.admin));
-
-      if (ok) {
-        unawaited(AppSettingsService.migrateLegacyTeamDvcrBadgeLabel());
-        // Ne jamais bloquer l’entrée panel sur le refresh des claims (web).
-        unawaited(_refreshClaimsBestEffort());
-        if (!mounted) return;
-        setState(() {
-          _checking = false;
-          _authorized = true;
-          _gateError = null;
-          _deniedWhileSignedIn = false;
-        });
-        return;
-      }
-
-      final roleLabels = roles.isEmpty
-          ? 'aucun / doc users manquant'
-          : roles.map((r) => r.firestoreRole).join(', ');
-      if (!mounted) return;
-      setState(() {
-        _checking = false;
-        _authorized = false;
-        _deniedWhileSignedIn = true;
-        _gateError =
-            'Compte connecté mais sans droit admin '
-            '(rôles : $roleLabels). '
-            'Dans Firebase Console → Firestore → users/${user.uid}, '
-            'ajoute "admin" dans roles (et role: "admin"), puis reconnecte-toi.';
+      sub = FirebaseAuth.instance.authStateChanges().listen(
+        complete,
+        onError: (_) => complete(FirebaseAuth.instance.currentUser),
+      );
+      timer = Timer(timeout, () {
+        complete(FirebaseAuth.instance.currentUser);
       });
+      return await completer.future;
+    } catch (_) {
+      return FirebaseAuth.instance.currentUser;
+    } finally {
+      timer?.cancel();
+      await sub?.cancel();
+    }
+  }
+
+  Future<void> _check() async {
+    try {
+      await _checkImpl().timeout(
+        const Duration(seconds: 15),
+        onTimeout: () {
+          throw TimeoutException('AdminWebScreen gate timeout');
+        },
+      );
     } catch (e) {
       debugPrint('AdminWebScreen._check: $e');
       if (!mounted) return;
@@ -126,6 +90,86 @@ class _AdminWebScreenState extends State<AdminWebScreen> {
             'le document Firestore users/{uid}.';
       });
     }
+  }
+
+  Future<void> _checkImpl() async {
+    final user = await _waitForAuthUser();
+    if (user == null) {
+      if (!mounted) return;
+      setState(() {
+        _checking = false;
+        _authorized = false;
+        _deniedWhileSignedIn = false;
+        _gateError = null;
+      });
+      return;
+    }
+
+    unawaited(RolePermissionsService.ensureDefaults());
+
+    Set<UserRole> roles;
+    try {
+      roles = await UserService.getCurrentRoles()
+          .timeout(const Duration(seconds: 10));
+    } catch (e) {
+      debugPrint('AdminWebScreen roles: $e');
+      // Dernier recours : isAdmin() seul (même timeout).
+      try {
+        final isAdmin = await UserService.isAdmin()
+            .timeout(const Duration(seconds: 5));
+        roles = isAdmin ? {UserRole.admin} : const <UserRole>{};
+      } catch (_) {
+        roles = const <UserRole>{};
+      }
+    }
+
+    Map<String, List<String>> config;
+    try {
+      config = await RolePermissionsService.stream()
+          .first
+          .timeout(const Duration(seconds: 6));
+    } catch (_) {
+      config = RolePermissionsService.defaultPermissions;
+    }
+
+    // Staff only : Team DVCR / bénévole ne passe pas même si
+    // `admin.access` a été ajouté par erreur dans la matrice Firestore.
+    final ok = UserService.canAccessAdminPanel(roles) &&
+        (RolePermissionsService.hasPermission(
+              roles,
+              RolePermissionsService.adminAccess,
+              config,
+            ) ||
+            roles.contains(UserRole.admin));
+
+    if (ok) {
+      unawaited(AppSettingsService.migrateLegacyTeamDvcrBadgeLabel());
+      // Ne jamais bloquer l’entrée panel sur le refresh des claims (web).
+      unawaited(_refreshClaimsBestEffort());
+      if (!mounted) return;
+      setState(() {
+        _checking = false;
+        _authorized = true;
+        _gateError = null;
+        _deniedWhileSignedIn = false;
+      });
+      return;
+    }
+
+    final roleLabels = roles.isEmpty
+        ? 'aucun / doc users manquant'
+        : roles.map((r) => r.firestoreRole).join(', ');
+    if (!mounted) return;
+    setState(() {
+      _checking = false;
+      _authorized = false;
+      _deniedWhileSignedIn = true;
+      _gateError =
+          'Compte connecté mais sans droit admin '
+          '(rôles : $roleLabels). '
+          'Dans Firebase Console → Firestore → users/${user.uid}, '
+          'ajoute "admin" dans roles (et role: "admin"), puis reconnecte-toi.';
+    });
   }
 
   Future<void> _refreshClaimsBestEffort() async {

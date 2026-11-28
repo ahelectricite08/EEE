@@ -59,6 +59,7 @@ import 'navigation/prono_championship_rollout.dart';
 import 'navigation/lazy_tab_stack.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'utils/web_splash.dart';
 
 part 'main_bootstrap.dart';
 part 'main_navigation.dart';
@@ -109,40 +110,73 @@ void main() async {
   }
   debugPrint('DVCR: start init');
   try {
-    await initializeDateFormatting('fr_FR', null);
-  } catch (e) {
-    debugPrint('DVCR: date format error: $e');
-  }
-  debugPrint('DVCR: date ok');
-  try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
-    if (!kIsWeb) {
-      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundLiveSync);
+    try {
+      await initializeDateFormatting('fr_FR', null);
+    } catch (e) {
+      debugPrint('DVCR: date format error: $e');
     }
-  } catch (e) {
-    debugPrint('DVCR: firebase error: $e');
-  }
-  debugPrint('DVCR: firebase ok');
-  try {
-    FirebaseFirestore.instance.settings = const Settings(
-      persistenceEnabled: true,
-      cacheSizeBytes: 80 * 1024 * 1024,
+    debugPrint('DVCR: date ok');
+    try {
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+      if (!kIsWeb) {
+        FirebaseMessaging.onBackgroundMessage(
+          firebaseMessagingBackgroundLiveSync,
+        );
+      }
+    } catch (e) {
+      debugPrint('DVCR: firebase error: $e');
+    }
+    debugPrint('DVCR: firebase ok');
+    try {
+      FirebaseFirestore.instance.settings = const Settings(
+        persistenceEnabled: true,
+        cacheSizeBytes: 80 * 1024 * 1024,
+      );
+      debugPrint('DVCR: firestore cache ok');
+    } catch (e) {
+      debugPrint('DVCR: firestore cache error: $e');
+    }
+    FeatureFlagsService.ensureListener();
+    final bootstrap = _appBootstrap ??= _bootstrapCriticalServices();
+    // Foundation: Riverpod root. No métier providers yet — Auth+ will add them.
+    runApp(
+      ProviderScope(
+        child: DVCRApp(bootstrap: bootstrap),
+      ),
     );
-    debugPrint('DVCR: firestore cache ok');
-  } catch (e) {
-    debugPrint('DVCR: firestore cache error: $e');
+    unawaited(_initDeferredServices(bootstrap));
+  } catch (e, st) {
+    debugPrint('DVCR: bootstrap fatal: $e\n$st');
+    // Still mount a minimal app so web is not stuck on the HTML splash.
+    runApp(
+      ProviderScope(
+        child: DVCRApp(
+          bootstrap: _appBootstrap ??= Future<void>.value(),
+        ),
+      ),
+    );
+  } finally {
+    if (kIsWeb) {
+      _scheduleWebSplashRemoval();
+    }
   }
-  FeatureFlagsService.ensureListener();
-  final bootstrap = _appBootstrap ??= _bootstrapCriticalServices();
-  // Foundation: Riverpod root. No métier providers yet — Auth+ will add them.
-  runApp(
-    ProviderScope(
-      child: DVCRApp(bootstrap: bootstrap),
-    ),
-  );
-  unawaited(_initDeferredServices(bootstrap));
+}
+
+/// Ensures the HTML splash is cleared after the first Flutter frame (and as a
+/// delayed fallback if painting is delayed).
+void _scheduleWebSplashRemoval() {
+  void remove() {
+    try {
+      removeWebSplash();
+    } catch (e) {
+      debugPrint('DVCR: removeWebSplash error: $e');
+    }
+  }
+
+  WidgetsBinding.instance.addPostFrameCallback((_) => remove());
+  unawaited(Future<void>.delayed(const Duration(seconds: 2), remove));
 }
 
 Future<void> _bootstrapCriticalServices() async {

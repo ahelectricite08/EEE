@@ -85,6 +85,6 @@ firebase deploy --only functions:default
 # Export highlight uniquement (ffmpeg)
 firebase deploy --only functions:video
 
-# App web admin
-flutter build web && firebase deploy --only hosting
+# App web admin (no Flutter PWA service worker — avoids hosting reload loops)
+flutter build web --release --pwa-strategy=none && firebase deploy --only hosting
 ```

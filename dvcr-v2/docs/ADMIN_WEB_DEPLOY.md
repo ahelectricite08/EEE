@@ -1,8 +1,13 @@
 # Admin Web — Deploy Hosting
 
 **Date :** 2026-07-26  
-**Commandes :** `flutter build web --release` → `firebase deploy --only hosting`  
+**Commandes :** `flutter build web --release --pwa-strategy=none` → `firebase deploy --only hosting`  
 **URL live :** https://drapeau-vert-app.web.app/
+
+> **Important :** toujours builder avec `--pwa-strategy=none`. Le service worker
+> Flutter PWA provoque souvent une boucle de reload/splash sur Firebase Hosting.
+> `web/flutter_bootstrap.js` ne ré-enregistre pas de SW ; `web/index.html`
+> désenregistre les SW existants au chargement.
 
 ## Indexes `friend_requests` (réf.)
 

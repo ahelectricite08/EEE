@@ -68,8 +68,8 @@ La CI GitHub exécute analyze + test sur chaque PR (`.github/workflows/pr_checks
 # Backend + règles Firestore
 firebase deploy --only functions,firestore:rules,firestore:indexes
 
-# Admin web (hosting)
-flutter build web && firebase deploy --only hosting
+# Admin web (hosting) — disable Flutter PWA SW to avoid reload loops
+flutter build web --release --pwa-strategy=none && firebase deploy --only hosting
 ```
 
 Secrets Functions : voir [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).
