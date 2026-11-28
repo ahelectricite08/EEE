@@ -37,13 +37,18 @@ class _AdminWebScreenState extends State<AdminWebScreen> {
     _check();
   }
 
-  /// Wait for Firebase Auth persistence restore on web (currentUser alone can
-  /// still be null briefly). Never block longer than [timeout].
+  /// Wait briefly for Firebase Auth persistence restore on web. First
+  /// `authStateChanges` emission (often null) ends the wait immediately —
+  /// never leave the gate on « Chargement… » forever.
   Future<User?> _waitForAuthUser({
-    Duration timeout = const Duration(seconds: 4),
+    Duration timeout = const Duration(seconds: 2),
   }) async {
-    final existing = FirebaseAuth.instance.currentUser;
-    if (existing != null) return existing;
+    try {
+      final existing = FirebaseAuth.instance.currentUser;
+      if (existing != null) return existing;
+    } catch (_) {
+      return null;
+    }
 
     final completer = Completer<User?>();
     StreamSubscription<User?>? sub;
@@ -56,14 +61,18 @@ class _AdminWebScreenState extends State<AdminWebScreen> {
     try {
       sub = FirebaseAuth.instance.authStateChanges().listen(
         complete,
-        onError: (_) => complete(FirebaseAuth.instance.currentUser),
+        onError: (_) => complete(null),
       );
       timer = Timer(timeout, () {
-        complete(FirebaseAuth.instance.currentUser);
+        try {
+          complete(FirebaseAuth.instance.currentUser);
+        } catch (_) {
+          complete(null);
+        }
       });
       return await completer.future;
     } catch (_) {
-      return FirebaseAuth.instance.currentUser;
+      return null;
     } finally {
       timer?.cancel();
       await sub?.cancel();
@@ -73,7 +82,7 @@ class _AdminWebScreenState extends State<AdminWebScreen> {
   Future<void> _check() async {
     try {
       await _checkImpl().timeout(
-        const Duration(seconds: 15),
+        const Duration(seconds: 12),
         onTimeout: () {
           throw TimeoutException('AdminWebScreen gate timeout');
         },
@@ -81,13 +90,20 @@ class _AdminWebScreenState extends State<AdminWebScreen> {
     } catch (e) {
       debugPrint('AdminWebScreen._check: $e');
       if (!mounted) return;
+      User? signedIn;
+      try {
+        signedIn = FirebaseAuth.instance.currentUser;
+      } catch (_) {
+        signedIn = null;
+      }
       setState(() {
         _checking = false;
         _authorized = false;
-        _deniedWhileSignedIn = FirebaseAuth.instance.currentUser != null;
-        _gateError =
-            'Impossible de vérifier les droits admin. Réessaie, ou vérifie '
-            'le document Firestore users/{uid}.';
+        _deniedWhileSignedIn = signedIn != null;
+        _gateError = signedIn == null
+            ? null
+            : 'Impossible de vérifier les droits admin. Réessaie, ou vérifie '
+                'le document Firestore users/{uid}.';
       });
     }
   }

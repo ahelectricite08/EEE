@@ -26,7 +26,10 @@ class FcmTokenService {
 
   static bool get isIos => !kIsWeb && Platform.isIOS;
 
-  static Future<NotificationSettings> requestPermission() async {
+  /// FCM permission / topics are not supported on Flutter web — never call the
+  /// plugin there (hangs or throws `UnimplementedError`).
+  static Future<NotificationSettings?> requestPermission() async {
+    if (kIsWeb) return null;
     final messaging = FirebaseMessaging.instance;
     if (isIos) {
       await messaging.setForegroundNotificationPresentationOptions(
@@ -61,6 +64,7 @@ class FcmTokenService {
     if (kIsWeb) return;
 
     final settings = await requestPermission();
+    if (settings == null) return;
     if (isIos &&
         settings.authorizationStatus == AuthorizationStatus.denied) {
       debugPrint('DVCR: iOS notifications denied — token sync skipped');
@@ -118,6 +122,7 @@ class FcmTokenService {
   static Future<void> startListening({
     void Function()? onTokenRefreshExtra,
   }) async {
+    if (kIsWeb) return;
     await _refreshSub?.cancel();
     _refreshSub = FirebaseMessaging.instance.onTokenRefresh.listen((token) {
       unawaited(persistToken(token));

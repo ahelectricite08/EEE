@@ -207,9 +207,12 @@ Future<void> _initDeferredServices(Future<void> bootstrap) async {
 
 Future<void> _warmHeavyMediaAfterFirstFrame() async {
   await Future<void>.delayed(const Duration(seconds: 4));
-  unawaited(
-    _runBootstrapStep('podcast rss', PodcastController.instance.fetchRss),
-  );
+  // SoundCloud RSS is CORS-blocked in browsers — skip on web admin.
+  if (!kIsWeb) {
+    unawaited(
+      _runBootstrapStep('podcast rss', PodcastController.instance.fetchRss),
+    );
+  }
   unawaited(
     _runBootstrapStep('live sfx', LiveSfxService.instance.start),
   );
@@ -236,6 +239,12 @@ Future<void> _runBootstrapStep(
 }
 
 Future<void> _initMessaging() async {
+  // Admin web: FCM topics / requestPermission are unimplemented and can hang
+  // the isolate with TimeoutException / UnimplementedError (stuck Chargement).
+  if (kIsWeb) {
+    debugPrint('DVCR: messaging skipped on web');
+    return;
+  }
   try {
     NotificationService.setNotificationTapHandler(handleDvcrNotificationPayload);
     await FcmTokenService.requestPermission().timeout(
@@ -337,7 +346,7 @@ Future<void> _initMessaging() async {
 
 /// Relance token + topics après login (le boot peut précéder l’auth restaurée).
 Future<void> _syncFcmAfterAuth(User? user) async {
-  if (user == null) return;
+  if (user == null || kIsWeb) return;
   try {
     await NotificationPrefsService.pullFromFirestoreAndCacheLocal(user.uid);
   } catch (e) {
@@ -352,6 +361,7 @@ Future<void> _syncFcmAfterAuth(User? user) async {
 }
 
 Future<void> _syncFcmTopics() async {
+  if (kIsWeb) return;
   try {
     final prefs = await SharedPreferences.getInstance();
     bool readNotifBool(String k, String legacy) =>

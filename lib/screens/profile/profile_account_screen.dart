@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -148,19 +149,21 @@ class _ProfileAccountScreenState extends State<ProfileAccountScreen> {
       );
     } catch (_) {}
 
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final clubOn = prefs.getBool('notif_club') ?? true;
-      if (clubOn) {
-        await FirebaseMessaging.instance
-            .subscribeToTopic('dvcr_notifications')
-            .timeout(const Duration(seconds: 8));
-      } else {
-        await FirebaseMessaging.instance
-            .unsubscribeFromTopic('dvcr_notifications')
-            .timeout(const Duration(seconds: 8));
-      }
-    } catch (_) {}
+    if (!kIsWeb) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final clubOn = prefs.getBool('notif_club') ?? true;
+        if (clubOn) {
+          await FirebaseMessaging.instance
+              .subscribeToTopic('dvcr_notifications')
+              .timeout(const Duration(seconds: 8));
+        } else {
+          await FirebaseMessaging.instance
+              .unsubscribeFromTopic('dvcr_notifications')
+              .timeout(const Duration(seconds: 8));
+        }
+      } catch (_) {}
+    }
 
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -192,11 +195,15 @@ class _ProfileAccountScreenState extends State<ProfileAccountScreen> {
       final sp = NotificationPrefsService.keys[fsKey];
       if (sp != null) await prefs.setBool(sp, v);
     }
-    final f = FirebaseMessaging.instance;
-    if (v) {
-      await f.subscribeToTopic(topic);
-    } else {
-      await f.unsubscribeFromTopic(topic);
+    if (!kIsWeb) {
+      final f = FirebaseMessaging.instance;
+      try {
+        if (v) {
+          await f.subscribeToTopic(topic);
+        } else {
+          await f.unsubscribeFromTopic(topic);
+        }
+      } catch (_) {}
     }
     if (mounted) setState(() => apply(v));
   }
@@ -752,6 +759,7 @@ class _ProfileAccountScreenState extends State<ProfileAccountScreen> {
   ];
 
   Future<void> _unsubscribeAllPushTopics() async {
+    if (kIsWeb) return;
     final f = FirebaseMessaging.instance;
     for (final t in _pushTopics) {
       try {

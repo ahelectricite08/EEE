@@ -202,8 +202,18 @@ class PodcastController extends ChangeNotifier {
       }
     }
 
+    // Browser CORS blocks feeds.soundcloud.com — soft-fail without uncaught errors.
+    if (kIsWeb) {
+      debugPrint('DVCR: podcast RSS skipped on web (CORS)');
+      isLoading = false;
+      notifyListeners();
+      return;
+    }
+
     try {
-      final res = await http.get(Uri.parse(_rss));
+      final res = await http
+          .get(Uri.parse(_rss))
+          .timeout(const Duration(seconds: 12));
       if (res.statusCode != 200) {
         isLoading = false;
         notifyListeners();
@@ -214,7 +224,9 @@ class PodcastController extends ChangeNotifier {
       if (changed || episodes.isEmpty) {
         episodes = _parseEpisodes(res.body);
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DVCR: podcast RSS error: $e');
+    }
 
     isLoading = false;
     notifyListeners();
