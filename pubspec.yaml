@@ -1,9 +1,9 @@
 name: dvcr
-description: "DVCR - Drapeau Vert Carton Rouge. Application mobile moderne pour la communautÃ© CSSA avec lives, replays, articles et chat."
+description: "DVCR - Drapeau Vert Carton Rouge. Application mobile moderne pour la communauté CSSA avec lives, replays, articles et chat."
 
 publish_to: 'none'
 
-version: 1.1.9+99
+version: 1.1.9+101
 # Marketing version must be higher than the last App Store–approved train (1.1.8 is closed).
 # Increment +N on every TestFlight upload; bump x.y.z when Apple closes the train.
 
@@ -18,7 +18,7 @@ dependencies:
   cupertino_icons: ^1.0.8
   google_fonts: ^6.2.1
 
-  # State / DI (Foundation â€” ADR-0001 / PACKAGE_POLICY)
+  # State / DI (Foundation — ADR-0001 / PACKAGE_POLICY)
   flutter_riverpod: ^2.6.1
 
   # Models codegen prep for Auth+ (Freezed). No generated models in Foundation.
@@ -70,6 +70,9 @@ dependencies:
   permission_handler: ^12.0.1
   audio_session: ^0.2.2
   gal: ^2.3.3
+  # Un match : feuille Calendrier. Saison favorite : écriture native + mise à jour.
+  add_2_calendar: ^3.0.1
+  device_calendar: ^4.3.3
 
 dev_dependencies:
   flutter_test:
@@ -106,7 +109,8 @@ flutter:
     - assets/avatars/
     - assets/league_avatars/
     - assets/adi-registration.properties
+    - google_fonts/
 
-# Ã‰vite objective_c 9.x (FFI) dont la slice simulateur fait Ã©chouer lâ€™upload App Store.
+# Évite objective_c 9.x (FFI) dont la slice simulateur fait échouer l’upload App Store.
 dependency_overrides:
   path_provider_foundation: 2.5.1

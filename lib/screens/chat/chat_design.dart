@@ -36,8 +36,8 @@ abstract final class ChatDesign {
   /// Plaque des autres — papier opaque.
   static const Color plateOther = paper;
 
-  /// Plaque « moi » — souffle vert club, toujours opaque.
-  static const Color plateMine = Color(0xFFE8EFEA);
+  /// Plaque « moi » — vert club très lavé, toujours opaque.
+  static const Color plateMine = Color(0xFFD7E8DF);
 
   /// Mention / modération — souffle or.
   static const Color plateGold = Color(0xFFF5EFDF);
@@ -69,8 +69,14 @@ abstract final class ChatDesign {
   }) {
     return BoxDecoration(
       color: plateFill(mine: mine, mention: mention, moderation: moderation),
-      borderRadius: BorderRadius.circular(radius),
-      border: Border.all(color: hairline, width: 1),
+      borderRadius: BorderRadius.circular(20),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x120A1C18),
+          blurRadius: 10,
+          offset: Offset(0, 2),
+        ),
+      ],
     );
   }
 

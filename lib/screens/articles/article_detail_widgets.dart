@@ -5,6 +5,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/article_model.dart';
+import '../../utils/remote_image_url.dart';
+import 'articles_feed_view.dart';
 import 'articles_list_widgets.dart';
 
 /// Wix sert souvent du **AVIF** dans `src` (`enc_avif`) : [Image.network] ne le décode pas sur beaucoup d’Android.
@@ -70,10 +72,7 @@ Map<String, String> _extensionAttrsToMap(ExtensionContext context) {
 
 String _decodeHtmlEntitiesInUrl(String url) {
   if (url.isEmpty) return url;
-  return url
-      .replaceAll('&amp;', '&')
-      .replaceAll('&#38;', '&')
-      .trim();
+  return url.replaceAll('&amp;', '&').replaceAll('&#38;', '&').trim();
 }
 
 double _parsePositiveDimension(String? raw) {
@@ -249,7 +248,8 @@ Widget _buildWixIframe(ExtensionContext context) {
                   ),
                 ),
               ),
-              const Icon(Icons.open_in_new_rounded, size: 16, color: kArticlesMuted),
+              const Icon(Icons.open_in_new_rounded,
+                  size: 16, color: kArticlesMuted),
             ],
           ),
         ),
@@ -320,7 +320,8 @@ String _wixNeutralizeWhitePageBackgrounds(String html) {
     },
   );
   h = h.replaceAllMapped(
-    RegExp(r'''\sstyle\s*=\s*(["'])(.*?)\1''', caseSensitive: false, dotAll: true),
+    RegExp(r'''\sstyle\s*=\s*(["'])(.*?)\1''',
+        caseSensitive: false, dotAll: true),
     (m) {
       final q = m.group(1)!;
       final style = _wixCssWhiteBackgroundsToTransparent(m.group(2)!)
@@ -383,10 +384,333 @@ String wixArticleHtmlForDisplay(String raw) {
   return h.trimRight();
 }
 
+/// URL de une affichable : saute Canva / liens périmés, retire l’AVIF Wix,
+/// et remonte les miniatures `w_90` vers le fichier original.
+String articleCoverDisplayUrl(String? raw) {
+  var u = (raw ?? '').trim();
+  if (u.isEmpty || shouldSkipNetworkImageUrl(u)) return '';
+  u = upgradeWixStaticMediaUrl(wixStaticUrlWithoutAvif(u));
+  if (u.isEmpty || shouldSkipNetworkImageUrl(u)) return '';
+  return u;
+}
+
+/// Corps de lecture — Inter, interligne large, encre sur ivoire.
+TextStyle articleDetailBodyStyle(double fontSize) => GoogleFonts.inter(
+      fontSize: fontSize,
+      height: 1.68,
+      letterSpacing: 0.12,
+      color: kArticlesText,
+    );
+
+Map<String, Style> articleDetailHtmlStyles(double fontSize) {
+  return {
+    'html': Style(
+      margin: Margins.zero,
+      padding: HtmlPaddings.zero,
+      backgroundColor: Colors.transparent,
+    ),
+    'body': Style(
+      margin: Margins.zero,
+      padding: HtmlPaddings.zero,
+      fontSize: FontSize(fontSize),
+      fontFamily: GoogleFonts.inter().fontFamily,
+      color: kArticlesText,
+      lineHeight: const LineHeight(1.68),
+      letterSpacing: 0.12,
+      backgroundColor: Colors.transparent,
+    ),
+    'article': Style(backgroundColor: Colors.transparent),
+    'div': Style(backgroundColor: Colors.transparent),
+    'section': Style(backgroundColor: Colors.transparent),
+    'main': Style(backgroundColor: Colors.transparent),
+    'header': Style(backgroundColor: Colors.transparent),
+    'footer': Style(backgroundColor: Colors.transparent),
+    'aside': Style(backgroundColor: Colors.transparent),
+    'figure': Style(
+      margin: Margins.only(bottom: 16),
+      backgroundColor: Colors.transparent,
+    ),
+    'p': Style(
+      margin: Margins.only(bottom: 18),
+      lineHeight: const LineHeight(1.68),
+      backgroundColor: Colors.transparent,
+    ),
+    'h1': Style(
+      fontSize: FontSize(fontSize + 8),
+      fontWeight: FontWeight.w800,
+      margin: Margins.only(bottom: 12, top: 8),
+      fontFamily: GoogleFonts.barlowCondensed().fontFamily,
+      color: kArticlesText,
+    ),
+    'h2': Style(
+      fontSize: FontSize(fontSize + 5),
+      fontWeight: FontWeight.w800,
+      margin: Margins.only(bottom: 10, top: 8),
+      fontFamily: GoogleFonts.barlowCondensed().fontFamily,
+      color: kArticlesText,
+    ),
+    'h3': Style(
+      fontSize: FontSize(fontSize + 3),
+      fontWeight: FontWeight.w700,
+      margin: Margins.only(bottom: 8, top: 6),
+      fontFamily: GoogleFonts.barlowCondensed().fontFamily,
+      color: kArticlesText,
+    ),
+    'strong,b': Style(fontWeight: FontWeight.w700),
+    'a': Style(
+      color: kArticlesGreenDeep,
+      textDecoration: TextDecoration.underline,
+    ),
+    'ul,ol': Style(margin: Margins.only(bottom: 14)),
+    'li': Style(margin: Margins.only(bottom: 6)),
+    'blockquote': Style(
+      border: const Border(
+        left: BorderSide(color: kArticlesGreenDeep, width: 2),
+      ),
+      padding: HtmlPaddings.only(left: 12),
+      margin: Margins.only(bottom: 16),
+      fontStyle: FontStyle.italic,
+      color: kArticlesMuted,
+    ),
+    'img': Style(
+      width: Width.auto(),
+      height: Height.auto(),
+      display: Display.block,
+      margin: Margins.only(bottom: 16),
+    ),
+  };
+}
+
+/// HTML coupé après [paragraphs] blocs de texte, balises parentes refermées
+/// puis rouvertes dans la suite — pour glisser la bannière partenaire au milieu
+/// sans casser le rendu Wix.
+class ArticleHtmlParts {
+  final String head;
+  final String? tail;
+
+  const ArticleHtmlParts(this.head, [this.tail]);
+
+  bool get hasTail => tail != null && tail!.trim().isNotEmpty;
+}
+
+ArticleHtmlParts splitArticleHtmlAfterParagraphs(
+  String html, {
+  int paragraphs = 2,
+}) {
+  final src = html.trim();
+  if (src.isEmpty || paragraphs < 1) return ArticleHtmlParts(src);
+  final at = _nthContentParagraphEnd(src, paragraphs);
+  if (at == null || at >= src.length) return ArticleHtmlParts(src);
+  final tailRaw = src.substring(at).trimLeft();
+  if (_plainLen(tailRaw) < 12) return ArticleHtmlParts(src);
+  final headRaw = src.substring(0, at);
+  final open =
+      _openStack(headRaw).where((t) => t != 'script' && t != 'style').toList();
+  final closers = open.reversed.map((t) => '</$t>').join();
+  final openers = open.map((t) => '<$t>').join();
+  return ArticleHtmlParts('$headRaw$closers', '$openers$tailRaw');
+}
+
+int _plainLen(String html) {
+  return html
+      .replaceAll(RegExp(r'<[^>]+>'), ' ')
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim()
+      .length;
+}
+
+int? _nthContentParagraphEnd(String html, int n) {
+  final p = RegExp(r'<p\b[^>]*>[\s\S]*?</p\s*>', caseSensitive: false);
+  var count = 0;
+  var sawP = false;
+  for (final m in p.allMatches(html)) {
+    if (_plainLen(m.group(0)!) < 12) continue;
+    sawP = true;
+    count++;
+    if (count == n) return m.end;
+  }
+  if (sawP) return null;
+  return _nthParagraphDivEnd(html, n);
+}
+
+int? _nthParagraphDivEnd(String html, int n) {
+  final open = RegExp(
+    r'''<div\b[^>]*\btype\s*=\s*(["'])paragraph\1[^>]*>''',
+    caseSensitive: false,
+  );
+  var count = 0;
+  for (final m in open.allMatches(html)) {
+    final close = _matchingClose(html, m.end, 'div');
+    if (close == null) continue;
+    if (_plainLen(html.substring(m.start, close)) < 12) continue;
+    count++;
+    if (count == n) return close;
+  }
+  return null;
+}
+
+int? _matchingClose(String html, int from, String tag) {
+  final re = RegExp('<\\s*(/?)\\s*$tag\\b[^>]*>', caseSensitive: false);
+  var depth = 1;
+  for (final m in re.allMatches(html, from)) {
+    depth += m.group(1) == '/' ? -1 : 1;
+    if (depth == 0) return m.end;
+  }
+  return null;
+}
+
+const _kVoidTags = {
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+};
+
+final _kTagRe = RegExp(
+  r'<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|</?([a-zA-Z][\w:-]*)\b[^>]*?>',
+);
+
+List<String> _openStack(String html) {
+  final stack = <String>[];
+  for (final m in _kTagRe.allMatches(html)) {
+    final raw = m.group(0)!;
+    if (raw.startsWith('<!--') || raw.startsWith('<!')) continue;
+    final name = (m.group(1) ?? '').toLowerCase();
+    if (name.isEmpty || _kVoidTags.contains(name)) continue;
+    if (raw.startsWith('</')) {
+      for (var i = stack.length - 1; i >= 0; i--) {
+        final popped = stack.removeAt(i);
+        if (popped == name) break;
+      }
+    } else if (!raw.endsWith('/>')) {
+      stack.add(name);
+    }
+  }
+  return stack;
+}
+
+List<String> _splitPlainParagraphs(String text) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) return const [];
+  final blocks = trimmed
+      .split(RegExp(r'\n\s*\n'))
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+  if (blocks.length >= 2) return blocks;
+  final sentences = trimmed
+      .split(RegExp(r'(?<=[.!?…])\s+'))
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+  if (sentences.length >= 4) {
+    return [
+      sentences.take(2).join(' '),
+      sentences.skip(2).join(' '),
+    ];
+  }
+  return blocks.isEmpty ? [trimmed] : blocks;
+}
+
+/// Texte brut (et photos `[PHOTO:]` / markdown) avec un widget inséré après
+/// le 2ᵉ paragraphe — même emplacement que la bannière du fil.
+List<Widget> articlePlainContentBlocks(
+  BuildContext context,
+  String content, {
+  required double fontSize,
+  Widget? afterParagraphs,
+  int paragraphs = 2,
+}) {
+  final style = articleDetailBodyStyle(fontSize);
+  final widgets = <Widget>[];
+  final imageRegex = RegExp(
+    r'\[PHOTO:(.*?)\]|!\[.*?\]\((\\?.*?)\)',
+    dotAll: true,
+  );
+  var textParas = 0;
+  var bannerPlaced = false;
+
+  void gap() {
+    if (widgets.isNotEmpty) widgets.add(const SizedBox(height: 16));
+  }
+
+  void maybeBanner() {
+    if (bannerPlaced || afterParagraphs == null || textParas < paragraphs) {
+      return;
+    }
+    widgets.add(afterParagraphs);
+    bannerPlaced = true;
+  }
+
+  void addText(String raw) {
+    for (final para in _splitPlainParagraphs(raw)) {
+      gap();
+      widgets.add(Text(para, style: style));
+      textParas++;
+      maybeBanner();
+    }
+  }
+
+  var start = 0;
+  for (final match in imageRegex.allMatches(content)) {
+    addText(content.substring(start, match.start));
+    final rawUrl = (match.group(1) ?? match.group(2) ?? '').trim();
+    final imageUrl = rawUrl.startsWith(r'\') ? rawUrl.substring(1) : rawUrl;
+    if (imageUrl.isNotEmpty) {
+      gap();
+      widgets.add(
+        ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: AspectRatio(
+            aspectRatio: 16 / 10,
+            child: ColoredBox(
+              color: kArticlesIvory,
+              child: Image.network(
+                imageUrl,
+                fit: BoxFit.contain,
+                width: double.infinity,
+                cacheWidth: articleImageCacheWidth(
+                  context,
+                  MediaQuery.sizeOf(context).width.clamp(0, 680),
+                ),
+                filterQuality: FilterQuality.low,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    start = match.end;
+  }
+  addText(content.substring(start));
+  if (!bannerPlaced && afterParagraphs != null && widgets.isNotEmpty) {
+    gap();
+    widgets.add(afterParagraphs);
+  }
+  return widgets;
+}
+
 class ArticleReadingProgressBar extends StatelessWidget {
   final ValueListenable<double> progress;
+  final Color trackColor;
 
-  const ArticleReadingProgressBar({super.key, required this.progress});
+  const ArticleReadingProgressBar({
+    super.key,
+    required this.progress,
+    this.trackColor = const Color(0x66F4F0E6),
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -395,20 +719,12 @@ class ArticleReadingProgressBar extends StatelessWidget {
         valueListenable: progress,
         builder: (context, value, _) {
           return SizedBox(
-            height: 4,
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                color: Color(0xE6F4F0E6),
-                border: Border(
-                  top: BorderSide(color: Color(0x66FFFFFF), width: 0.5),
-                ),
-              ),
-              child: LinearProgressIndicator(
-                value: value.clamp(0.0, 1.0),
-                minHeight: 4,
-                backgroundColor: const Color(0x66F4F0E6),
-                color: kArticlesProgress,
-              ),
+            height: 3,
+            child: LinearProgressIndicator(
+              value: value.clamp(0.0, 1.0),
+              minHeight: 3,
+              backgroundColor: trackColor,
+              color: kArticlesGreenBright,
             ),
           );
         },
@@ -419,143 +735,179 @@ class ArticleReadingProgressBar extends StatelessWidget {
 
 class ArticleDetailMetaCard extends StatelessWidget {
   final ArticleModel article;
-  final Color categoryColor;
   final bool liked;
-  final int readingMinutes;
+  final bool isFavorite;
+  final bool showFavorite;
   final VoidCallback onReadingOptions;
   final VoidCallback? onLike;
-  final Widget favoriteButton;
+  final VoidCallback? onFavorite;
+  final VoidCallback? onEdit;
+  final VoidCallback? onOpenVideo;
 
   const ArticleDetailMetaCard({
     super.key,
     required this.article,
-    required this.categoryColor,
     required this.liked,
-    required this.readingMinutes,
     required this.onReadingOptions,
-    required this.favoriteButton,
+    this.isFavorite = false,
+    this.showFavorite = true,
     this.onLike,
+    this.onFavorite,
+    this.onEdit,
+    this.onOpenVideo,
   });
+
+  String get _likeLabel {
+    final n = article.likesCount;
+    if (n <= 0) return 'J’aime';
+    if (n == 1) return '1 j’aime';
+    return '$n j’aime';
+  }
 
   @override
   Widget build(BuildContext context) {
     final author = (article.authorName ?? '').trim().isEmpty
         ? 'Rédaction DVCR'
         : article.authorName!.trim();
+    final minutes = article.estimatedReadingMinutes;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (article.displayCategoryLabel.isNotEmpty) ...[
-          Text(
-            article.displayCategoryLabel.toUpperCase(),
-            style: GoogleFonts.inter(
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1.3,
-              color: kArticlesGreenDeep,
-            ),
-          ),
+          ArticleCategoryTag(article: article),
           const SizedBox(height: 10),
         ],
         Text(
-          article.title,
+          article.title.toUpperCase(),
           style: GoogleFonts.barlowCondensed(
             fontSize: 32,
             fontWeight: FontWeight.w900,
-            color: kArticlesText,
-            height: 1.06,
+            color: const Color(0xFF0A1C18),
+            height: 0.96,
             letterSpacing: 0.15,
           ),
         ),
         if (article.hasTeaser) ...[
           const SizedBox(height: 12),
-          Text(
-            article.teaser,
+          DecoratedBox(
+            decoration: const BoxDecoration(
+              border: Border(left: BorderSide(color: kArticlesGold, width: 2)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: Text(
+                article.teaser,
+                style: GoogleFonts.inter(
+                  fontSize: 16.5,
+                  height: 1.45,
+                  fontStyle: FontStyle.italic,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF24302C),
+                ),
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        Text.rich(
+          TextSpan(
             style: GoogleFonts.inter(
-              fontSize: 16,
-              height: 1.45,
-              fontStyle: FontStyle.italic,
+              fontSize: 12.5,
+              height: 1.35,
+              fontWeight: FontWeight.w500,
+              color: kArticlesMuted,
+            ),
+            children: [
+              TextSpan(
+                text: author,
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: kArticlesGreen,
+                ),
+              ),
+              TextSpan(
+                text:
+                    '   ·   ${_formatFullDate(article.date)}   ·   $minutes min',
+              ),
+            ],
+          ),
+        ),
+        if (article.tags.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            article.tags.take(6).map((t) => '# $t').join('    '),
+            style: GoogleFonts.inter(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.2,
               color: kArticlesMuted,
             ),
           ),
         ],
-        const SizedBox(height: 16),
-        Text(
-          '$author  ·  ${_formatFullDate(article.date)}  ·  $readingMinutes min',
-          style: GoogleFonts.inter(
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-            height: 1.4,
-            color: kArticlesMuted,
-          ),
-        ),
-        if (article.tags.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: article.tags
-                .take(8)
-                .map(
-                  (t) => Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: kArticlesBorder),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                    child: Text(
-                      t,
-                      style: GoogleFonts.inter(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.2,
-                        color: kArticlesMuted,
-                      ),
-                    ),
-                  ),
-                )
-                .toList(),
-          ),
-        ],
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
         const DecoratedBox(
           decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(color: kArticlesBorder, width: 1),
-            ),
+            border: Border(top: BorderSide(color: kArticlesBorder)),
           ),
           child: SizedBox(width: double.infinity, height: 1),
         ),
-        const SizedBox(height: 14),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
+        const SizedBox(height: 4),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            _DetailStatChip(
-              icon: liked
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded,
-              label: article.likesCount == 0
-                  ? 'J’ai lu'
-                  : '${article.likesCount} j\'aime',
-              accent: liked ? categoryColor : null,
-              onTap: onLike,
+            Expanded(
+              child: Wrap(
+                spacing: 2,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _DetailAction(
+                    icon: liked
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                    label: _likeLabel,
+                    color: liked ? kArticlesRed : kArticlesGreenDeep,
+                    onTap: onLike,
+                  ),
+                  _DetailAction(
+                    icon: Icons.text_fields_rounded,
+                    label: 'Lecture',
+                    color: kArticlesGreenDeep,
+                    onTap: onReadingOptions,
+                  ),
+                  if ((article.videoUrl ?? '').isNotEmpty)
+                    _DetailAction(
+                      icon: Icons.play_circle_outline_rounded,
+                      label: 'Vidéo',
+                      color: kArticlesGreenDeep,
+                      onTap: onOpenVideo,
+                    ),
+                  if (showFavorite)
+                    _DetailAction(
+                      icon: isFavorite
+                          ? Icons.star_rounded
+                          : Icons.star_border_rounded,
+                      label: 'Favori',
+                      color: isFavorite ? kArticlesGold : kArticlesGreenDeep,
+                      onTap: onFavorite,
+                    ),
+                  if (onEdit != null)
+                    _DetailAction(
+                      icon: Icons.edit_outlined,
+                      label: 'Modifier',
+                      color: kArticlesGreenDeep,
+                      onTap: onEdit,
+                    ),
+                ],
+              ),
             ),
-            _DetailActionChip(
-              icon: Icons.text_fields_rounded,
-              label: 'Lecture',
-              onTap: onReadingOptions,
-            ),
-            favoriteButton,
+            const SizedBox(width: 8),
             Text(
               '${article.viewsCount} vues',
               style: GoogleFonts.inter(
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: kArticlesMuted,
               ),
@@ -596,30 +948,23 @@ class ArticleDetailShareBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: const BoxDecoration(
-        border: Border(
-          top: BorderSide(color: kArticlesBorder),
-          bottom: BorderSide(color: kArticlesBorder),
-        ),
+        border: Border(top: BorderSide(color: kArticlesBorder)),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.only(top: 6),
         child: Row(
           children: [
-            Expanded(
-              child: _ShareBarButton(
-                icon: Icons.ios_share_rounded,
-                label: 'Partager',
-                onTap: onShare,
-              ),
+            _ShareBarButton(
+              icon: Icons.ios_share_rounded,
+              label: 'Partager',
+              onTap: onShare,
             ),
             if (onOpenSite != null) ...[
-              const SizedBox(width: 10),
-              Expanded(
-                child: _ShareBarButton(
-                  icon: Icons.open_in_new_rounded,
-                  label: 'Ouvrir sur dvcr.fr',
-                  onTap: onOpenSite!,
-                ),
+              const SizedBox(width: 8),
+              _ShareBarButton(
+                icon: Icons.open_in_new_rounded,
+                label: 'Ouvrir sur dvcr.fr',
+                onTap: onOpenSite!,
               ),
             ],
           ],
@@ -646,28 +991,20 @@ class _ShareBarButton extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(2),
-        child: Ink(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          decoration: BoxDecoration(
-            color: kArticlesCard,
-            borderRadius: BorderRadius.circular(2),
-            border: Border.all(color: kArticlesBorder),
-          ),
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
             children: [
               Icon(icon, size: 16, color: kArticlesGreenDeep),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: kArticlesText,
-                  ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: kArticlesGreenDeep,
                 ),
               ),
             ],
@@ -830,41 +1167,66 @@ class ArticleVideoLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.only(bottom: 18),
       child: Material(
-        color: Colors.transparent,
+        color: const Color(0xFFFFFDF8),
+        borderRadius: BorderRadius.circular(12),
         child: InkWell(
           onTap: () => onOpen(url),
+          borderRadius: BorderRadius.circular(12),
           child: Ink(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: kArticlesIvory,
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(12),
               border: Border.all(color: kArticlesBorder),
             ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.play_circle_outline_rounded,
-                  color: kArticlesGreenDeep,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Voir la vidéo de l’article',
-                    style: GoogleFonts.inter(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: kArticlesText,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 14, 10),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: kArticlesGreenDeep,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.play_arrow_rounded,
+                      color: kArticlesGold,
+                      size: 22,
                     ),
                   ),
-                ),
-                const Icon(
-                  Icons.open_in_new_rounded,
-                  size: 16,
-                  color: kArticlesMuted,
-                ),
-              ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'VOIR LA VIDÉO',
+                          style: GoogleFonts.barlowCondensed(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.6,
+                            color: kArticlesGreenDeep,
+                          ),
+                        ),
+                        Text(
+                          'Liée à cet article',
+                          style: GoogleFonts.inter(
+                            fontSize: 11.5,
+                            color: kArticlesMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(
+                    Icons.open_in_new_rounded,
+                    size: 16,
+                    color: kArticlesMuted,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -873,93 +1235,39 @@ class ArticleVideoLink extends StatelessWidget {
   }
 }
 
-class _DetailStatChip extends StatelessWidget {
+class _DetailAction extends StatelessWidget {
   final IconData icon;
   final String label;
-  final Color? accent;
+  final Color color;
   final VoidCallback? onTap;
 
-  const _DetailStatChip({
+  const _DetailAction({
     required this.icon,
     required this.label,
-    this.accent,
+    required this.color,
     this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final color = accent ?? kArticlesMuted;
-    final child = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: kArticlesIvory,
-        borderRadius: BorderRadius.circular(2),
-        border: Border.all(color: kArticlesBorder),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: GoogleFonts.inter(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-    if (onTap == null) return child;
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(2),
-        child: child,
-      ),
-    );
-  }
-}
-
-class _DetailActionChip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  const _DetailActionChip({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(2),
-        child: Ink(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: kArticlesCard,
-            borderRadius: BorderRadius.circular(2),
-            border: Border.all(color: kArticlesBorder),
-          ),
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 16, color: kArticlesGreenDeep),
-              const SizedBox(width: 6),
+              Icon(icon, size: 18, color: color),
+              const SizedBox(width: 5),
               Text(
                 label,
                 style: GoogleFonts.inter(
-                  fontSize: 11,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w700,
-                  color: kArticlesText,
+                  color: color,
                 ),
               ),
             ],

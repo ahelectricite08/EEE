@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -12,22 +13,26 @@ import 'firebase_options.dart';
 
 import 'theme/dvcr_theme.dart';
 import 'theme/app_colors.dart';
+import 'services/android_runtime_profile.dart';
 import 'services/app_cache_service.dart';
 import 'services/podcast_controller.dart';
 import 'services/live_sfx_service.dart';
 import 'services/match_controller.dart';
+import 'services/dvcr_video_session.dart';
 import 'services/match_weather_service.dart';
 import 'services/fff_sync_service.dart';
 import 'screens/home_screen.dart';
-import 'screens/live_screen.dart';
+import 'features/home/presentation/screens/dvcr_tv_tab.dart';
 import 'screens/matches_screen.dart';
 import 'screens/articles_screen.dart';
 import 'screens/articles/articles_list_widgets.dart';
-import 'screens/chat_screen.dart';
+import 'features/community/presentation/tribune_page.dart';
 import 'features/prono/prono_public.dart';
 import 'screens/global_search_screen.dart';
 import 'screens/admin_web_screen.dart';
 import 'features/auth/auth.dart';
+import 'features/auth/presentation/widgets/guest_connect_sheet.dart';
+import 'features/home/presentation/widgets/home_video_mini_player.dart';
 import 'screens/tutorial_screen.dart';
 import 'app/app_router.dart';
 import 'navigation/app_shell_navigation.dart';
@@ -48,8 +53,9 @@ import 'widgets/adhesion_splash.dart';
 import 'widgets/lineup_cinematic_overlay.dart';
 import 'widgets/match_sheet_share_host.dart';
 import 'widgets/splash_loading_ball.dart';
-import 'widgets/hub_hero_photo.dart';
 import 'widgets/dvcr_network_image.dart';
+import 'widgets/dvcr_pip.dart';
+import 'widgets/hub_hero_photo.dart';
 import 'services/app_settings_service.dart';
 import 'services/partner_banners_service.dart';
 import 'utils/remote_image_url.dart';
@@ -79,41 +85,41 @@ void main() async {
     if (isBenignRemoteImageFailureMessage(error.toString())) return true;
     debugPrint('DVCR PLATFORM ERROR: $error');
     debugPrint('DVCR PLATFORM ERROR stack: $stack');
-    return false;
+    // true = journalisé, l’isolate continue. false fermait l’app au premier
+    // Future ou stream oublié (fermeture sèche, écran qui ne s’ouvre plus).
+    return true;
   };
   WidgetsFlutterBinding.ensureInitialized();
-  if (!kIsWeb) {
-    final imageCache = PaintingBinding.instance.imageCache;
-    imageCache.maximumSize = 80;
-    imageCache.maximumSizeBytes = 64 << 20;
-  }
-  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-  if (kIsWeb) {
-    SystemChrome.setSystemUIOverlayStyle(
-      const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.dark,
-        systemNavigationBarColor: AppColorsLight.scaffold,
-        systemNavigationBarIconBrightness: Brightness.dark,
-      ),
-    );
-  } else {
-    SystemChrome.setSystemUIOverlayStyle(
-      const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.dark,
-        systemNavigationBarColor: AppColorsLight.scaffold,
-        systemNavigationBarIconBrightness: Brightness.dark,
-      ),
-    );
-  }
+  GoogleFonts.config.allowRuntimeFetching = false;
+  AndroidRuntimeProfile.applyConservativeMobileDefaults();
+  unawaited(
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]),
+  );
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.dark,
+      systemNavigationBarColor: AppColorsLight.scaffold,
+      systemNavigationBarIconBrightness: Brightness.dark,
+    ),
+  );
   debugPrint('DVCR: start init');
-  try {
-    await initializeDateFormatting('fr_FR', null);
-  } catch (e) {
-    debugPrint('DVCR: date format error: $e');
+  if (!kIsWeb) {
+    unawaited(MatchController.instance.warmDiskCache());
   }
-  debugPrint('DVCR: date ok');
+  final bootstrap = _appBootstrap ??= _bootstrapCriticalServices();
+  runApp(
+    ProviderScope(
+      child: DVCRApp(bootstrap: bootstrap),
+    ),
+  );
+  // Web = back-office admin : pas de podcast / FCM / météo / FFF.
+  if (!kIsWeb) {
+    unawaited(_initDeferredServices(bootstrap));
+  }
+}
+
+Future<void> _bootstrapCriticalServices() async {
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
@@ -121,61 +127,78 @@ void main() async {
     if (!kIsWeb) {
       FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundLiveSync);
     }
+    debugPrint('DVCR: firebase ok');
   } catch (e) {
     debugPrint('DVCR: firebase error: $e');
   }
-  debugPrint('DVCR: firebase ok');
   try {
-    FirebaseFirestore.instance.settings = const Settings(
-      persistenceEnabled: true,
-      cacheSizeBytes: 80 * 1024 * 1024,
+    await AndroidRuntimeProfile.probe().timeout(
+      const Duration(milliseconds: 800),
     );
-    debugPrint('DVCR: firestore cache ok');
+  } catch (e) {
+    debugPrint('DVCR: runtime probe: $e');
+  }
+  try {
+    FirebaseFirestore.instance.settings = Settings(
+      persistenceEnabled: true,
+      cacheSizeBytes: AndroidRuntimeProfile.firestoreCacheBytes,
+    );
+    debugPrint(
+      'DVCR: firestore cache ${AndroidRuntimeProfile.firestoreCacheBytes} ok',
+    );
   } catch (e) {
     debugPrint('DVCR: firestore cache error: $e');
   }
-  FeatureFlagsService.ensureListener();
-  final bootstrap = _appBootstrap ??= _bootstrapCriticalServices();
-  // Foundation: Riverpod root. No métier providers yet — Auth+ will add them.
-  runApp(
-    ProviderScope(
-      child: DVCRApp(bootstrap: bootstrap),
-    ),
-  );
-  unawaited(_initDeferredServices(bootstrap));
-}
-
-Future<void> _bootstrapCriticalServices() async {
+  if (AppSettingsService.firebaseReady) {
+    FeatureFlagsService.ensureListener();
+  }
   await _runBootstrapStep('app cache', AppCacheService.init);
-  await _runBootstrapStep('match controller', MatchController.instance.init);
-  await _runBootstrapStep('local notifications', NotificationService.init);
 }
 
 Future<void> _initDeferredServices(Future<void> bootstrap) async {
   await bootstrap;
-  FeatureFlagsService.ensureListener();
+  if (AppSettingsService.firebaseReady) {
+    FeatureFlagsService.ensureListener();
+  }
   ShareTemplatesCache.start();
-  // AudioService / jingles / sticky live : après le 1er écran, pas au cold start.
+  unawaited(() async {
+    try {
+      await initializeDateFormatting('fr_FR', null);
+    } catch (e) {
+      debugPrint('DVCR: date format error: $e');
+    }
+  }());
+  unawaited(
+    Future<void>.delayed(const Duration(milliseconds: 400), () {
+      return MatchController.instance.init();
+    }),
+  );
+  unawaited(
+    Future<void>.delayed(AndroidRuntimeProfile.postFrameHeavyDelay, () {
+      return NotificationService.init();
+    }),
+  );
   unawaited(_warmHeavyMediaAfterFirstFrame());
   unawaited(
-    Future<void>.delayed(const Duration(seconds: 3), () {
+    Future<void>.delayed(AndroidRuntimeProfile.postFrameHeavyDelay, () {
       return MatchWeatherService.instance.refreshFromAppOpen();
     }),
   );
   unawaited(
-    Future<void>.delayed(const Duration(seconds: 5), () {
+    Future<void>.delayed(const Duration(seconds: 8), () {
       FffSyncService.instance.ensureAdminAppOpenSync();
     }),
   );
-  await Future<void>.delayed(const Duration(seconds: 2));
+  await Future<void>.delayed(
+    AndroidRuntimeProfile.lowRam
+        ? const Duration(seconds: 12)
+        : const Duration(seconds: 8),
+  );
   await _initMessaging();
 }
 
 Future<void> _warmHeavyMediaAfterFirstFrame() async {
-  await Future<void>.delayed(const Duration(seconds: 4));
-  unawaited(
-    _runBootstrapStep('podcast rss', PodcastController.instance.fetchRss),
-  );
+  await Future<void>.delayed(AndroidRuntimeProfile.postFrameHeavyDelay);
   unawaited(
     _runBootstrapStep('live sfx', LiveSfxService.instance.start),
   );
@@ -201,13 +224,22 @@ Future<void> _runBootstrapStep(
   }
 }
 
+bool _messagingInitialized = false;
+
 Future<void> _initMessaging() async {
+  if (_messagingInitialized) return;
+  _messagingInitialized = true;
   try {
     NotificationService.setNotificationTapHandler(handleDvcrNotificationPayload);
-    await FcmTokenService.requestPermission().timeout(
-      const Duration(seconds: 10),
-    );
-    debugPrint('DVCR: messaging ok');
+    if (FcmTokenService.isIos) {
+      await FcmTokenService.configureIosPresentation();
+      debugPrint('DVCR: messaging ios (no permission prompt)');
+    } else {
+      await FcmTokenService.requestPermission().timeout(
+        const Duration(seconds: 10),
+      );
+      debugPrint('DVCR: messaging ok');
+    }
     await FcmTokenService.syncToken();
     await FcmTokenService.startListening(
       onTokenRefreshExtra: () => unawaited(_syncFcmTopics()),

@@ -16,7 +16,10 @@ class MatchModel {
   final DateTime date;
   final String competition;
   final MatchStatus status;
-  final String? replayVideoId; // YouTube ID
+  final String? replayVideoId; // YouTube ID (replay public dans l’app)
+  /// Lien YouTube du direct — bouton « Regarder en direct » de l’Accueil
+  /// (carte À l’affiche), en repli du lien du live `live/current`.
+  final String? youtubeUrl;
   final Map<String, dynamic>? stats;
   final String? rank1; // ex: "6"
   final String? rank2; // ex: "10"
@@ -71,6 +74,12 @@ class MatchModel {
     return null;
   }
 
+  static String? _optionalTrimmed(dynamic v) {
+    if (v == null) return null;
+    final s = v.toString().trim();
+    return s.isEmpty ? null : s;
+  }
+
   MatchModel({
     required this.id,
     required this.team1,
@@ -83,6 +92,7 @@ class MatchModel {
     required this.competition,
     required this.status,
     this.replayVideoId,
+    this.youtubeUrl,
     this.stats,
     this.rank1,
     this.rank2,
@@ -197,6 +207,7 @@ class MatchModel {
       competition: d['competition'] ?? 'Championnat',
       status: status,
       replayVideoId: d['replayVideoId'],
+      youtubeUrl: _optionalTrimmed(d['youtubeUrl']),
       stats: d['stats'] as Map<String, dynamic>?,
       rank1: d['rank1']?.toString(),
       rank2: d['rank2']?.toString(),
@@ -230,6 +241,7 @@ class MatchModel {
     'competition': competition,
     'status': status.name,
     'replayVideoId': replayVideoId,
+    'youtubeUrl': youtubeUrl,
     'stats': stats,
     'rank1': rank1,
     'rank2': rank2,
@@ -274,6 +286,7 @@ class MatchModel {
       competition: d['competition'] ?? '',
       status: status,
       replayVideoId: d['replayVideoId'],
+      youtubeUrl: _optionalTrimmed(d['youtubeUrl']),
       stats: d['stats'] != null ? Map<String, dynamic>.from(d['stats']) : null,
       rank1: d['rank1'],
       rank2: d['rank2'],

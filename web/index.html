@@ -93,6 +93,12 @@
       document.getElementById("splash-branding")?.remove();
       document.body.style.background = "transparent";
     }
+    window.addEventListener('flutter-first-frame', function () {
+      removeSplashFromWeb();
+    });
+    // Si first-frame ne part pas (bug connu), ne jamais laisser le splash HTML
+    // masquer l'admin en boucle.
+    setTimeout(removeSplashFromWeb, 2500);
   </script>
   <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
 </head>

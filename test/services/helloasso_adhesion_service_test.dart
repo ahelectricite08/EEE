@@ -167,6 +167,43 @@ void main() {
       );
     });
 
+    test('pub photo partenaire 15 j : sans texte, sans URL HelloAsso', () {
+      final start = DateTime(2026, 11, 16);
+      final end = start.add(const Duration(days: 15));
+      final partner = HelloAssoAdhesionConfig(
+        adherentExpiresAt: futureExpiry,
+        adhesionCampaignEndsAt: campaignEnd,
+        splashEnabled: false,
+        helloAssoUrl: '',
+        splashPhotoOnly: true,
+        splashImageUrl: 'https://example.com/partenaire.jpg',
+        splashPartnerStartsAt: start,
+        splashPartnerEndsAt: end,
+      );
+      expect(partner.isPartnerPhotoSplashActive(start), isTrue);
+      expect(partner.shouldShowSplash(start), isTrue);
+      expect(
+        partner.isPartnerPhotoSplashActive(start.add(const Duration(days: 14))),
+        isTrue,
+      );
+      expect(partner.shouldShowSplash(end), isFalse);
+      expect(
+        partner.copyWith(splashImageUrl: '').isPartnerPhotoSplashActive(start),
+        isFalse,
+      );
+    });
+
+    test('sans pub photo, le splash adhésion camion reste inchangé', () {
+      expect(
+        cfg().shouldShowSplash(DateTime(2026, 12, 15)),
+        isTrue,
+      );
+      expect(
+        cfg(splash: false).isPartnerPhotoSplashActive(DateTime(2026, 12, 15)),
+        isFalse,
+      );
+    });
+
     test('banner copy and URL switch after campaign end', () {
       final openCfg = cfg();
       expect(openCfg.isAdhesionCampaignOpen(DateTime(2026, 12, 31, 23, 59, 59)), isTrue);

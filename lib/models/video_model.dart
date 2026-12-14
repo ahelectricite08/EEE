@@ -39,7 +39,10 @@ class VideoModel {
         return uri.queryParameters['v']!;
       }
       if (uri.pathSegments.length >= 2 &&
-          (uri.pathSegments[0] == 'live' || uri.pathSegments[0] == 'shorts')) {
+          (uri.pathSegments[0] == 'live' ||
+              uri.pathSegments[0] == 'shorts' ||
+              uri.pathSegments[0] == 'embed' ||
+              uri.pathSegments[0] == 'v')) {
         return uri.pathSegments[1];
       }
     }

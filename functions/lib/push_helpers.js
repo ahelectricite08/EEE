@@ -441,11 +441,12 @@ const CLUB_BROADCAST_TOPIC = 'dvcr_notifications';
  * FCM ne filtre pas un topic par OS : iOS-only / Android-only partent quand même à tous les abonnés.
  */
 async function _sendClubTopicBroadcast(db, messageBase, title, platform = 'all', opts = {}) {
+  const topic = String(opts.topic || CLUB_BROADCAST_TOPIC).trim() || CLUB_BROADCAST_TOPIC;
   if (await _maybeAbort(opts)) {
     return {
       sentCount: 0,
       usersReached: 0,
-      mode: `topic_${CLUB_BROADCAST_TOPIC}`,
+      mode: `topic_${topic}`,
       platformStats: _emptyPlatformStats(),
       total: { sent: 0, failed: 0 },
       aborted: true,
@@ -454,8 +455,8 @@ async function _sendClubTopicBroadcast(db, messageBase, title, platform = 'all',
 
   const ok = await _sendFcm(
     db,
-    { ...messageBase, topic: CLUB_BROADCAST_TOPIC },
-    `manual [topic ${CLUB_BROADCAST_TOPIC}] ${title}`,
+    { ...messageBase, topic },
+    `manual [topic ${topic}] ${title}`,
     opts,
   );
 
@@ -478,13 +479,13 @@ async function _sendClubTopicBroadcast(db, messageBase, title, platform = 'all',
   }
 
   console.log(
-    `[fcm] topic ${CLUB_BROADCAST_TOPIC} ${ok ? 'sent' : 'skipped'} — ${title} (platform=${plat})`,
+    `[fcm] topic ${topic} ${ok ? 'sent' : 'skipped'} — ${title} (platform=${plat})`,
   );
 
   return {
     sentCount: ok ? 1 : 0,
     usersReached: ok ? 1 : 0,
-    mode: `topic_${CLUB_BROADCAST_TOPIC}`,
+    mode: `topic_${topic}`,
     platformStats,
     total: { sent: ok ? 1 : 0, failed: ok ? 0 : 1 },
     iosCount: platformStats.ios.sent,

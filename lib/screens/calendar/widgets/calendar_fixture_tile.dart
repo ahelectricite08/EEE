@@ -337,15 +337,27 @@ class _FixturePaper extends StatelessWidget {
                       ),
                     ],
                   ),
-                  Positioned(
-                    left: 0,
-                    top: 0,
-                    bottom: 0,
-                    child: ColoredBox(
-                      color: lisere,
-                      child: SizedBox(width: sedanMatch ? 3 : 2),
+                  if (isLive || sedanMatch)
+                    Positioned(
+                      left: 14,
+                      right: 14,
+                      bottom: 0,
+                      child: Container(
+                        height: 3.5,
+                        decoration: BoxDecoration(
+                          gradient: isLive
+                              ? null
+                              : const LinearGradient(
+                                  colors: [
+                                    CalendarTheme.green,
+                                    CalendarTheme.greenBright,
+                                  ],
+                                ),
+                          color: isLive ? lisere : null,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),

@@ -10,6 +10,7 @@ import '../profile/profile_palette.dart';
 import '../profile/profile_type.dart';
 import 'benevole_disponibilites_tab.dart';
 import 'benevole_pdf_screen.dart';
+import 'benevole_postes_tab.dart';
 
 /// Espace bénévoles — Team DVCR : dispos + PDF + Google Sheet.
 class BenevoleSpaceScreen extends StatefulWidget {
@@ -26,7 +27,7 @@ class _BenevoleSpaceScreenState extends State<BenevoleSpaceScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 3, vsync: this);
+    _tabs = TabController(length: 4, vsync: this);
   }
 
   @override
@@ -74,6 +75,7 @@ class _BenevoleSpaceScreenState extends State<BenevoleSpaceScreen>
           isScrollable: true,
           tabs: const [
             Tab(text: 'DISPONIBILITÉS'),
+            Tab(text: 'POSTES'),
             Tab(text: 'DOCUMENTS'),
             Tab(text: 'PLANNING'),
           ],
@@ -83,6 +85,7 @@ class _BenevoleSpaceScreenState extends State<BenevoleSpaceScreen>
         controller: _tabs,
         children: [
           const BenevoleDisponibilitesTab(),
+          const BenevolePostesTab(),
           _DocumentsTab(
             onOpenPdf: (title, url) {
               Navigator.push<void>(

@@ -1,9 +1,11 @@
 /**
- * Courier FFF hors GCP (GitHub Actions 1×/jour, ou PC).
+ * Courier FFF hors GCP (PC : le WAF FFF bloque les IP Google Cloud).
  * Classements R1/R2, calendrier (à venir + résultats), puis pronos.
  * Ne recrée pas un match déjà identifié par `fffId` / `fff_{ma_no}`.
  *
- *   node scripts/run_fff_sync_now.js
+ *   node scripts/run_fff_sync_now.js --dry-run   # diff seulement, aucune écriture
+ *   node scripts/run_fff_sync_now.js             # écrit + score les pronos
+ *   node scripts/run_fff_sync_now.js --no-pronos
  */
 const { initializeApp, applicationDefault } = require('firebase-admin/app');
 const { getFirestore } = require('firebase-admin/firestore');
@@ -19,11 +21,13 @@ initializeApp({
 });
 
 const db = getFirestore();
+const dryRun = process.argv.includes('--dry-run');
+const skipPronos = dryRun || process.argv.includes('--no-pronos');
 
 (async () => {
-  const result = await runFffCourier(db, { force: true });
-  console.log('FFF courier', result);
-  if (result.skipped) {
+  const result = await runFffCourier(db, { force: true, dryRun, source: 'script' });
+  console.log(dryRun ? 'FFF courier [DRY-RUN]' : 'FFF courier', result);
+  if (result.skipped || result.blocked || skipPronos) {
     process.exit(0);
     return;
   }

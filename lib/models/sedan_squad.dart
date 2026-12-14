@@ -178,6 +178,19 @@ class SedanSquad {
     return null;
   }
 
+  /// Nom exact (numéro ignoré), sans ressemblance floue.
+  SedanSquadPlayer? playerByExactName(String raw) {
+    final needle = normalizePlayerName(raw);
+    if (needle.isEmpty) return null;
+    SedanSquadPlayer? found;
+    for (final p in players) {
+      if (normalizePlayerName(p.name) != needle) continue;
+      if (found != null && found.id != p.id) return null;
+      found = p;
+    }
+    return found;
+  }
+
   /// Vote Homme du match / portrait : **côté Sedan uniquement**.
   ///
   /// Sans [sedanSide], on ne cherche pas dans l’effectif (évite de coller

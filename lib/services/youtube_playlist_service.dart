@@ -260,7 +260,7 @@ class YoutubePlaylistService {
         .collection('videos')
         .orderBy('created_at', descending: true)
         .limit(150)
-        .get();
+        .get(const GetOptions(source: Source.serverAndCache));
     return _mapDocs(snap.docs);
   }
 
@@ -272,7 +272,7 @@ class YoutubePlaylistService {
                 Timestamp.fromMillisecondsSinceEpoch(sinceMs))
         .orderBy('created_at', descending: true)
         .limit(50)
-        .get();
+        .get(const GetOptions(source: Source.serverAndCache));
     return _mapDocs(snap.docs);
   }
 

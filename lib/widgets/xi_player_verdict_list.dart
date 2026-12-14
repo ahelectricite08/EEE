@@ -75,22 +75,27 @@ class XiComparePitches extends StatelessWidget {
       children: [
         if (userMarks.isNotEmpty)
           _board(
+            kicker: 'Toi',
             caption: 'Ta compo',
             marks: userMarks,
           ),
         if (vestiaire.isNotEmpty) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 14),
           _board(
+            kicker: 'Vestiaire',
             caption: 'Compo des supporters',
             marks: vestiaire,
           ),
         ],
         if (officialPlayers.isNotEmpty) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 14),
           XiMiniPitch(
             players: xiFormationSlots(officialPlayers),
-            faceSize: 48,
+            faceSize: 44,
+            kicker: 'Officiel',
             caption: 'La bonne compo',
+            meta: 'Feuille du club',
+            reference: true,
             showVerdict: true,
             verdictAllCorrect: true,
           ),
@@ -100,10 +105,12 @@ class XiComparePitches extends StatelessWidget {
   }
 
   Widget _board({
+    required String kicker,
     required String caption,
     required List<LineupXiPlayerMark> marks,
   }) {
     final players = [for (final m in marks) m.player];
+    final hits = marks.where((m) => m.validated).length;
     final hitIds = {
       for (final m in marks)
         if (m.validated && m.player.id.isNotEmpty) m.player.id,
@@ -114,8 +121,10 @@ class XiComparePitches extends StatelessWidget {
     }..removeWhere((e) => e.isEmpty);
     return XiMiniPitch(
       players: xiFormationSlots(players),
-      faceSize: 48,
+      faceSize: 44,
+      kicker: kicker,
       caption: caption,
+      meta: players.isEmpty ? null : '$hits/${players.length}',
       showVerdict: true,
       validatedPlayerIds: hitIds,
       validatedNames: hitNames,

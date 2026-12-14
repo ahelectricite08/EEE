@@ -93,6 +93,29 @@ struct LiveActivitiesAppAttributes: ActivityAttributes, Identifiable {
       }
       return def
     }
+
+    func encode(to encoder: Encoder) throws {
+      var c = encoder.container(keyedBy: CodingKeys.self)
+      try c.encode(appGroupId, forKey: .appGroupId)
+      try c.encode(teamAName, forKey: .teamAName)
+      try c.encode(teamBName, forKey: .teamBName)
+      try c.encode(teamAScore, forKey: .teamAScore)
+      try c.encode(teamBScore, forKey: .teamBScore)
+      try c.encode(matchMinute, forKey: .matchMinute)
+      try c.encode(lastEventLine, forKey: .lastEventLine)
+      try c.encode(lastEventIsHome, forKey: .lastEventIsHome)
+      try c.encode(contentTick, forKey: .contentTick)
+      try c.encode(chronoRunning, forKey: .chronoRunning)
+      try c.encode(chronoBaseSeconds, forKey: .chronoBaseSeconds)
+      try c.encode(chronoStartedAtMs, forKey: .chronoStartedAtMs)
+      try c.encode(liveMinute, forKey: .liveMinute)
+      try c.encode(isHalftime, forKey: .isHalftime)
+      try c.encode(isExtraHalftime, forKey: .isExtraHalftime)
+      try c.encode(isFulltime, forKey: .isFulltime)
+      try c.encode(isExtraFulltime, forKey: .isExtraFulltime)
+      try c.encode(isExtraTimePlaying, forKey: .isExtraTimePlaying)
+      try c.encode(lastEvent, forKey: .lastEvent)
+    }
   }
 
   var id = UUID()
@@ -106,6 +129,13 @@ extension LiveActivitiesAppAttributes {
 
 private let sharedDefault = UserDefaults(suiteName: "group.fr.dvcr.app.liveactivities")!
 
+/// Même famille que l’app (Google Fonts Barlow Condensed Black).
+private enum DvcrFont {
+  static func condensed(_ size: CGFloat) -> Font {
+    .custom("BarlowCondensed-Black", size: size)
+  }
+}
+
 // MARK: - Couleurs
 
 private enum DvcrLiveColors {
@@ -118,10 +148,12 @@ private enum DvcrLiveColors {
   static let muted        = Color(red: 94 / 255,  green: 102 / 255, blue: 98 / 255)
   static let green        = Color(red: 10 / 255,  green: 68 / 255,  blue: 56 / 255)
   static let greenBright  = Color(red: 22 / 255,  green: 122 / 255, blue: 95 / 255)
-  static let liveRed      = Color(red: 186 / 255, green: 32 / 255,  blue: 60 / 255)
+  static let gold         = Color(red: 200 / 255, green: 164 / 255, blue: 54 / 255)
+  /// Rouge du mot DIRECT sur la carte Accueil (`homeRed`).
+  static let sedanRed     = Color(red: 186 / 255, green: 32 / 255, blue: 60 / 255)
   static let logoBg       = Color.white
 
-  // Dynamic Island — fond système noir, pas d’or cheap.
+  // Dynamic Island — fond système noir. Accents vert / or, pas de magenta.
   static let islandScore  = Color.white
   static let islandLabel  = Color.white.opacity(0.88)
   static let islandMuted  = Color.white.opacity(0.55)
@@ -133,9 +165,7 @@ private enum DvcrLiveColors {
   static let label        = ink
   static let monogram     = green
   static let separator    = hairline
-  static let gold         = green
-  static let goldDim      = green.opacity(0.55)
-  static let liveSoft     = liveRed
+  static let goldDim      = gold.opacity(0.55)
   static let islandBg     = Color(red: 10 / 255, green: 10 / 255, blue: 12 / 255)
 }
 
@@ -394,145 +424,166 @@ struct DvcrLiveActivityLiveActivity: Widget {
         HStack(spacing: 4) {
           DvcrTeamLogo(name: p.teamAName, logoPath: p.teamALogo, size: 18, dataKey: p.teamALogoDataKey)
           Text("\(p.teamAScore)")
-            .font(.system(size: 14, weight: .black, design: .rounded))
+            .font(DvcrFont.condensed(16))
             .foregroundStyle(DvcrLiveColors.islandScore)
         }
         .padding(.leading, 3)
         .clipped()
 
       } compactTrailing: {
-        HStack(spacing: 4) {
-          Text("\(p.teamBScore)")
-            .font(.system(size: 14, weight: .black, design: .rounded))
-            .foregroundStyle(DvcrLiveColors.islandScore)
-          DvcrTeamLogo(name: p.teamBName, logoPath: p.teamBLogo, size: 18, dataKey: p.teamBLogoDataKey)
+        TimelineView(.periodic(from: .now, by: 30.0)) { tl in
+          let face = DvcrStatusFace(label: chrono.minuteLabel(at: tl.date))
+          HStack(spacing: 4) {
+            Text(face.compact)
+              .font(DvcrFont.condensed(13))
+              .foregroundStyle(DvcrLiveColors.gold)
+              .lineLimit(1)
+            Text("\(p.teamBScore)")
+              .font(DvcrFont.condensed(16))
+              .foregroundStyle(DvcrLiveColors.islandScore)
+            DvcrTeamLogo(name: p.teamBName, logoPath: p.teamBLogo, size: 18, dataKey: p.teamBLogoDataKey)
+          }
+          .padding(.trailing, 3)
         }
-        .padding(.trailing, 3)
         .clipped()
 
       // ── Minimal ──────────────────────────────────────────────────────
       } minimal: {
         Text("\(p.teamAScore)-\(p.teamBScore)")
-          .font(.system(size: 11, weight: .black, design: .rounded))
+          .font(DvcrFont.condensed(12))
           .foregroundStyle(DvcrLiveColors.islandScore)
       }
       .widgetURL(URL(string: "dvcr://live"))
-      .keylineTint(DvcrLiveColors.liveRed)
+      .keylineTint(DvcrLiveColors.green)
     }
   }
 }
 
-// MARK: - Lock screen (style MLB card)
+// MARK: - Lock screen — même ADN que la carte Accueil
 
 @available(iOSApplicationExtension 16.1, *)
 private struct DvcrLiveLockScreenView: View {
   let context: ActivityViewContext<LiveActivitiesAppAttributes>
 
   var body: some View {
-    let p     = LiveMatchPayload(context: context)
+    let p = LiveMatchPayload(context: context)
     let chrono = DvcrChronoState(context: context)
-    let tick  = context.state.contentTick > 0
+    let tick = context.state.contentTick > 0
       ? context.state.contentTick
       : sharedDefault.integer(forKey: context.attributes.prefixedKey("contentTick"))
 
-    VStack(spacing: 0) {
-      // ── Ligne principale : logo | score | minute | score | logo ──────
-      HStack(alignment: .center, spacing: 0) {
-
-        // Équipe A : logo + abrev + score
-        HStack(spacing: 10) {
-          DvcrTeamLogo(name: p.teamAName, logoPath: p.teamALogo, size: 52, circular: false, dataKey: p.teamALogoDataKey)
-          VStack(alignment: .leading, spacing: 2) {
-            Text(DvcrLiveFormat.shortTeam(p.teamAName, max: 10).uppercased())
-              .font(.system(size: 9, weight: .bold, design: .rounded))
-              .foregroundStyle(DvcrLiveColors.muted)
-              .lineLimit(1)
-            Text("\(p.teamAScore)")
-              .font(.system(size: 34, weight: .black, design: .rounded))
-              .foregroundStyle(DvcrLiveColors.score)
-          }
+    VStack(alignment: .leading, spacing: 0) {
+      if chrono.usesLiveClock {
+        TimelineView(.periodic(from: .now, by: 1.0)) { tl in
+          card(p: p, label: chrono.minuteLabel(at: tl.date))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-
-        // Centre : badge minute
-        DvcrMinuteBadge(chrono: chrono)
-          .frame(minWidth: 56)
-
-        // Équipe B : score + abrev + logo
-        HStack(spacing: 10) {
-          VStack(alignment: .trailing, spacing: 2) {
-            Text(DvcrLiveFormat.shortTeam(p.teamBName, max: 10).uppercased())
-              .font(.system(size: 9, weight: .bold, design: .rounded))
-              .foregroundStyle(DvcrLiveColors.muted)
-              .lineLimit(1)
-            Text("\(p.teamBScore)")
-              .font(.system(size: 34, weight: .black, design: .rounded))
-              .foregroundStyle(DvcrLiveColors.score)
-          }
-          DvcrTeamLogo(name: p.teamBName, logoPath: p.teamBLogo, size: 52, circular: false, dataKey: p.teamBLogoDataKey)
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-      }
-      .padding(.horizontal, 14)
-      .padding(.top, 12)
-      .padding(.bottom, 10)
-
-      // ── Séparateur + ligne événement (masqués si aucun fait de jeu) ─────
-      if !p.lastEventLine.isEmpty {
-        Rectangle()
-          .fill(DvcrLiveColors.hairline)
-          .frame(height: 1)
-        DvcrLockEventBar(
-          chrono: chrono,
-          eventLine: p.lastEventLine,
-          isHome: p.lastEventIsHome
-        )
-          .padding(.horizontal, 14)
-          .padding(.vertical, 10)
+      } else {
+        card(p: p, label: chrono.minuteLabel(at: .now))
       }
     }
     .background(DvcrLiveColors.background)
     .id(tick)
   }
-}
 
-/// Badge minute central — juste la minute, rien quand le chrono n'a pas démarré.
-@available(iOSApplicationExtension 16.1, *)
-private struct DvcrMinuteBadge: View {
-  let chrono: DvcrChronoState
-
-  var body: some View {
-    Group {
-      if chrono.usesLiveClock {
-        TimelineView(.periodic(from: .now, by: 1.0)) { tl in
-          badge(label: chrono.minuteLabel(at: tl.date))
+  private func card(p: LiveMatchPayload, label: String) -> some View {
+    let face = DvcrStatusFace(label: label)
+    return VStack(spacing: 8) {
+      HStack(alignment: .center, spacing: 8) {
+        teamColumn(name: p.teamAName, logo: p.teamALogo, dataKey: p.teamALogoDataKey)
+        VStack(spacing: 4) {
+          Text("\(p.teamAScore) – \(p.teamBScore)")
+            .font(DvcrFont.condensed(36))
+            .foregroundStyle(DvcrLiveColors.ink)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+          HStack(spacing: 6) {
+            Text(face.word)
+              .font(DvcrFont.condensed(12))
+              .foregroundStyle(face.pillInk)
+              .padding(.horizontal, 7)
+              .padding(.vertical, 2)
+              .background(Capsule().fill(face.pill))
+            if !face.minute.isEmpty {
+              Text(face.minute)
+                .font(DvcrFont.condensed(16))
+                .foregroundStyle(DvcrLiveColors.ink)
+            }
+          }
         }
-      } else {
-        badge(label: chrono.minuteLabel(at: .now))
+        .frame(minWidth: 88)
+        teamColumn(name: p.teamBName, logo: p.teamBLogo, dataKey: p.teamBLogoDataKey)
+      }
+      if !p.lastEventLine.isEmpty {
+        Text(p.lastEventLine)
+          .font(.system(size: 12, weight: .semibold))
+          .foregroundStyle(DvcrLiveColors.muted)
+          .lineLimit(1)
+          .frame(maxWidth: .infinity, alignment: .center)
       }
     }
+    .padding(.horizontal, 12)
+    .padding(.vertical, 12)
   }
 
-  private func badge(label: String) -> some View {
+  private func teamColumn(name: String, logo: String, dataKey: String) -> some View {
+    VStack(spacing: 4) {
+      DvcrTeamLogo(name: name, logoPath: logo, size: 40, dataKey: dataKey)
+      Text(DvcrLiveFormat.shortTeam(name, max: 11).uppercased())
+        .font(DvcrFont.condensed(13))
+        .foregroundStyle(DvcrLiveColors.ink)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+    }
+    .frame(maxWidth: .infinity)
+  }
+}
+
+/// Pastille LIVE (vert Sedan) + minute, comme les cartes sport (ESPN / Sofascore).
+private struct DvcrStatusFace {
+  let word: String
+  let minute: String
+  let pill: Color
+  let pillInk: Color
+  /// Texte court pour le Dynamic Island compact.
+  let compact: String
+
+  init(label: String) {
     let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
-    // Rien avant le coup d'envoi (LIVE ou vide)
-    let empty = trimmed.isEmpty || trimmed == "LIVE"
-    return Group {
-      if !empty {
-        Text(trimmed)
-          .font(.system(size: 13, weight: .black, design: .rounded))
-          .foregroundStyle(Color.white)
-          .lineLimit(1)
-          .minimumScaleFactor(0.55)
-          .padding(.horizontal, 10)
-          .padding(.vertical, 5)
-          .background(
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
-              .fill(DvcrLiveColors.green)
-          )
-      } else {
-        Color.clear.frame(width: 1, height: 1)
-      }
+    let upper = trimmed.uppercased()
+    let isFin = upper == "FIN" || upper.hasPrefix("FIN")
+    let isPause = upper.contains("MI-TEMPS") || upper == "MT" || upper.contains("MT PROL")
+    let isProlWord = upper == "PROL." || upper == "PROL"
+    let isPre = trimmed.isEmpty || upper == "LIVE" || upper == "DIRECT"
+    if isFin {
+      word = trimmed
+      minute = ""
+      pill = DvcrLiveColors.green
+      pillInk = .white
+      compact = upper.hasPrefix("FIN PROL") ? "FP" : "FIN"
+    } else if isPause {
+      word = trimmed
+      minute = ""
+      pill = DvcrLiveColors.gold
+      pillInk = DvcrLiveColors.ink
+      compact = upper.contains("MT PROL") ? "MTP" : "MT"
+    } else if isProlWord {
+      word = "PROL."
+      minute = ""
+      pill = DvcrLiveColors.green
+      pillInk = .white
+      compact = "PROL"
+    } else if isPre {
+      word = "LIVE"
+      minute = ""
+      pill = DvcrLiveColors.green
+      pillInk = .white
+      compact = "LIVE"
+    } else {
+      word = "LIVE"
+      minute = trimmed
+      pill = DvcrLiveColors.green
+      pillInk = .white
+      compact = trimmed
     }
   }
 }
@@ -552,7 +603,7 @@ private struct DvcrIslandTeamBlock: View {
     VStack(spacing: 4) {
       DvcrTeamLogo(name: name, logoPath: logoPath, size: 36, circular: true, dataKey: dataKey)
       Text(DvcrLiveFormat.shortTeam(name, max: 10))
-        .font(.system(size: 9, weight: .bold, design: .rounded))
+        .font(DvcrFont.condensed(12))
         .foregroundStyle(DvcrLiveColors.islandLabel)
         .lineLimit(2)
         .multilineTextAlignment(side == .leading ? .leading : .trailing)
@@ -574,7 +625,7 @@ private struct DvcrIslandScoreView: View {
   var body: some View {
     HStack(spacing: 0) {
       Text("\(scoreA)")
-        .font(.system(size: 32, weight: .black, design: .rounded))
+        .font(DvcrFont.condensed(34))
         .foregroundStyle(DvcrLiveColors.islandScore)
         .frame(minWidth: 28, alignment: .trailing)
 
@@ -584,7 +635,7 @@ private struct DvcrIslandScoreView: View {
         .padding(.horizontal, 10)
 
       Text("\(scoreB)")
-        .font(.system(size: 32, weight: .black, design: .rounded))
+        .font(DvcrFont.condensed(34))
         .foregroundStyle(DvcrLiveColors.islandScore)
         .frame(minWidth: 28, alignment: .leading)
     }
@@ -613,35 +664,27 @@ private struct DvcrIslandEventBar: View {
   }
 
   private func bar(minuteLabel: String) -> some View {
-    let trimmed = minuteLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-    let showMinute = !trimmed.isEmpty && trimmed != "LIVE"
-    return HStack(spacing: 8) {
-      if !isHome { Spacer(minLength: 0) }
-
-      if showMinute {
-        Text(trimmed)
-          .font(.system(size: 10, weight: .black, design: .rounded))
-          .foregroundStyle(.white)
-          .padding(.horizontal, 7)
-          .padding(.vertical, 3)
-          .background(Capsule().fill(DvcrLiveColors.liveRed))
+    let face = DvcrStatusFace(label: minuteLabel)
+    return HStack(spacing: 6) {
+      Text(face.word)
+        .font(DvcrFont.condensed(12))
+        .foregroundStyle(face.pillInk)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 1)
+        .background(Capsule().fill(face.pill))
+      if !face.minute.isEmpty {
+        Text(face.minute)
+          .font(DvcrFont.condensed(14))
+          .foregroundStyle(DvcrLiveColors.islandScore)
       }
-
       if !eventLine.isEmpty {
-        if showMinute {
-          Rectangle()
-            .fill(DvcrLiveColors.liveRed.opacity(0.6))
-            .frame(width: 1.5, height: 14)
-        }
         Text(eventLine)
-          .font(.system(size: 11, weight: .semibold, design: .rounded))
+          .font(.system(size: 11, weight: .semibold))
           .foregroundStyle(DvcrLiveColors.islandLabel)
           .lineLimit(1)
-          .minimumScaleFactor(0.85)
-          .multilineTextAlignment(isHome ? .leading : .trailing)
+          .minimumScaleFactor(0.75)
       }
-
-      if isHome { Spacer(minLength: 0) }
+      Spacer(minLength: 0)
     }
   }
 }
@@ -668,13 +711,13 @@ private struct DvcrHomeScorePill: View {
     .padding(.vertical, 6)
     .background(
       RoundedRectangle(cornerRadius: 18, style: .continuous)
-        .fill(DvcrLiveColors.liveSoft.opacity(0.35))
+        .fill(DvcrLiveColors.gold.opacity(0.28))
         .overlay(
           RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .stroke(DvcrLiveColors.liveSoft.opacity(0.65), lineWidth: 1.2)
+            .stroke(DvcrLiveColors.gold.opacity(0.7), lineWidth: 1.2)
         )
     )
-    .shadow(color: DvcrLiveColors.liveSoft.opacity(0.22), radius: 6, y: 2)
+    .shadow(color: DvcrLiveColors.gold.opacity(0.22), radius: 6, y: 2)
   }
 }
 
@@ -732,10 +775,15 @@ private struct DvcrTeamLogo: View {
   let name: String
   let logoPath: String
   let size: CGFloat
-  var circular: Bool = false
-  var dataKey: String? = nil   // clé UserDefaults bytes PNG (fallback)
+  var circular: Bool = true
+  var dataKey: String? = nil
 
-  private var cornerRadius: CGFloat { circular ? size / 2 : 6 }
+  private var sedan: Bool {
+    let u = name.uppercased()
+    return u.contains("SEDAN") || u.contains("CSSA") || u.contains("ARDENNES")
+  }
+
+  private var cornerRadius: CGFloat { circular ? size / 2 : 4 }
 
   var body: some View {
     Group {
@@ -743,11 +791,13 @@ private struct DvcrTeamLogo: View {
         Image(uiImage: image)
           .resizable()
           .scaledToFit()
-          .padding(size * 0.08)
+          .padding(size * 0.12)
       } else {
-        Text(DvcrLiveFormat.teamInitials(name))
-          .font(.system(size: size * 0.30, weight: .bold, design: .rounded))
-          .foregroundStyle(DvcrLiveColors.monogram)
+        Text(sedan ? "CSSA" : DvcrLiveFormat.teamInitials(name))
+          .font(DvcrFont.condensed(size * (sedan ? 0.34 : 0.38)))
+          .foregroundStyle(sedan ? DvcrLiveColors.green : DvcrLiveColors.ink)
+          .lineLimit(1)
+          .minimumScaleFactor(0.5)
       }
     }
     .frame(width: size, height: size)
@@ -755,7 +805,7 @@ private struct DvcrTeamLogo: View {
     .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     .overlay(
       RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        .stroke(DvcrLiveColors.border, lineWidth: 1)
+        .stroke(sedan ? DvcrLiveColors.green : DvcrLiveColors.border, lineWidth: sedan ? 2 : 1)
     )
   }
 }

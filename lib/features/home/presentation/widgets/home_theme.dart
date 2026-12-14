@@ -26,7 +26,7 @@ abstract final class HomeTheme {
   static const Color accent = greenBright;
 
   static const double gutter = 20;
-  static const double paperRadius = 6;
+  static const double paperRadius = 14;
   static const double stripeHeight = 2;
 
   /// Fil accueil : air entre chapitres (TV / podcast / actus / résultats).
@@ -38,6 +38,13 @@ abstract final class HomeTheme {
       color: surface,
       borderRadius: BorderRadius.circular(radius),
       border: Border.all(color: edge ?? hairline, width: 1),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x0F0A1C18),
+          blurRadius: 16,
+          offset: Offset(0, 6),
+        ),
+      ],
     );
   }
 

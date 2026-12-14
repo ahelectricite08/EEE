@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'admin_controller.dart';
 import 'admin_nav_model.dart';
 import 'admin_palette.dart';
 import 'widgets/admin_global_search.dart';
@@ -38,6 +39,13 @@ class AdminContentTopBar extends StatelessWidget {
                 height: 1,
               ),
             ),
+          ),
+          IconButton(
+            tooltip: 'Notifications',
+            onPressed: () => AdminController.of(context).openNotif(
+              const AdminNotifDraft(),
+            ),
+            icon: const Icon(Icons.campaign_rounded, color: adminGrey, size: 20),
           ),
           IconButton(
             tooltip: 'Rechercher',

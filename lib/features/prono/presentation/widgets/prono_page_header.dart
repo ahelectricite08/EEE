@@ -24,7 +24,7 @@ String pronoPageMarkLetters(String title) {
 class PronoPageHeader extends StatelessWidget {
   static const double capHeight = 4;
   static const double hairlineHeight = 1;
-  static const double contentHeight = 72;
+  static const double contentHeight = 92;
 
   final String title;
   final String subtitle;
@@ -117,21 +117,10 @@ class PronoPageHeader extends StatelessWidget {
     );
   }
 
-  Color get _kickerColor {
-    if (pageAccent == PronoPageAccent.progression) {
-      return PronoArenaTheme.goldDeep;
-    }
-    return pageAccent.color;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final accent = pageAccent.color;
     final topPad = MediaQuery.paddingOf(context).top;
-    final markName =
-        (markLabel != null && markLabel!.trim().isNotEmpty) ? markLabel! : title;
     final markSrc = (markAvatarUrl ?? '').trim();
-    final markLetters = pronoPageMarkLetters(markName);
 
     return Material(
       color: PronoArenaTheme.scaffoldTop,
@@ -139,7 +128,10 @@ class PronoPageHeader extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(height: topPad),
-          SizedBox(height: capHeight, child: ColoredBox(color: accent)),
+          const SizedBox(
+            height: capHeight,
+            child: ColoredBox(color: PronoArenaTheme.greenBright),
+          ),
           SizedBox(
             height: contentHeight,
             child: Padding(
@@ -149,34 +141,24 @@ class PronoPageHeader extends StatelessWidget {
                 children: [
                   if (showBack) _BackMark(onPressed: onBack),
                   if (showBack) const SizedBox(width: 4) else const SizedBox(width: 12),
-                  Container(width: 3, height: 28, color: accent),
-                  const SizedBox(width: 12),
                   Expanded(
                     child: MediaQuery.withClampedTextScaling(
                       maxScaleFactor: 1.15,
                       child: _Lockup(
                         kicker: resolvedKicker,
-                        kickerColor: _kickerColor,
+                        kickerColor: PronoArenaTheme.green,
                         title: title,
                         subtitle: subtitle,
                       ),
                     ),
                   ),
                   const SizedBox(width: 10),
-                  if (markSrc.isNotEmpty)
-                    PronoIdentityMark(
-                      name: markName,
-                      size: 40,
-                      highlighted: highlightMark,
-                      accent: pageAccent.color,
-                      avatarUrl: markSrc,
-                    )
-                  else
-                    _HeaderMark(
-                      letters: markLetters,
-                      accent: pageAccent,
-                      highlighted: highlightMark,
+                  Semantics(
+                    label: (markLabel ?? '').trim().isEmpty ? 'DVCR' : markLabel,
+                    child: PronoHeaderBadge(
+                      imageUrl: markSrc.isEmpty ? null : markSrc,
                     ),
+                  ),
                 ],
               ),
             ),
@@ -220,20 +202,27 @@ class _Lockup extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: PronoType.kicker.copyWith(color: kickerColor),
         ),
-        const SizedBox(height: 3),
+        const SizedBox(height: 4),
+        Container(width: 22, height: 3, color: PronoArenaTheme.greenBright),
+        const SizedBox(height: 4),
         Text(
           title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: PronoType.headline.copyWith(fontSize: 28),
+          style: PronoType.headline.copyWith(
+            fontSize: 26,
+            color: PronoArenaTheme.text,
+          ),
         ),
         if (subtitle.isNotEmpty) ...[
-          const SizedBox(height: 3),
+          const SizedBox(height: 2),
           Text(
             subtitle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: PronoType.meta,
+            style: PronoType.meta.copyWith(
+              color: PronoArenaTheme.textMuted,
+            ),
           ),
         ],
       ],
@@ -258,12 +247,14 @@ class _BackMark extends StatelessWidget {
             color: PronoArenaTheme.surface,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(PronoArenaTheme.inkRadius),
-              side: const BorderSide(color: PronoArenaTheme.hairline),
+              side: BorderSide(
+                color: PronoArenaTheme.hairline,
+              ),
             ),
             child: InkWell(
               onTap: onPressed ?? () => Navigator.of(context).maybePop(),
               borderRadius: BorderRadius.circular(PronoArenaTheme.inkRadius),
-              child: const SizedBox(
+              child: SizedBox(
                 width: 36,
                 height: 36,
                 child: Icon(
@@ -280,39 +271,42 @@ class _BackMark extends StatelessWidget {
   }
 }
 
-class _HeaderMark extends StatelessWidget {
-  final String letters;
-  final PronoPageAccent accent;
-  final bool highlighted;
+/// Pastille droite des en-têtes Pronos — même écusson que l’accueil, anneau or fin.
+class PronoHeaderBadge extends StatelessWidget {
+  static const double size = 44;
+  final String? imageUrl;
 
-  const _HeaderMark({
-    required this.letters,
-    required this.accent,
-    required this.highlighted,
-  });
+  const PronoHeaderBadge({super.key, this.imageUrl});
 
   @override
   Widget build(BuildContext context) {
-    const size = 40.0;
-    final ring = highlighted ? PronoArenaTheme.gold : accent.color;
-    final fg = highlighted ? PronoArenaTheme.goldDeep : accent.color;
-
+    final src = (imageUrl ?? '').trim();
+    final asset = src.startsWith('assets/');
     return Container(
       width: size,
       height: size,
-      alignment: Alignment.center,
+      padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: PronoArenaTheme.surface,
-        border: Border.all(color: ring, width: highlighted ? 2.5 : 1.5),
+        border: Border.all(color: PronoArenaTheme.gold, width: 1.5),
       ),
-      child: Text(
-        letters,
-        style: PronoType.rank.copyWith(
-          fontSize: letters.length > 1 ? size * 0.32 : size * 0.42,
-          color: fg,
-        ),
-      ),
+      child: src.isEmpty
+          ? Image.asset(
+              'assets/images/logo dvcr.png',
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+            )
+          : asset
+              ? Image.asset(src, fit: BoxFit.contain)
+              : Image.network(
+                  src,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => Image.asset(
+                    'assets/images/logo dvcr.png',
+                    fit: BoxFit.contain,
+                  ),
+                ),
     );
   }
 }

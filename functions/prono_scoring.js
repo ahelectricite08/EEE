@@ -759,14 +759,14 @@ exports.resolveBestScorerChallenge = onCall({ cors: true }, async (request) => {
 });
 
 // ── XI probable Sedan — scoring à la publication de la compo officielle ─────
-// Lock XI : 2 j 12 h = 60 h avant le coup d’envoi (compos souvent la veille).
-// Status ≠ upcoming OU maintenant ≥ coup d’envoi − 60 h → tips XI fermés, pas de score.
-// Ne pas réutiliser pour le lock des pronos score (fenêtre séparée, jusqu’au KO).
+// Lock XI : 24 h avant le coup d’envoi. Le score prono reste ouvert jusqu’au KO.
+// Un direct ne ferme le XI que pour CE match, et seulement si la fenêtre 24 h
+// est atteinte (ou la compo officielle est là).
 // Score: uniquement quand la compo Sedan officielle atteint ≥11 titulaires
 // (idempotent via prediction.awarded + matches.lineupPredictionsScored).
 
-/** XI lock only — 2 days + 12 hours before kickoff. Not the score-prono cutoff. */
-const LINEUP_PRED_LOCK_BEFORE_MS = (2 * 24 + 12) * 60 * 60 * 1000;
+/** XI lock only — 24 hours before kickoff. Not the score-prono cutoff. */
+const LINEUP_PRED_LOCK_BEFORE_MS = 24 * 60 * 60 * 1000;
 
 function _normalizePlayerName(raw) {
   return require('./lib/lineup_name_match').normalizePlayerName(raw);
@@ -876,13 +876,6 @@ async function scoreLineupPredictionsForMatch(db, matchId, after, matchRef, opts
   }
   const lockMs = kickoffMs != null ? kickoffMs - LINEUP_PRED_LOCK_BEFORE_MS : null;
   const lockWindowReached = lockMs != null && Date.now() >= lockMs;
-  if (status !== 'upcoming' || lockWindowReached) {
-    if (after.lineupPredictionsLocked !== true) {
-      await matchRef.set({
-        lineupPredictionsLocked: true,
-      }, { merge: true });
-    }
-  }
 
   const team1 = String(after.team1 || '');
   const team2 = String(after.team2 || '');
@@ -895,10 +888,24 @@ async function scoreLineupPredictionsForMatch(db, matchId, after, matchRef, opts
     return { skipped: true, reason: 'not_sedan' };
   }
 
-  const locked = after.lineupPredictionsLocked === true
-    || lockWindowReached
-    || status !== 'upcoming'
-    || official.length >= 11;
+  // Fenêtre 24 h, compo officielle, ou match terminé. Un live anticipé
+  // ne pose pas le flag : ça ne concerne que ce document `matches/{id}`.
+  const shouldLock = lockWindowReached
+    || official.length >= 11
+    || status === 'finished';
+  if (shouldLock) {
+    if (after.lineupPredictionsLocked !== true) {
+      await matchRef.set({
+        lineupPredictionsLocked: true,
+      }, { merge: true });
+    }
+  } else if (after.lineupPredictionsLocked === true) {
+    await matchRef.set({
+      lineupPredictionsLocked: false,
+    }, { merge: true });
+  }
+
+  const locked = shouldLock;
 
   if (after.lineupPredictionsScored === true && !force) {
     if (locked) {

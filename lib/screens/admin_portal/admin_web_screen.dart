@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import '../../services/app_settings_service.dart';
 import '../../services/auth_service.dart';
@@ -19,7 +20,11 @@ const _kCard = AppColorsLight.card;
 const _kBorder = AppColorsLight.border;
 
 class AdminWebScreen extends StatefulWidget {
-  const AdminWebScreen({super.key});
+  /// Sur le web, attendre Firebase (et le cache) avant le gate auth.
+  /// Null depuis l’app mobile (Firebase déjà prêt).
+  final Future<void>? bootstrap;
+
+  const AdminWebScreen({super.key, this.bootstrap});
   @override
   State<AdminWebScreen> createState() => _AdminWebScreenState();
 }
@@ -34,11 +39,66 @@ class _AdminWebScreenState extends State<AdminWebScreen> {
   @override
   void initState() {
     super.initState();
-    _check();
+    unawaited(_check());
+  }
+
+  Future<User?> _waitForAuthUser() async {
+    if (Firebase.apps.isEmpty) return null;
+    try {
+      return await FirebaseAuth.instance
+          .authStateChanges()
+          .first
+          .timeout(
+            const Duration(seconds: 10),
+            onTimeout: () => FirebaseAuth.instance.currentUser,
+          );
+    } catch (e) {
+      debugPrint('AdminWebScreen auth wait: $e');
+      try {
+        return FirebaseAuth.instance.currentUser;
+      } catch (_) {
+        return null;
+      }
+    }
   }
 
   Future<void> _check() async {
-    final user = FirebaseAuth.instance.currentUser;
+    try {
+      final boot = widget.bootstrap;
+      if (boot != null) {
+        await boot.timeout(const Duration(seconds: 20));
+      }
+    } catch (e) {
+      debugPrint('AdminWebScreen bootstrap: $e');
+    }
+
+    User? user;
+    try {
+      if (Firebase.apps.isEmpty) {
+        if (!mounted) return;
+        setState(() {
+          _checking = false;
+          _authorized = false;
+          _deniedWhileSignedIn = false;
+          _gateError =
+              'Firebase n’a pas démarré. Recharge la page, ou réessaie dans un instant.';
+        });
+        return;
+      }
+      user = await _waitForAuthUser();
+    } catch (e) {
+      debugPrint('AdminWebScreen auth: $e');
+      if (!mounted) return;
+      setState(() {
+        _checking = false;
+        _authorized = false;
+        _deniedWhileSignedIn = false;
+        _gateError =
+            'Impossible d’initialiser la connexion. Recharge la page.';
+      });
+      return;
+    }
+
     if (user == null) {
       if (!mounted) return;
       setState(() {
@@ -48,6 +108,7 @@ class _AdminWebScreenState extends State<AdminWebScreen> {
       });
       return;
     }
+    final uid = user.uid;
     try {
       unawaited(RolePermissionsService.ensureDefaults());
 
@@ -111,7 +172,7 @@ class _AdminWebScreenState extends State<AdminWebScreen> {
         _gateError =
             'Compte connecté mais sans droit admin '
             '(rôles : $roleLabels). '
-            'Dans Firebase Console → Firestore → users/${user.uid}, '
+            'Dans Firebase Console → Firestore → users/$uid, '
             'ajoute "admin" dans roles (et role: "admin"), puis reconnecte-toi.';
       });
     } catch (e) {

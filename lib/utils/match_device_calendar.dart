@@ -1,5 +1,6 @@
 import 'dart:io' show File;
 
+import 'package:add_2_calendar/add_2_calendar.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -11,11 +12,25 @@ import '../models/match_model.dart';
 import '../screens/matches/matches_helpers.dart';
 import 'stadium_maps_launcher.dart';
 
-/// Ajout d’un match au calendrier téléphone — un flux (.ics), pas 4 boutons.
+/// Ajout au calendrier téléphone.
+/// Un match (« Ajouter au calendrier ») : appli Calendrier, au coup d’envoi.
+/// La saison favorite est écrite à part (coup d’envoi − 30 min, mise à jour).
 abstract final class MatchDeviceCalendar {
   MatchDeviceCalendar._();
 
   static const eventDuration = Duration(hours: 2);
+
+  /// Fuseau du coup d’envoi (l’instant reste celui de la fiche, pas H-30).
+  static const kickoffTimeZone = 'Europe/Paris';
+
+  static const unknownKickoffMessage =
+      'Heure de coup d’envoi pas encore connue.';
+  static const openedMessage =
+      'Le calendrier s’ouvre à l’heure du coup d’envoi. Confirme pour enregistrer le match.';
+  static const failedMessage = 'Impossible d’ajouter au calendrier.';
+
+  /// Début de l’événement : le coup d’envoi, pas l’émission H-30.
+  static DateTime eventStart(MatchModel match) => match.date;
 
   /// FFF / admin : minuit = heure inconnue (pas un vrai coup d’envoi).
   static bool hasKnownKickoff(DateTime date) =>
@@ -136,8 +151,13 @@ abstract final class MatchDeviceCalendar {
     });
   }
 
+  /// Un match, à l’heure du coup d’envoi. Ouvre l’appli Calendrier
+  /// (Android : intent, iOS : feuille EventKit + autorisation).
   static Future<void> addToDevice(BuildContext context, MatchModel match) async {
-    if (!canAdd(match)) return;
+    if (!canAdd(match)) {
+      _snack(context, unknownKickoffMessage);
+      return;
+    }
 
     try {
       if (kIsWeb) {
@@ -145,21 +165,26 @@ abstract final class MatchDeviceCalendar {
           googleCalendarUrl(match),
           mode: LaunchMode.externalApplication,
         );
-        if (!ok && context.mounted) _snack(context, fail: true);
+        if (!context.mounted) return;
+        _snack(context, ok ? openedMessage : failedMessage);
         return;
       }
 
-      final result = await shareIcsFile(
-        context,
-        ics: buildIcs(match),
-        fileName: 'cssa_${match.id}.ics',
-        subject: eventTitle(match),
-      );
-      if (result == MatchCalendarShareResult.failed && context.mounted) {
-        _snack(context, fail: true);
-      }
+      final start = eventStart(match);
+      final opened = await Add2Calendar.addEvent2Cal(
+        Event(
+          title: eventTitle(match),
+          description: eventDescription(match),
+          location: eventLocation(match),
+          startDate: start,
+          endDate: eventEnd(start),
+          timeZone: kickoffTimeZone,
+        ),
+      ).timeout(const Duration(seconds: 20), onTimeout: () => true);
+      if (!context.mounted) return;
+      _snack(context, opened ? openedMessage : failedMessage);
     } catch (_) {
-      if (context.mounted) _snack(context, fail: true);
+      if (context.mounted) _snack(context, failedMessage);
     }
   }
 
@@ -225,12 +250,11 @@ abstract final class MatchDeviceCalendar {
     );
   }
 
-  static void _snack(BuildContext context, {required bool fail}) {
-    if (!fail) return;
+  static void _snack(BuildContext context, String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Impossible d’ajouter au calendrier.',
+          message,
           style: GoogleFonts.inter(fontWeight: FontWeight.w600),
         ),
       ),

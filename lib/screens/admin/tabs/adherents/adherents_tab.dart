@@ -1,19 +1,17 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../models/adherent_vod.dart';
 import '../../../../services/helloasso_adhesion_service.dart';
+import '../../admin_controller.dart';
 import '../../admin_components.dart';
 import '../../admin_member_query.dart';
 import '../../admin_palette.dart';
-import '../../admin_form_widgets.dart';
 import '../../admin_interior_hub.dart';
 import '../../admin_module_colors.dart';
 import '../../widgets/relocated_match_partner_logos_hint.dart';
-import '../settings/app_store_safe_mode_admin_section.dart';
 import '../settings/soutenez_dvcr_banners_admin_section.dart';
 import '../settings/support_url_admin_section.dart';
 import '../staff/staff_sponsors_section.dart';
@@ -28,11 +26,8 @@ class AdherentsTab extends StatefulWidget {
 }
 
 class _AdherentsTabState extends State<AdherentsTab> {
-  final _titleCtrl = TextEditingController();
-  final _bodyCtrl = TextEditingController();
   final _memberSearchCtrl = TextEditingController();
   String _memberQuery = '';
-  bool _sending = false;
   bool _sendToAllAdherents = true;
   String _notifSeason = '';
   final Set<String> _selectedUids = {};
@@ -46,8 +41,6 @@ class _AdherentsTabState extends State<AdherentsTab> {
 
   @override
   void dispose() {
-    _titleCtrl.dispose();
-    _bodyCtrl.dispose();
     _memberSearchCtrl.dispose();
     super.dispose();
   }
@@ -158,22 +151,7 @@ class _AdherentsTabState extends State<AdherentsTab> {
     await _saveCampaignEnd(combined);
   }
 
-  Future<void> _sendNotification() async {
-    final title = _titleCtrl.text.trim();
-    final body = _bodyCtrl.text.trim();
-    if (title.isEmpty || body.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Titre et message requis',
-            style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-          ),
-          backgroundColor: adminRed,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
+  void _openAdherentNotif() {
     if (!_sendToAllAdherents && _selectedUids.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -187,61 +165,14 @@ class _AdherentsTabState extends State<AdherentsTab> {
       );
       return;
     }
-
-    setState(() => _sending = true);
-    try {
-      final payload = <String, dynamic>{
-        'title': title,
-        'body': body,
-        'topic': 'dvcr_alerts',
-        'createdAt': FieldValue.serverTimestamp(),
-        'sentAt': FieldValue.serverTimestamp(),
-        'status': 'pending',
-        'actionType': 'none',
-        'articleId': '',
-        'matchId': '',
-        'targetPlatform': 'all',
-        'targetAudience': 'adherent',
-        'source': 'adherent_admin',
-        'createdBy': FirebaseAuth.instance.currentUser?.uid,
-      };
-      if (_notifSeason.isNotEmpty) {
-        payload['targetAdherentSeason'] = _notifSeason;
-      }
-      if (!_sendToAllAdherents) {
-        payload['targetUserIds'] = _selectedUids.toList();
-      }
-      await FirebaseFirestore.instance
-          .collection('notifications_queue')
-          .add(payload);
-      _titleCtrl.clear();
-      _bodyCtrl.clear();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Notification adhérents mise en file'
-                  '${_notifSeason.isEmpty ? '' : ' ($_notifSeason)'}',
-              style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-            ),
-            backgroundColor: adminGreenAccent,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erreur : $e'),
-            backgroundColor: adminRed,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
+    AdminController.of(context).openNotif(
+      AdminNotifDraft(
+        intent: 'adherent',
+        season: _notifSeason,
+        userIds: _sendToAllAdherents ? const [] : _selectedUids.toList(),
+        sendToAll: _sendToAllAdherents,
+      ),
+    );
   }
 
   @override
@@ -253,13 +184,6 @@ class _AdherentsTabState extends State<AdherentsTab> {
       accent: AdminModuleColors.association,
       items: [
         const AdminInteriorItem(
-          title: 'Passage App Store',
-          subtitle: 'Masquer dons et adhésion pendant la review.',
-          icon: Icons.phone_iphone_rounded,
-          group: 'HelloAsso',
-          child: AppStoreSafeModeAdminSection(),
-        ),
-        const AdminInteriorItem(
           title: 'Bandeau adhésion',
           subtitle: 'Bandeau accueil HelloAsso.',
           icon: Icons.view_agenda_rounded,
@@ -268,7 +192,7 @@ class _AdherentsTabState extends State<AdherentsTab> {
         ),
         const AdminInteriorItem(
           title: 'Splash adhésion',
-          subtitle: 'Écran « Devenez adhérent ».',
+          subtitle: 'Camion DVCR, ou photo partenaire 7 / 15 / 30 j sans texte.',
           icon: Icons.fullscreen_rounded,
           group: 'HelloAsso',
           child: AdhesionSplashAdminSection(),
@@ -508,17 +432,18 @@ class _AdherentsTabState extends State<AdherentsTab> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Notification push aux adhérents',
+            'Qui reçoit',
             style: GoogleFonts.inter(
               fontSize: 13,
               fontWeight: FontWeight.w700,
               color: adminTextPrimary,
             ),
           ),
-          const SizedBox(height: 10),
-          AdminField(ctrl: _titleCtrl, label: 'Titre'),
-          const SizedBox(height: 8),
-          AdminField(ctrl: _bodyCtrl, label: 'Message', maxLines: 3),
+          const SizedBox(height: 6),
+          Text(
+            'Le message se rédige dans Notifications → Adhérents.',
+            style: GoogleFonts.inter(fontSize: 11, color: adminGrey, height: 1.35),
+          ),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
             key: ValueKey('notif-season-$_notifSeason'),
@@ -546,9 +471,7 @@ class _AdherentsTabState extends State<AdherentsTab> {
                   ),
                 ),
             ],
-            onChanged: _sending
-                ? null
-                : (v) => setState(() => _notifSeason = v ?? ''),
+            onChanged: (v) => setState(() => _notifSeason = v ?? ''),
           ),
           const SizedBox(height: 4),
           Text(
@@ -578,24 +501,15 @@ class _AdherentsTabState extends State<AdherentsTab> {
           SizedBox(
             width: double.infinity,
             child: FilledButton(
-              onPressed: _sending ? null : _sendNotification,
+              onPressed: _openAdherentNotif,
               style: FilledButton.styleFrom(
                 backgroundColor: AdminModuleColors.communaute,
                 foregroundColor: Colors.black,
               ),
-              child: _sending
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.black,
-                      ),
-                    )
-                  : Text(
-                      'Envoyer',
-                      style: GoogleFonts.inter(fontWeight: FontWeight.w800),
-                    ),
+              child: Text(
+                'Rédiger le message',
+                style: GoogleFonts.inter(fontWeight: FontWeight.w800),
+              ),
             ),
           ),
         ],

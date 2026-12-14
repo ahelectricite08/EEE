@@ -74,7 +74,13 @@ class PronoSectionHeader extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Container(width: 16, height: 3, color: pageAccent.color),
+          Container(
+            width: 16,
+            height: 3,
+            color: pageAccent == PronoPageAccent.social
+                ? PronoArenaTheme.gold
+                : pageAccent.color,
+          ),
           const SizedBox(width: 10),
           Flexible(
             child: Text(
@@ -957,13 +963,12 @@ class PronoInkCta extends StatelessWidget {
         highlightColor: Colors.white.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(PronoArenaTheme.inkRadius),
         child: Ink(
-          decoration: disabled && !busy
-              ? BoxDecoration(
-                  color: PronoArenaTheme.surfaceMuted,
-                  borderRadius:
-                      BorderRadius.circular(PronoArenaTheme.inkRadius),
-                )
-              : PronoArenaTheme.inkSlab(tint: color),
+          decoration: BoxDecoration(
+            color: disabled && !busy
+                ? PronoArenaTheme.surfaceMuted
+                : (color ?? PronoArenaTheme.green),
+            borderRadius: BorderRadius.circular(12),
+          ),
           child: Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(vertical: 17, horizontal: 18),
@@ -1272,6 +1277,12 @@ class PronoRoomPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cap = accent == PronoPageAccent.social
+        ? PronoArenaTheme.gold
+        : accent.color;
+    final kickerColor = accent == PronoPageAccent.social
+        ? PronoArenaTheme.goldDeep
+        : accent.color;
     if (ink) {
       return SizedBox(
         width: double.infinity,
@@ -1312,7 +1323,7 @@ class PronoRoomPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(height: 4, color: accent.color),
+          Container(height: 4, color: cap),
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
             child: Column(
@@ -1323,7 +1334,7 @@ class PronoRoomPanel extends StatelessWidget {
                     Expanded(
                       child: Text(
                         eyebrow.toUpperCase(),
-                        style: PronoType.kicker.copyWith(color: accent.color),
+                        style: PronoType.kicker.copyWith(color: kickerColor),
                       ),
                     ),
                     if (trailing != null) trailing!,

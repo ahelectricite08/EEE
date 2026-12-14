@@ -21,6 +21,10 @@ class DonationBanner extends StatelessWidget {
 
   final SoutenezDvcrBannerSlot slot;
 
+  /// Marge appliquée seulement quand un visuel est affiché.
+  /// Slot vide → [SizedBox.shrink], aucun trou.
+  final EdgeInsets margin;
+
   /// Aperçu admin Soutenez : ignore le catalogue et Firestore live.
   final SoutenezDvcrBannerSlotConfig? preview;
   final int previewRevisionMillis;
@@ -29,6 +33,7 @@ class DonationBanner extends StatelessWidget {
   const DonationBanner({
     super.key,
     required this.slot,
+    this.margin = EdgeInsets.zero,
     this.preview,
     this.previewRevisionMillis = 0,
     this.previewSupportUrlFallback,
@@ -56,12 +61,14 @@ class DonationBanner extends StatelessWidget {
     if (preview != null) {
       final config = preview!.resolvedFor(slot);
       if (!_shouldRender(config)) return const SizedBox.shrink();
-      return _DonationBannerBody(
-        imageUrl: config.imageUrl.trim(),
-        ctaUrl: config.ctaUrl.trim().isNotEmpty
-            ? config.ctaUrl.trim()
-            : (previewSupportUrlFallback ?? '').trim(),
-        revisionMillis: previewRevisionMillis,
+      return _withMargin(
+        _DonationBannerBody(
+          imageUrl: config.imageUrl.trim(),
+          ctaUrl: config.ctaUrl.trim().isNotEmpty
+              ? config.ctaUrl.trim()
+              : (previewSupportUrlFallback ?? '').trim(),
+          revisionMillis: previewRevisionMillis,
+        ),
       );
     }
 
@@ -99,12 +106,14 @@ class DonationBanner extends StatelessWidget {
                       : (fallback.ctaUrl.trim().isNotEmpty
                           ? fallback.ctaUrl.trim()
                           : supportUrl.trim());
-                  return _DonationBannerBody(
-                    imageUrl: imageUrl,
-                    ctaUrl: ctaUrl,
-                    revisionMillis: fromCatalog != null
-                        ? catalog.revisionMillis
-                        : banners.revisionMillis,
+                  return _withMargin(
+                    _DonationBannerBody(
+                      imageUrl: imageUrl,
+                      ctaUrl: ctaUrl,
+                      revisionMillis: fromCatalog != null
+                          ? catalog.revisionMillis
+                          : banners.revisionMillis,
+                    ),
                   );
                 },
               );
@@ -113,6 +122,11 @@ class DonationBanner extends StatelessWidget {
         },
       ),
     );
+  }
+
+  Widget _withMargin(Widget child) {
+    if (margin == EdgeInsets.zero) return child;
+    return Padding(padding: margin, child: child);
   }
 }
 

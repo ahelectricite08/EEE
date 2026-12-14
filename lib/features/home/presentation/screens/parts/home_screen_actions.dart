@@ -1,16 +1,13 @@
 part of '../home_screen.dart';
 
 mixin _HomeScreenActionsMixin on _HomeScreenController {
-  String _formatPodcastRendezVous(DateTime date) {
-    return 'Prochain rendez-vous le ${DateFormat("d MMM yyyy · HH'h'mm", 'fr_FR').format(date)}';
-  }
-
-  /// Ouvre la fiche match du live courant sur l'onglet Compositions.
+  /// Ouvre la fiche match du live courant ([initialTab] 1 = Compositions).
   ///
-  /// Source de vérité = `live/current.matchId` (même ID que le score hero).
+  /// Source de vérité = `live/current.matchId` (même ID que la carte À l’affiche).
   /// Pas de matching flou par noms tant qu'un vrai matchId est présent :
   /// sinon un autre match Sedan (ex. Cormontreuil) peut être ouvert à la place.
-  Future<void> _openCompoCard(BuildContext ctx) async {
+  @override
+  Future<void> _openLiveMatch(BuildContext ctx, {int initialTab = 1}) async {
     final catalog = ref.read(homeMatchCatalogAdapterProvider);
     final allMatches = [
       ...catalog.upcoming,
@@ -52,7 +49,7 @@ mixin _HomeScreenActionsMixin on _HomeScreenController {
     Navigator.push(
       ctx,
       MaterialPageRoute(
-        builder: (_) => MatchDetailScreen(match: match!, initialTab: 1),
+        builder: (_) => MatchDetailScreen(match: match!, initialTab: initialTab),
       ),
     );
   }

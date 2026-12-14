@@ -500,7 +500,10 @@ class PronoSocialService {
     return _db.collection('prono_leaderboard').doc(uid).snapshots();
   }
 
-  /// Classement global : tout `prono_leaderboard`, même tri / rangs pour tous.
+  /// Classement global. Un seul `snapshots()` (pas un `.get()` à chaque ouverture) :
+  /// avec la persistance, le 2e lancement lit le disque puis seulement les docs changés.
+  /// Le rang a besoin de toute la collection — on ne la tronque pas.
+  /// Branché au premier passage sur Pronos, pas au cold start.
   static Stream<GlobalLeaderboardView> watchGlobalLeaderboardWindow(
     String uid,
   ) {
@@ -1235,6 +1238,45 @@ class PronoSocialService {
     );
   }
 
+  /// Uid plats, y compris l’ancien format `[[uid]]` écrit par arrayUnion([uid]).
+  static List<String> friendIdsFromUser(Map<String, dynamic>? data) {
+    final social = data?['social'];
+    if (social is! Map) return const [];
+    final raw = social['friends'];
+    if (raw is! List) return const [];
+    final out = <String>[];
+    for (final item in raw) {
+      if (item is String && item.trim().isNotEmpty) {
+        out.add(item.trim());
+      } else if (item is List) {
+        for (final inner in item) {
+          if (inner is String && inner.trim().isNotEmpty) out.add(inner.trim());
+        }
+      }
+    }
+    return out.toSet().toList();
+  }
+
+  static bool friendListNeedsRepair(Map<String, dynamic>? data) {
+    final social = data?['social'];
+    if (social is! Map) return false;
+    final raw = social['friends'];
+    if (raw is! List) return false;
+    return raw.any((item) => item is! String);
+  }
+
+  static Future<void> repairFriendLists() async {
+    await FirebaseFunctions.instance.httpsCallable('repairFriendLists').call();
+  }
+
+  static String friendFlowMessage(Object error) {
+    if (error is FirebaseFunctionsException) {
+      final msg = (error.message ?? '').trim();
+      if (msg.isNotEmpty) return msg;
+    }
+    return 'Impossible pour le moment. Réessaie.';
+  }
+
   static Future<void> acceptFriendRequest({
     required String requestId,
     required String currentUid,
@@ -1251,7 +1293,7 @@ class PronoSocialService {
     await _pushActivity(
       type: 'friend_accepted',
       title: '$currentName et $otherName sont maintenant amis',
-      subtitle: 'Le reseau DVCR s agrandit.',
+      subtitle: 'Le réseau DVCR s’agrandit.',
       memberIds: [currentUid, otherUid],
       extra: {'requestId': requestId},
     );
@@ -1635,10 +1677,11 @@ class PronoSocialService {
         totals[uid]!['totalPredictions'] =
             totals[uid]!['totalPredictions']! + 1;
         totals[uid]!['points'] = totals[uid]!['points']! + pts;
-        if (pts >= 3)
+        if (pts >= 3) {
           totals[uid]!['exactScores'] = totals[uid]!['exactScores']! + 1;
-        else if (pts >= 1)
+        } else if (pts >= 1) {
           totals[uid]!['goodResults'] = totals[uid]!['goodResults']! + 1;
+        }
       }
     }
 
@@ -1731,10 +1774,7 @@ class PronoSocialService {
     String uid,
   ) async {
     final userSnap = await _db.collection('users').doc(uid).get();
-    final social =
-        (userSnap.data()?['social'] as Map<String, dynamic>?) ?? const {};
-    final friendIds =
-        (social['friends'] as List?)?.whereType<String>().toSet() ?? {};
+    final friendIds = friendIdsFromUser(userSnap.data()).toSet();
     final all = await duelRivalStats(uid);
     if (friendIds.isEmpty) return const [];
     return all.where((r) => friendIds.contains(r.opponentUid)).toList();

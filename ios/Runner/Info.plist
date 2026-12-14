@@ -55,6 +55,19 @@
 	<string>DVCR a besoin d’accéder à ta photothèque pour choisir une photo de souvenir de match (composition locale, sans envoi cloud).</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>DVCR peut enregistrer ton souvenir de match (image) dans ta photothèque, si tu le demandes.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>DVCR écrit les matchs dans ton calendrier : un match à l’heure du coup d’envoi, la saison 30 minutes avant pour l’avant-match.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>DVCR ajoute et met à jour les matchs de ton équipe favorite dans ton calendrier, 30 minutes avant le coup d’envoi.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>DVCR ajoute un match à ton calendrier, à l’heure du coup d’envoi.</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>maps</string>
+		<string>comgooglemaps</string>
+		<string>waze</string>
+		<string>geo</string>
+	</array>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>

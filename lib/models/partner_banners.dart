@@ -66,7 +66,7 @@ class PartnerBanner {
       'profile' => 'Profil',
       'live' => 'DVCR TV / Live',
       'articles' => 'Actus',
-      'prono' => 'Pronos',
+      'prono' => 'Pronos — entre Ta saison et Prochain match',
       _ => slot.trim().isEmpty ? 'Accueil' : slot.trim(),
     };
   }

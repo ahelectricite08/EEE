@@ -1,12 +1,13 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../services/favorite_season_calendar.dart';
 import '../../services/favorite_team_calendar_service.dart';
 import '../../services/user_preferences_service.dart';
 import '../../widgets/favorite_team_picker_sheet.dart';
+import '../../widgets/season_calendar_sync_button.dart';
 import 'profile_palette.dart';
 import 'profile_shell_widgets.dart';
 
@@ -21,6 +22,29 @@ class FavoriteTeamCalendarRow extends StatefulWidget {
 
 class _FavoriteTeamCalendarRowState extends State<FavoriteTeamCalendarRow> {
   bool _busy = false;
+  bool _synced = false;
+  String? _syncedFor;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSynced(UserPreferencesService.instance.favoriteTeam);
+  }
+
+  Future<void> _loadSynced(String? team) async {
+    final key = FavoriteTeamCalendarService.normalizedFavoriteTeam(team);
+    _syncedFor = key;
+    if (key == null) {
+      if (mounted && _synced) setState(() => _synced = false);
+      return;
+    }
+    try {
+      final synced = await FavoriteTeamCalendarService.hasSynced(key);
+      if (!mounted || _syncedFor != key) return;
+      if (_synced == synced) return;
+      setState(() => _synced = synced);
+    } catch (_) {}
+  }
 
   void _snack(String message) {
     if (!mounted) return;
@@ -34,13 +58,12 @@ class _FavoriteTeamCalendarRowState extends State<FavoriteTeamCalendarRow> {
     );
   }
 
-  Future<bool> _pickFavoriteTeam() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) {
+  Future<String?> _pickFavoriteTeam() async {
+    if (FirebaseAuth.instance.currentUser == null) {
       _snack('Connecte-toi pour choisir ton équipe favorite.');
-      return false;
+      return null;
     }
-    if (!mounted) return false;
+    if (!mounted) return null;
 
     final picked = await showModalBottomSheet<String?>(
       context: context,
@@ -54,64 +77,51 @@ class _FavoriteTeamCalendarRowState extends State<FavoriteTeamCalendarRow> {
         current: UserPreferencesService.instance.favoriteTeam,
       ),
     );
-    if (!mounted || picked == null) return false;
+    if (!mounted || picked == null) return null;
 
     final v = picked.trim();
-    await FirebaseFirestore.instance.collection('users').doc(uid).set(
-      {'favoriteTeam': v.isEmpty ? FieldValue.delete() : v},
-      SetOptions(merge: true),
-    );
-    return v.isNotEmpty;
+    if (v.isEmpty) return null;
+    await UserPreferencesService.instance.setFavoriteTeam(v);
+    return v;
   }
 
   Future<void> _onTap() async {
     if (_busy || kIsWeb) return;
-
-    final team = FavoriteTeamCalendarService.normalizedFavoriteTeam(
-      UserPreferencesService.instance.favoriteTeam,
-    );
-    if (team == null) {
-      final ok = await _pickFavoriteTeam();
-      if (!ok || !mounted) return;
-    }
-
     setState(() => _busy = true);
-    FavoriteTeamCalendarOutcome outcome;
     try {
-      outcome = await FavoriteTeamCalendarService.exportToDevice(context);
-    } catch (_) {
-      outcome = const FavoriteTeamCalendarOutcome(
-        status: FavoriteTeamCalendarStatus.failed,
+      final access = await FavoriteTeamCalendarService.requestAccess();
+      if (!mounted) return;
+      if (access == SeasonCalendarAccess.denied) {
+        setState(() => _busy = false);
+        await showSeasonCalendarAccessDialog(context);
+        return;
+      }
+      if (access != SeasonCalendarAccess.granted) {
+        _snack('Le calendrier du téléphone n’est pas dispo sur le web.');
+        return;
+      }
+      final team = FavoriteTeamCalendarService.normalizedFavoriteTeam(
+            UserPreferencesService.instance.favoriteTeam,
+          ) ??
+          await _pickFavoriteTeam();
+      if (team == null || !mounted) return;
+
+      final outcome = await FavoriteTeamCalendarService.syncToDevice(
+        favoriteTeam: team,
       );
+      if (!mounted) return;
+      if (outcome.status == FavoriteTeamCalendarStatus.permissionDenied) {
+        await showSeasonCalendarAccessDialog(context);
+        return;
+      }
+      if (outcome.status == FavoriteTeamCalendarStatus.synced) {
+        setState(() => _synced = true);
+      }
+      _snack(FavoriteTeamCalendarService.userMessage(outcome));
+    } catch (_) {
+      if (mounted) _snack('Impossible d’ajouter au calendrier.');
     } finally {
       if (mounted) setState(() => _busy = false);
-    }
-    if (!mounted) return;
-
-    switch (outcome.status) {
-      case FavoriteTeamCalendarStatus.webUnsupported:
-        _snack('Le calendrier du téléphone n’est pas dispo sur le web.');
-      case FavoriteTeamCalendarStatus.noFavoriteTeam:
-        _snack('Choisis d’abord ton équipe favorite.');
-      case FavoriteTeamCalendarStatus.noUpcomingMatches:
-        _snack(
-          FavoriteTeamCalendarService.emptyMessage(
-            outcome.teamName ?? 'ton équipe',
-          ),
-        );
-      case FavoriteTeamCalendarStatus.shared:
-        _snack(
-          FavoriteTeamCalendarService.successMessage(
-            outcome.count,
-            warnDuplicates: outcome.mentionsPossibleDuplicates,
-          ),
-        );
-      case FavoriteTeamCalendarStatus.cancelled:
-        break;
-      case FavoriteTeamCalendarStatus.failed:
-        _snack(
-          'Impossible d’ajouter au calendrier. Autorise le partage de fichiers, puis ouvre le fichier dans l’app Calendrier (Réglages si l’accès est refusé).',
-        );
     }
   }
 
@@ -125,14 +135,20 @@ class _FavoriteTeamCalendarRowState extends State<FavoriteTeamCalendarRow> {
         final team = FavoriteTeamCalendarService.normalizedFavoriteTeam(
           UserPreferencesService.instance.favoriteTeam,
         );
+        if (_syncedFor != team) {
+          final next = team;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _syncedFor != next) _loadSynced(next);
+          });
+        }
         final subtitle = _busy
-            ? 'Préparation du calendrier…'
-            : team == null
-                ? 'Choisis d’abord ton équipe favorite.'
-                : team.toUpperCase();
+            ? 'Ajout en cours…'
+            : 'Sur le calendrier de ton téléphone';
         return ProfileActionRow(
           icon: Icons.event_available_rounded,
-          title: 'Tous les matchs au calendrier',
+          title: team != null && _synced
+              ? 'Mettre à jour le calendrier'
+              : 'Ajouter la saison au calendrier',
           subtitle: subtitle,
           onTap: _onTap,
         );

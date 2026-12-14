@@ -42,7 +42,7 @@ void main() {
     expect(find.text('VESTIAIRE'), findsOneWidget);
     expect(find.text('Ligues'), findsOneWidget);
     expect(find.text('Mini-championnat entre amis.'), findsOneWidget);
-    expect(find.text('LI'), findsOneWidget);
+    expect(find.byType(PronoHeaderBadge), findsOneWidget);
     expect(find.byTooltip('Retour'), findsOneWidget);
   });
 }

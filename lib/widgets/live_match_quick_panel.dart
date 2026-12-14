@@ -31,7 +31,7 @@ import 'live_event_player_picker.dart';
 import 'live_event_team_pick.dart';
 import 'live_entry_error_sheet.dart';
 import 'live_start_match_picker.dart';
-import 'match_lineup_editor_sheet.dart';
+import 'live_stats_sheet.dart';
 import '../utils/remote_image_url.dart';
 import '../utils/youtube_parser.dart';
 import '../screens/admin/admin_palette.dart';
@@ -2491,14 +2491,60 @@ class _LiveMatchQuickPilotageBodyState extends State<LiveMatchQuickPilotageBody>
                           activeTrackColor: pal.accent.withAlpha(120),
                           activeThumbColor: pal.accent,
                           onChanged: (v) async {
-                            await MatchLineupService.instance.setShowOnCard(v);
-                            if (v) {
-                              try {
-                                final matchId = (d['matchId'] as String? ?? '').trim();
-                                await FirebaseFunctions.instance
-                                    .httpsCallable('notifyLineups')
-                                    .call({'matchId': matchId});
-                              } catch (_) {}
+                            if (!v) {
+                              await MatchLineupService.instance.setShowOnCard(false);
+                              return;
+                            }
+                            if (!context.mounted) return;
+                            final choice = await showDialog<String>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('Compositions'),
+                                content: const Text(
+                                  'Afficher les compos sur l’accueil. '
+                                  'Tu peux aussi prévenir les abonnés du live.',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, 'cancel'),
+                                    child: const Text('Annuler'),
+                                  ),
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, 'show'),
+                                    child: const Text('Afficher'),
+                                  ),
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, 'notify'),
+                                    child: const Text('Afficher et prévenir'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (choice == null || choice == 'cancel') return;
+                            await MatchLineupService.instance.setShowOnCard(true);
+                            if (choice != 'notify') return;
+                            try {
+                              final matchId = (d['matchId'] as String? ?? '').trim();
+                              await FirebaseFunctions.instance
+                                  .httpsCallable('notifyLineups')
+                                  .call({'matchId': matchId});
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Notification compos envoyée'),
+                                  ),
+                                );
+                              }
+                            } catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Compos affichées, notification non partie : $e',
+                                    ),
+                                  ),
+                                );
+                              }
                             }
                           },
                         ),
@@ -2506,7 +2552,10 @@ class _LiveMatchQuickPilotageBodyState extends State<LiveMatchQuickPilotageBody>
                     ),
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
-                      onPressed: () => showMatchLineupEditorSheet(context),
+                      onPressed: () => showLiveStatsBottomSheet(
+                        context,
+                        initialSection: LiveStatsSheetSection.compo,
+                      ),
                       icon: const Icon(Icons.edit_note_rounded, size: 18),
                       label: Text(
                         'Composer le XI (Sedan + extérieur)',

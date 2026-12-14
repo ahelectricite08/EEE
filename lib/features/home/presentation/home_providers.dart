@@ -6,7 +6,6 @@ import '../data/adapters/home_match_catalog_adapter.dart';
 import '../data/datasources/home_banner_datasource.dart';
 import '../data/datasources/home_match_lookup_datasource.dart';
 import '../data/datasources/home_prediction_datasource.dart';
-import '../data/datasources/home_prono_leaderboard_datasource.dart';
 import '../data/datasources/home_sections_datasource.dart';
 import '../data/datasources/home_stadium_datasource.dart';
 import '../data/repositories/home_repository_impl.dart';
@@ -35,11 +34,6 @@ final homeMatchLookupDatasourceProvider =
 
 final homePredictionDatasourceProvider = Provider<HomePredictionDatasource>((ref) {
   return HomePredictionDatasource();
-});
-
-final homePronoLeaderboardDatasourceProvider =
-    Provider<HomePronoLeaderboardDatasource>((ref) {
-  return HomePronoLeaderboardDatasource();
 });
 
 final homeRepositoryProvider = Provider<HomeRepository>((ref) {

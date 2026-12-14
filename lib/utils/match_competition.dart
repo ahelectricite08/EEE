@@ -73,9 +73,30 @@ abstract final class MatchCompetition {
     return RegExp(r'\br2\b').hasMatch(c);
   }
 
-  /// Scores / XI / duels : R1, coupes, etc. Pas la R2.
-  static bool isPronoEligible(String? competition, {String? matchId}) =>
-      !isReserveOrR2(competition, matchId: matchId);
+  /// Équipe première : Sedan ou CSSA (les deux libellés circulent).
+  static bool isFirstTeamLabel(String? team) {
+    final u = (team ?? '').toUpperCase();
+    return u.contains('SEDAN') || u.contains('CSSA');
+  }
+
+  /// Prono (score, XI, duels) : équipe première seulement.
+  ///
+  /// Compétition : Régional 1, coupes, amicaux déjà ouverts — jamais la R2
+  /// ni la réserve, jamais un document `matches_r2`.
+  /// Dès qu’un club est connu ([team1] / [team2]), l’un des deux doit être
+  /// Sedan ou CSSA. Sans clubs, seul le filtre compétition s’applique.
+  static bool isPronoEligible(
+    String? competition, {
+    String? matchId,
+    String? team1,
+    String? team2,
+    bool fromR2Collection = false,
+  }) {
+    if (fromR2Collection) return false;
+    if (isReserveOrR2(competition, matchId: matchId)) return false;
+    if (team1 == null && team2 == null) return true;
+    return isFirstTeamLabel(team1) || isFirstTeamLabel(team2);
+  }
 
   static bool isCup(String? competition) {
     if (isFriendly(competition)) return false;

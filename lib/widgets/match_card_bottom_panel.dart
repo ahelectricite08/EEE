@@ -9,7 +9,7 @@ import '../navigation/main_shell_insets.dart';
 import '../screens/home/home_palette.dart';
 import '../services/live_state_service.dart';
 import '../services/match_stats_repository.dart';
-import 'live_stats_sheet.dart';
+import 'live_public_stats_sheet.dart';
 import 'match_rating_summary.dart';
 
 const Color _panelGreen = homeGreen;
@@ -253,7 +253,7 @@ class _HomeCardBottom extends StatelessWidget {
               icon: Icons.insights_rounded,
               label: 'Voir les stats',
               accent: _panelGreen,
-              onTap: () => showLiveStatsBottomSheet(context),
+              onTap: () => showLivePublicStatsSheet(context, matchId: match.id),
             ),
           );
         } else if (compoOnHome) {

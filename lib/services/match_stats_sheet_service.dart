@@ -568,6 +568,8 @@ class MatchStatsSheetService {
     bool tryCloudSync = false,
     /// true quand la fiche match est la source (suppressions / corrections manuelles).
     bool pushEventsToLiveHub = false,
+    /// Score saisi en admin : on ne le remonte pas au max des buteurs.
+    bool staffScoreOverride = false,
   }) async {
     await ensureFromMatch(matchId);
     final matchSnap = await _matches.doc(matchId).get();
@@ -576,21 +578,16 @@ class MatchStatsSheetService {
     final t2 = (m['team2'] as String? ?? '').trim();
     final eventCounts = MatchStatsSchema.countFromEvents(events, t1, t2);
     final resolved = MatchStatsSchema.resolveMatchScores(m, events: events);
-
-    var finalHome = scoreHome ?? resolved.home;
-    var finalAway = scoreAway ?? resolved.away;
-    if (eventCounts.totalGoals > 0) {
-      finalHome = eventCounts.goalsHome;
-      finalAway = eventCounts.goalsAway;
-      if (scoreHome != null && scoreAway != null) {
-        finalHome = scoreHome > eventCounts.goalsHome
-            ? scoreHome
-            : eventCounts.goalsHome;
-        finalAway = scoreAway > eventCounts.goalsAway
-            ? scoreAway
-            : eventCounts.goalsAway;
-      }
-    }
+    final published = MatchStatsSchema.resolvePublishedScores(
+      fallbackHome: resolved.home,
+      fallbackAway: resolved.away,
+      eventCounts: eventCounts,
+      scoreHome: scoreHome,
+      scoreAway: scoreAway,
+      staffOverride: staffScoreOverride,
+    );
+    final finalHome = published.home;
+    final finalAway = published.away;
 
     int finalYH;
     int finalYA;
@@ -723,6 +720,7 @@ class MatchStatsSheetService {
         scoreAway: scoreAway,
         tryCloudSync: tryCloudSync,
         pushEventsToLiveHub: pushLive,
+        staffScoreOverride: true,
       );
       return;
     }
@@ -743,6 +741,7 @@ class MatchStatsSheetService {
       scoreAway: scoreAway,
       tryCloudSync: false,
       pushEventsToLiveHub: true,
+      staffScoreOverride: true,
     );
     if (tryCloudSync) {
       await applyPublicationSettings(matchId);

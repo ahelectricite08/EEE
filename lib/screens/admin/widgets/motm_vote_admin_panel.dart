@@ -32,8 +32,9 @@ class MotmVoteAdminPanel extends StatelessWidget {
       useRootNavigator: true,
     context: context,
       backgroundColor: adminCard,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         side: BorderSide(color: adminBorder.withAlpha(140)),
       ),
       isScrollControlled: true,
@@ -765,8 +766,9 @@ class MotmVoteAdminPanel extends StatelessWidget {
       useRootNavigator: true,
       context: context,
       backgroundColor: adminCard,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         side: BorderSide(color: adminBorder.withAlpha(140)),
       ),
       isScrollControlled: true,

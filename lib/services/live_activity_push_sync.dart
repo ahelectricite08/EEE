@@ -113,11 +113,31 @@ class LiveActivityPushSync {
       await dismissLiveActivity();
       if (Platform.isAndroid) {
         await LiveScoreStickyService.clearFallback();
+        // Le MethodChannel n’existe pas dans l’isolate FCM (app tuée).
+        // cancel() parle directement au NotificationManager.
+        try {
+          await NotificationService.init();
+          await NotificationService.plugin.cancel(88021);
+          await NotificationService.plugin.cancel(88001);
+        } catch (e) {
+          debugPrint('LiveActivityPushSync android cancel: $e');
+        }
+        try {
+          const MethodChannel('fr.dvcr.app/live_score_card')
+              .invokeMethod<void>('dismiss');
+        } catch (_) {}
       }
       unawaited(syncLiveBannerTopic(liveActivityActive: false));
       return;
     }
     if (!_shouldSync(data)) return;
+
+    if (Platform.isAndroid) {
+      // Carte posée par DvcrLiveMessagingService, y compris process tué.
+      // Pas de seconde notif texte, pas de fetch Firestore dans cet isolate.
+      unawaited(syncLiveBannerTopic(liveActivityActive: false));
+      return;
+    }
 
     if (background) {
       try {
@@ -145,14 +165,6 @@ class LiveActivityPushSync {
         if (fetched != null && fetched.isMatchLive) hub = fetched;
       }
       if (hub == null || !hub.isMatchLive) return;
-
-    if (Platform.isAndroid) {
-      await NotificationService.init();
-      await LiveScoreStickyService.showFallback(hub);
-      // Sticky score ≠ Live Activity iOS : rester abonné aux bannières visibles.
-      unawaited(syncLiveBannerTopic(liveActivityActive: false));
-      return;
-    }
 
       await _pushToNative(
         hub,

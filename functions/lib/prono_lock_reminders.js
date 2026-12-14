@@ -1,7 +1,7 @@
 'use strict';
 
-/** XI Sedan : verrou 2 j 12 h avant le KO — aligné `prono_scoring.js`. */
-const LINEUP_LOCK_BEFORE_MS = (2 * 24 + 12) * 60 * 60 * 1000;
+/** XI Sedan : verrou 24 h avant le KO — aligné `prono_scoring.js`. */
+const LINEUP_LOCK_BEFORE_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
 function isReserveOrR2(id, competition) {

@@ -155,44 +155,4 @@ mixin _HomeScreenHeroContentsMixin on _HomeScreenController {
       ],
     );
   }
-
-  Widget _buildCategoryFilter() {
-    return SizedBox(
-      height: 48,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
-        itemCount: _categories.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 18),
-        itemBuilder: (_, i) {
-          final sel = _categoryIndex == i;
-          return GestureDetector(
-            onTap: () => setState(() => _categoryIndex = i),
-            behavior: HitTestBehavior.opaque,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  _categories[i],
-                  style: GoogleFonts.inter(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.35,
-                    color: sel ? HomeTheme.text : HomeTheme.textMuted,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  height: 2,
-                  width: sel ? 22 : 0,
-                  color: sel ? HomeTheme.accent : Colors.transparent,
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
 }

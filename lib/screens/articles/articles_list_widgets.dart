@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../features/auth/presentation/widgets/guest_connect_sheet.dart';
 import '../../models/article_model.dart';
 import '../../services/app_settings_service.dart';
 import '../../utils/remote_image_url.dart';
@@ -189,80 +190,12 @@ class ArticlesHeroPinnedToolbar extends StatelessWidget {
   }
 }
 
-/// Fond hero Sliver : double image + parallax (même idée que l’accueil / DVCR TV).
 /// Popup après quelques secondes sur les actus en mode invité.
 Future<void> showGuestSignupPromptDialog(
   BuildContext context, {
   required VoidCallback onRegister,
 }) {
-  return showDialog<void>(
-    context: context,
-    barrierDismissible: true,
-    builder: (ctx) => AlertDialog(
-      backgroundColor: kArticlesCard,
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: Text(
-        'Inscris-toi à l’application DVCR !',
-        textAlign: TextAlign.center,
-        style: GoogleFonts.barlowCondensed(
-          fontSize: 22,
-          fontWeight: FontWeight.w900,
-          color: kArticlesGreenDeep,
-          height: 1.05,
-        ),
-      ),
-      content: Text(
-        'Rejoins la communauté : commentaires, live, matchs et tout le contenu.',
-        textAlign: TextAlign.center,
-        style: GoogleFonts.inter(
-          fontSize: 13,
-          color: kArticlesMuted,
-          height: 1.4,
-        ),
-      ),
-      actionsAlignment: MainAxisAlignment.center,
-      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      actions: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                onRegister();
-              },
-              style: FilledButton.styleFrom(
-                backgroundColor: kArticlesGold,
-                foregroundColor: kArticlesGreenDeep,
-                padding: const EdgeInsets.symmetric(vertical: 13),
-              ),
-              child: Text(
-                'INSCRIPTION',
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.5,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(
-                'Plus tard',
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: kArticlesMuted,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
-    ),
-  );
+  return showGuestJoinDialog(context, onRegister: onRegister);
 }
 
 /// Barre d’actions compte en mode invité (actu sans connexion).
@@ -271,95 +204,17 @@ void showGuestAuthOptionsSheet(
   required VoidCallback onCreateAccount,
   required VoidCallback onLogin,
 }) {
-  showModalBottomSheet<void>(
-    useRootNavigator: true,
-    context: context,
-    backgroundColor: kArticlesCard,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
-    builder: (ctx) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: kArticlesBorder,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Rejoins la communauté DVCR',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.barlowCondensed(
-                fontSize: 22,
-                fontWeight: FontWeight.w900,
-                color: kArticlesText,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Crée un compte ou connecte-toi pour commenter '
-              'et accéder à tout le contenu.',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.inter(
-                fontSize: 13,
-                color: kArticlesMuted,
-                height: 1.35,
-              ),
-            ),
-            const SizedBox(height: 20),
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                onCreateAccount();
-              },
-              style: FilledButton.styleFrom(
-                backgroundColor: kArticlesGold,
-                foregroundColor: kArticlesGreenDeep,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
-              child: Text(
-                'CRÉER UN COMPTE',
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.5,
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                onLogin();
-              },
-              style: OutlinedButton.styleFrom(
-                foregroundColor: kArticlesGreenDeep,
-                side: const BorderSide(color: kArticlesBorder),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
-              child: Text(
-                'SE CONNECTER',
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.5,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
+  showGuestConnectSheet(
+    context,
+    kicker: 'COMPTE',
+    title: 'Connecte-toi',
+    body:
+        'Commenter, suivre le direct et pronostiquer : un compte gratuit suffit.',
+    primaryLabel: 'CRÉER UN COMPTE',
+    onPrimary: onCreateAccount,
+    secondaryLabel: 'SE CONNECTER',
+    onSecondary: onLogin,
+    footnote: 'Les actus restent lisibles sans compte.',
   );
 }
 

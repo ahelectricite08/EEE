@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../models/match_model.dart';
 import '../../models/match_stats_schema.dart';
 import '../../models/match_lineup.dart';
 import '../../models/video_model.dart';
 import '../../services/favorites_service.dart';
 import '../../services/notification_service.dart';
+import '../../features/home/domain/home_affiche.dart';
+import '../../features/prono/presentation/home/prono_xi_play_page.dart';
 import '../../utils/open_prono_for_match.dart';
 import '../../utils/match_competition.dart';
 import '../../navigation/prono_championship_rollout.dart';
@@ -31,6 +34,7 @@ import '../../widgets/xi_mini_pitch.dart';
 import '../../services/match_commentary_service.dart';
 import '../../services/match_highlight_service.dart';
 import '../../services/live_banner_format.dart';
+import '../../services/live_state_service.dart';
 import '../../services/live_match_phase.dart';
 import '../../services/live_radio_service.dart';
 import '../../services/lineup_prediction_service.dart';
@@ -43,11 +47,13 @@ import 'match_detail_palette.dart';
 import 'match_detail_theme.dart';
 import 'match_detail_type.dart';
 import 'match_detail_ui.dart';
+import 'match_fiche_chrome.dart';
+import 'match_fiche_logic.dart';
 import 'match_souvenir_screen.dart';
 import 'match_kickoff_weather_line.dart';
-import 'match_tv_block.dart';
 import 'match_weather_poll_block.dart';
 import '../../widgets/dugauguez_place_card.dart';
+import '../../widgets/dvcr_match_card.dart';
 import 'matches_helpers.dart';
 
 class MatchDetailScreen extends StatefulWidget {
@@ -66,16 +72,44 @@ class MatchDetailScreen extends StatefulWidget {
 
 class _MatchDetailScreenState extends State<MatchDetailScreen>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs;
+  late List<FicheTabId> _ficheTabs;
+  late TabController _tabs;
 
   @override
   void initState() {
     super.initState();
+    _ficheTabs = ficheTabsFor(widget.match);
     _tabs = TabController(
-      length: 3,
+      length: _ficheTabs.length,
       vsync: this,
-      initialIndex: widget.initialTab.clamp(0, 2),
+      initialIndex: ficheLegacyTabIndex(_ficheTabs, widget.initialTab),
     );
+  }
+
+  @override
+  void didUpdateWidget(MatchDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = ficheTabsFor(widget.match);
+    if (next.length == _ficheTabs.length &&
+        _sameTabs(next, _ficheTabs)) {
+      return;
+    }
+    final index = _tabs.index.clamp(0, next.length - 1);
+    _tabs.dispose();
+    _ficheTabs = next;
+    _tabs = TabController(
+      length: next.length,
+      vsync: this,
+      initialIndex: index,
+    );
+  }
+
+  bool _sameTabs(List<FicheTabId> a, List<FicheTabId> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   @override
@@ -167,6 +201,63 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
     return result;
   }
 
+  /// Pose ou met à jour le rappel Sedan (favori + notif). Ne retire jamais :
+  /// l’étoile du hero reste le geste pour enlever le suivi.
+  Future<void> _programReminder(MatchModel m) async {
+    final mode = await _pickReminderMode();
+    if (mode == null || !mounted) return;
+    final reference = FavoritesService.ref(FavoriteType.match, m.id);
+    if (reference == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Connecte-toi pour activer un rappel.'),
+        ),
+      );
+      return;
+    }
+    final snap = await reference.get();
+    final payload = <String, dynamic>{
+      'type': FavoriteType.match.name,
+      'itemId': m.id,
+      'title': '${m.team1} vs ${m.team2}',
+      'subtitle': m.competition,
+      'routeHint': 'match',
+      'team1': m.team1,
+      'team2': m.team2,
+      'date': m.date.toIso8601String(),
+      'reminderMode': mode.key,
+    };
+    if (snap.exists) {
+      await reference.update(payload);
+    } else {
+      await reference.set({
+        ...payload,
+        'addedAt': FieldValue.serverTimestamp(),
+      });
+    }
+    await NotificationService.scheduleMatchReminder(
+      matchId: m.id,
+      team1: m.team1,
+      team2: m.team2,
+      matchDate: m.date,
+      mode: mode,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Rappel programmé ${mode.label.toLowerCase()}.'),
+      ),
+    );
+  }
+
+  Future<void> _openWatch(MatchModel m) async {
+    final url = ficheWatchUrl(m);
+    if (url == null) return;
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
   @override
   Widget build(BuildContext context) {
     final m = widget.match;
@@ -205,48 +296,6 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
               onPressed: () => Navigator.pop(context),
             ),
             actions: [
-              ListenableBuilder(
-                listenable: FeatureFlagsService.notifier,
-                builder: (context, _) {
-                  if (!PronoChampionshipRollout.isHubVisible ||
-                      !MatchCompetition.isPronoEligible(
-                        m.competition,
-                        matchId: m.id,
-                      )) {
-                    return const SizedBox.shrink();
-                  }
-                  return IconButton(
-                    icon: const Icon(
-                      Icons.sports_soccer_rounded,
-                      color: Colors.white70,
-                      size: 22,
-                    ),
-                    tooltip: isMatchPronoLocked(m.date)
-                        ? 'Voir mon prono'
-                        : 'Pronostiquer',
-                    onPressed: () {
-                      if (isMatchPronoViewable(m.date)) {
-                        openPronoForMatch(
-                          context,
-                          matchId: m.id,
-                          openSheet: true,
-                          competition: m.competition,
-                        );
-                      } else {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Les pronos s’ouvrent 7 jours avant le coup d’envoi.',
-                              style: GoogleFonts.inter(
-                                  fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        );
-                      }
-                    },
-                  );
-                },
-              ),
               IconButton(
                 icon: const Icon(
                   Icons.ios_share_rounded,
@@ -266,8 +315,8 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                   return IconButton(
                     icon: Icon(
                       isFav ? Icons.star_rounded : Icons.star_outline_rounded,
-                      color: isFav ? Colors.white : Colors.white70,
-                      size: 20,
+                      color: ficheFavoriteColor(active: isFav, onPhoto: true),
+                      size: 22,
                     ),
                     onPressed: () async {
                       final wasFav = snap.data ?? false;
@@ -388,18 +437,20 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
             const MatchFicheSouvenirPartnerStrip(),
             // CTA souvenir : visible quel que soit l’onglet (sous le hero score).
             MatchSouvenirHeroCta(match: m),
-            // ── Onglets ─────────────────────────────────────────────────────
-            MatchDetailUnderlineTabs(
-              controller: _tabs,
-              labels: const ['Résumé', 'Composition', 'Prochain'],
+            const FicheBrandEyebrow(),
+            AnimatedBuilder(
+              animation: _tabs,
+              builder: (context, _) => FicheTabStrip(
+                tabs: _ficheTabs,
+                selected: _tabs.index,
+                onSelected: _tabs.animateTo,
+              ),
             ),
             Expanded(
               child: TabBarView(
                 controller: _tabs,
                 children: [
-                  _MatchDayTab(match: m),
-                  _LineUpTab(match: m),
-                  _NextMatchTab(match: m),
+                  for (final tab in _ficheTabs) _tabPage(m, tab),
                 ],
               ),
             ),
@@ -407,6 +458,37 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
         ),
       ),
     );
+  }
+
+  Widget _tabPage(MatchModel m, FicheTabId tab) {
+    switch (tab) {
+      case FicheTabId.resume:
+        return _MatchDayTab(
+          match: m,
+          includeStats: !ficheHasStatsTab(m),
+          onProno: () => openPronoForMatch(
+            context,
+            matchId: m.id,
+            openSheet: true,
+            competition: m.competition,
+            team1: m.team1,
+            team2: m.team2,
+          ),
+          onCompo: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => PronoXiPlayPage(match: m),
+            ),
+          ),
+          onRappel: () => _programReminder(m),
+          onWatch: () => _openWatch(m),
+        );
+      case FicheTabId.composition:
+        return _LineUpTab(match: m);
+      case FicheTabId.stats:
+        return _FicheStatsTab(match: m);
+      case FicheTabId.prochain:
+        return _NextMatchTab(match: m);
+    }
   }
 }
 
@@ -1610,129 +1692,45 @@ class _ReplayBanner extends StatelessWidget {
 
 class _InfoBlock extends StatelessWidget {
   final MatchModel match;
-  const _InfoBlock({required this.match});
+  final bool pronoHubOpen;
+  final VoidCallback? onProno;
+  final VoidCallback? onCompo;
+  final VoidCallback? onRappel;
+  final VoidCallback? onWatch;
+
+  const _InfoBlock({
+    required this.match,
+    this.pronoHubOpen = true,
+    this.onProno,
+    this.onCompo,
+    this.onRappel,
+    this.onWatch,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final lieu = (match.lieu ?? '').trim();
-    final ville = (match.ville ?? match.city ?? '').trim();
-    final adresse = (match.adresse ?? '').trim();
-    final canGo = StadiumMapsLauncher.canNavigate(match);
-    final canCal = MatchDeviceCalendar.canAdd(match);
-
-    return Container(
-      decoration: MatchDetailTheme.paper(sedan: isSedanMatch(match)),
-      child: Column(
-        children: [
-          _InfoRow('Compétition', match.competition),
-          Divider(height: 1, color: MatchDetailPalette.border),
-          _InfoRow('Statut', _statusLabel(match.status)),
-          if (match.score1 != null) ...[
-            Divider(height: 1, color: MatchDetailPalette.border),
-            _InfoRow(
-              'Score',
-              '${match.score1} – ${match.score2}',
-              valueColor: MatchDetailTheme.green,
-            ),
+    return StreamBuilder<LiveHubState>(
+      stream: LiveStateService.watch(),
+      initialData: LiveStateService.latest,
+      builder: (context, snap) {
+        return FicheResumePanel(
+          match: match,
+          now: DateTime.now(),
+          pronoHubOpen: pronoHubOpen,
+          liveHub: snap.data ?? LiveHubState.empty,
+          onProno: onProno,
+          onCompo: onCompo,
+          onRappel: onRappel,
+          onWatch: ficheHasWatchLink(match) ? onWatch : null,
+          onGo: () => StadiumMapsLauncher.showPicker(context, match),
+          onCalendar: () => MatchDeviceCalendar.addToDevice(context, match),
+          extras: [
+            MatchKickoffWeatherLine(match: match),
+            MatchWeatherPollBlock(match: match),
+            DugauguezPlaceFicheSlot(match: match),
           ],
-          if (lieu.isNotEmpty) ...[
-            Divider(height: 1, color: MatchDetailPalette.border),
-            _InfoRow('Lieu', lieu),
-          ],
-          if (ville.isNotEmpty) ...[
-            Divider(height: 1, color: MatchDetailPalette.border),
-            _InfoRow('Ville', ville),
-          ],
-          if (adresse.isNotEmpty) ...[
-            Divider(height: 1, color: MatchDetailPalette.border),
-            _InfoRow('Adresse', adresse),
-          ],
-          MatchTvBlock(streamBroadcast: match.streamBroadcast),
-          MatchKickoffWeatherLine(match: match),
-          MatchWeatherPollBlock(match: match),
-          DugauguezPlaceFicheSlot(match: match),
-          if (canGo || canCal) ...[
-            Divider(height: 1, color: MatchDetailPalette.border),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (canGo)
-                    MatchDetailPaperButton(
-                      label: 'Y aller',
-                      icon: Icons.directions_rounded,
-                      ink: true,
-                      onTap: () =>
-                          StadiumMapsLauncher.showPicker(context, match),
-                    ),
-                  if (canGo && canCal) const SizedBox(height: 8),
-                  if (canCal)
-                    MatchDetailPaperButton(
-                      label: 'Ajouter au calendrier',
-                      icon: Icons.event_outlined,
-                      onTap: () =>
-                          MatchDeviceCalendar.addToDevice(context, match),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  String _statusLabel(MatchStatus s) {
-    switch (s) {
-      case MatchStatus.live:
-        return 'DIRECT';
-      case MatchStatus.finished:
-        return 'TERMINE';
-      case MatchStatus.upcoming:
-        return 'A VENIR';
-    }
-  }
-}
-
-class _InfoRow extends StatelessWidget {
-  final String label;
-  final String value;
-  final Color? valueColor;
-  const _InfoRow(this.label, this.value, {this.valueColor});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: GoogleFonts.inter(
-              fontSize: 13,
-              color: MatchDetailPalette.grey,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.inter(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                height: 1.25,
-                color: valueColor ?? MatchDetailPalette.text,
-              ),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -2455,7 +2453,20 @@ class _MatchTabBar extends StatelessWidget {
 
 class _MatchDayTab extends StatelessWidget {
   final MatchModel match;
-  const _MatchDayTab({required this.match});
+  final bool includeStats;
+  final VoidCallback onProno;
+  final VoidCallback onCompo;
+  final VoidCallback onRappel;
+  final VoidCallback onWatch;
+
+  const _MatchDayTab({
+    required this.match,
+    required this.includeStats,
+    required this.onProno,
+    required this.onCompo,
+    required this.onRappel,
+    required this.onWatch,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -2474,11 +2485,42 @@ class _MatchDayTab extends StatelessWidget {
         // Faits Direct (buteurs, cartons, hors-jeu…) — indépendants des stats.
         _MatchGameEventsSection(match: match),
         _MatchMediaResumeSection(matchId: match.id),
-        _MatchDayStatsSection(match: match),
+        if (includeStats) _MatchDayStatsSection(match: match),
         if (match.replayVideoId != null)
           _ReplayBanner(videoId: match.replayVideoId!, match: match),
-        _InfoBlock(match: match),
+        ListenableBuilder(
+          listenable: FeatureFlagsService.notifier,
+          builder: (context, _) => _InfoBlock(
+            match: match,
+            pronoHubOpen: PronoChampionshipRollout.isHubVisible,
+            onProno: onProno,
+            onCompo: onCompo,
+            onRappel: onRappel,
+            onWatch: onWatch,
+          ),
+        ),
         const SizedBox(height: 8),
+      ],
+    );
+  }
+}
+
+class _FicheStatsTab extends StatelessWidget {
+  final MatchModel match;
+
+  const _FicheStatsTab({required this.match});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(
+        MatchDetailTheme.gutter,
+        12,
+        MatchDetailTheme.gutter,
+        40,
+      ),
+      children: [
+        _MatchDayStatsSection(match: match),
       ],
     );
   }
@@ -3151,6 +3193,8 @@ class _LineUpTab extends StatelessWidget {
                 MatchCompetition.isPronoEligible(
                   match.competition,
                   matchId: match.id,
+                  team1: match.team1,
+                  team2: match.team2,
                 )) {
               return ListenableBuilder(
                 listenable: FeatureFlagsService.notifier,
@@ -3255,6 +3299,8 @@ class _OfficialLineupsView extends StatelessWidget {
               _LineUpHeader(
                 team1: match.team1,
                 team2: match.team2,
+                logo1: match.logo1,
+                logo2: match.logo2,
                 formation1: lineups.home.formation,
                 formation2: lineups.away.formation,
               ),
@@ -3329,32 +3375,43 @@ class _OfficialLineupsView extends StatelessWidget {
 
 Widget _compositionUnavailablePlaceholder() {
   return Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(
-          Icons.groups_outlined,
-          size: 48,
-          color: MatchDetailPalette.grey.withAlpha(80),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'Composition non disponible',
-          style: GoogleFonts.inter(
-            fontSize: 14,
-            color: MatchDetailPalette.grey,
-            fontWeight: FontWeight.w600,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'COMPOSITION',
+            style: GoogleFonts.inter(
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.6,
+              color: MatchDetailTheme.greenBright,
+            ),
           ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Elle sera affichée dès sa publication.',
-          style: GoogleFonts.inter(
-            fontSize: 12,
-            color: MatchDetailPalette.grey.withAlpha(160),
+          const SizedBox(height: 8),
+          Text(
+            'Pas encore publiée',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.barlowCondensed(
+              fontSize: 28,
+              fontWeight: FontWeight.w800,
+              height: 1,
+              color: MatchDetailTheme.ink,
+            ),
           ),
-        ),
-      ],
+          const SizedBox(height: 8),
+          Text(
+            'Elle sera affichée dès sa publication.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: MatchDetailTheme.textMuted,
+            ),
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -3362,6 +3419,8 @@ Widget _compositionUnavailablePlaceholder() {
 class _LineUpHeader extends StatelessWidget {
   final String team1;
   final String team2;
+  final String? logo1;
+  final String? logo2;
   final String formation1;
   final String formation2;
 
@@ -3370,6 +3429,8 @@ class _LineUpHeader extends StatelessWidget {
     required this.team2,
     required this.formation1,
     required this.formation2,
+    this.logo1,
+    this.logo2,
   });
 
   @override
@@ -3381,82 +3442,89 @@ class _LineUpHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          // Équipe domicile
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  team1,
-                  style: GoogleFonts.barlowCondensed(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w900,
-                    color: MatchDetailPalette.text,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (formation1.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    formation1,
-                    style: MatchDetailType.numeral.copyWith(
-                      color: isSedanTeam(team1)
-                          ? MatchDetailTheme.green
-                          : MatchDetailTheme.text,
-                    ),
-                  ),
-                ],
-              ],
+            child: _LineUpClub(
+              name: team1,
+              logo: logo1,
+              formation: formation1,
+              alignEnd: false,
             ),
           ),
-          // Séparateur central
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Text(
               'VS',
               style: GoogleFonts.barlowCondensed(
-                fontSize: 13,
+                fontSize: 14,
                 fontWeight: FontWeight.w900,
-                color: MatchDetailPalette.grey,
+                color: MatchDetailTheme.textSoft,
                 letterSpacing: 1,
               ),
             ),
           ),
-          // Équipe extérieure
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  team2,
-                  textAlign: TextAlign.right,
-                  style: GoogleFonts.barlowCondensed(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w900,
-                    color: MatchDetailPalette.text,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (formation2.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    formation2,
-                    textAlign: TextAlign.right,
-                    style: GoogleFonts.barlowCondensed(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
-                      color: MatchDetailPalette.grey,
-                      height: 1,
-                    ),
-                  ),
-                ],
-              ],
+            child: _LineUpClub(
+              name: team2,
+              logo: logo2,
+              formation: formation2,
+              alignEnd: true,
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _LineUpClub extends StatelessWidget {
+  final String name;
+  final String? logo;
+  final String formation;
+  final bool alignEnd;
+
+  const _LineUpClub({
+    required this.name,
+    required this.logo,
+    required this.formation,
+    required this.alignEnd,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final align =
+        alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start;
+    return Column(
+      crossAxisAlignment: align,
+      children: [
+        DvcrClubCrest(url: logo, teamName: name, size: 40),
+        const SizedBox(height: 8),
+        Text(
+          name.toUpperCase(),
+          textAlign: alignEnd ? TextAlign.right : TextAlign.left,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.barlowCondensed(
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            height: 1,
+            color: MatchDetailTheme.ink,
+          ),
+        ),
+        if (formation.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            formation,
+            style: GoogleFonts.barlowCondensed(
+              fontSize: 20,
+              fontWeight: FontWeight.w900,
+              height: 1,
+              color: isSedanTeam(name)
+                  ? MatchDetailTheme.green
+                  : MatchDetailTheme.textMuted,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -3717,24 +3785,15 @@ class _NextMatchTab extends StatelessWidget {
             .take(3)
             .toList();
 
-        if (next.isEmpty) {
+        if (next.isEmpty && !ficheHasFaceAFace(match)) {
           return Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.calendar_today_outlined,
-                    size: 48,
-                    color: MatchDetailPalette.grey.withAlpha(80)),
-                const SizedBox(height: 12),
-                Text(
-                  'Aucun match à venir planifié',
-                  style: GoogleFonts.inter(
-                    fontSize: 14,
-                    color: MatchDetailPalette.grey,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+            child: Text(
+              'Aucun match à venir planifié',
+              style: GoogleFonts.barlowCondensed(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: MatchDetailTheme.textMuted,
+              ),
             ),
           );
         }
@@ -3747,11 +3806,26 @@ class _NextMatchTab extends StatelessWidget {
             40,
           ),
           children: [
-            const Padding(
-              padding: EdgeInsets.only(bottom: MatchDetailTheme.headerToBody),
-              child: MatchDetailSectionHeader(title: 'Prochains matchs'),
-            ),
-            ...next.map((m) => _NextMatchCard(match: m)),
+            FicheFaceAFace(match: match),
+            if (next.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  'Aucun match à venir planifié',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: MatchDetailTheme.textMuted,
+                  ),
+                ),
+              )
+            else ...[
+              const Padding(
+                padding: EdgeInsets.only(bottom: MatchDetailTheme.headerToBody),
+                child: MatchDetailSectionHeader(title: 'Prochains matchs'),
+              ),
+              ...next.map((m) => _NextMatchCard(match: m)),
+            ],
           ],
         );
       },
@@ -3765,7 +3839,8 @@ class _NextMatchCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final date = longDateLabel(match.date);
+    final hour = ficheKickoffLabel(match.date);
+    final caption = ficheDateCaption(match.date);
 
     return GestureDetector(
       onTap: () => Navigator.of(context).push(
@@ -3774,76 +3849,79 @@ class _NextMatchCard extends StatelessWidget {
         ),
       ),
       child: Container(
-        margin: const EdgeInsets.only(bottom: 16),
-        padding: const EdgeInsets.all(16),
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
         decoration: MatchDetailTheme.paper(sedan: isSedanMatch(match)),
         child: Column(
           children: [
             Row(
               children: [
-                MatchDetailCrest(
+                DvcrClubCrest(
                   url: match.logo1,
                   teamName: match.team1,
-                  size: MatchDetailTheme.crestCard,
+                  size: 36,
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    match.team1,
-                    textAlign: TextAlign.left,
-                    style: MatchDetailType.title.copyWith(fontSize: 16),
-                    maxLines: 2,
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Text(
-                    'VS',
-                    style: MatchDetailType.kicker.copyWith(
-                      color: MatchDetailTheme.text,
+                    match.team1.toUpperCase(),
+                    style: GoogleFonts.barlowCondensed(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      height: 1,
+                      color: MatchDetailTheme.ink,
                     ),
+                    maxLines: 2,
+                  ),
+                ),
+                Text(
+                  hour,
+                  style: GoogleFonts.barlowCondensed(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w900,
+                    height: 1,
+                    color: MatchDetailTheme.ink,
                   ),
                 ),
                 Expanded(
                   child: Text(
-                    match.team2,
+                    match.team2.toUpperCase(),
                     textAlign: TextAlign.right,
-                    style: MatchDetailType.title.copyWith(fontSize: 16),
+                    style: GoogleFonts.barlowCondensed(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      height: 1,
+                      color: MatchDetailTheme.ink,
+                    ),
                     maxLines: 2,
                   ),
                 ),
-                const SizedBox(width: 10),
-                MatchDetailCrest(
+                const SizedBox(width: 8),
+                DvcrClubCrest(
                   url: match.logo2,
                   teamName: match.team2,
-                  size: MatchDetailTheme.crestCard,
+                  size: 36,
                 ),
               ],
             ),
-            const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.calendar_today_rounded,
-                    size: 11, color: MatchDetailPalette.grey),
-                const SizedBox(width: 5),
-                Text(
-                  date,
-                  style: GoogleFonts.inter(
-                    fontSize: 11,
-                    color: MatchDetailPalette.grey,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+            const SizedBox(height: 8),
+            Text(
+              caption,
+              style: GoogleFonts.inter(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: MatchDetailTheme.textMuted,
+              ),
             ),
             if (match.competition.isNotEmpty) ...[
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               Text(
-                match.competition,
+                match.competition.toUpperCase(),
                 style: GoogleFonts.inter(
                   fontSize: 10,
-                  color: MatchDetailPalette.grey.withAlpha(160),
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.8,
+                  color: dvcrCompetitionColor(homeCompetitionTone(match)),
                 ),
               ),
             ],

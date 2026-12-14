@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../models/benevole_space_config.dart';
-import '../../../../models/user_role.dart';
+import '../../../../services/benevole_desk_link.dart';
 import '../../admin_controller.dart';
 import '../../admin_actions.dart';
 import '../../../../services/benevole_space_service.dart';
@@ -214,6 +215,57 @@ class _BenevolesTabState extends State<BenevolesTab> {
       accent: AdminModuleColors.communaute,
       items: [
         AdminInteriorItem(
+          title: 'Bureau des dispos',
+          subtitle: 'Community Manager et admin — événements, présents, postes.',
+          icon: Icons.event_available_rounded,
+          group: 'Disponibilités',
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: adminSurface,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: adminBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Crée les événements ici. Les bénévoles répondent dans '
+                  'Profil → Bénévoles → Disponibilités. Le lien est réservé '
+                  'au statut Community Manager et aux admins.',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: adminGrey,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SelectableText(
+                  BenevoleDeskLink.manageUrl,
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: adminTextPrimary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  onPressed: () => launchUrl(
+                    Uri.parse(BenevoleDeskLink.manageUrl),
+                    mode: LaunchMode.externalApplication,
+                  ),
+                  icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                  label: const Text('Ouvrir le bureau'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AdminModuleColors.communaute,
+                    foregroundColor: adminSurface,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        AdminInteriorItem(
           title: 'Espace app',
           subtitle: 'Activation et lien Google Sheet.',
           icon: Icons.toggle_on_rounded,
@@ -294,7 +346,22 @@ class _BenevolesTabState extends State<BenevolesTab> {
           icon: Icons.notifications_active_rounded,
           group: 'Diffusion',
           child: _canManageBenevoleNotifs
-              ? const BenevoleNotifsSection()
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => AdminController.of(context).openNotif(
+                          const AdminNotifDraft(intent: 'team'),
+                        ),
+                        icon: const Icon(Icons.campaign_rounded, size: 18),
+                        label: const Text('Message à toute l’équipe'),
+                      ),
+                    ),
+                    const BenevoleNotifsSection(),
+                  ],
+                )
               : Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(

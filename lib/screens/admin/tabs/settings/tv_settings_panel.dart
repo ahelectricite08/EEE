@@ -6,7 +6,6 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../admin_dialogs.dart';
 import '../../admin_form_widgets.dart';
 import '../../admin_palette.dart';
-import '../../../../services/seed_service.dart';
 
 /// Configuration Android TV — **`tv/config`** + pilotage direct HLS.
 class TvSettingsPanel extends StatefulWidget {
@@ -21,8 +20,9 @@ class _TvSettingsPanelState extends State<TvSettingsPanel> {
       FirebaseFirestore.instance.collection('tv').doc('config');
   static final _legacyRef =
       FirebaseFirestore.instance.collection('app_config').doc('tv');
-  static final _liveRef =
-      FirebaseFirestore.instance.collection('live').doc('current');
+  /// Flux TV seul — n’allume pas `live/current` (pas de score, pas de push but).
+  static final _tvLiveRef =
+      FirebaseFirestore.instance.collection('live').doc('tv_broadcast');
 
   final _urlCtrl = TextEditingController();
   bool _enabled = true;
@@ -138,8 +138,8 @@ class _TvSettingsPanelState extends State<TvSettingsPanel> {
     final team2Ctrl = TextEditingController(text: defaultTeam2);
     final ok = await adminShowFormDialog(context, 'LANCER LE DIRECT TV', [
       Text(
-        'vMix envoie vers MediaMTX → cette URL HLS. '
-        'L\'app télé et le badge « En direct » s\'activent.',
+        'Ça allume les télés DVCR sur cette URL. '
+        'Le match dans l’app (score, buts) se lance dans Direct, pas ici.',
         style: GoogleFonts.inter(fontSize: 12, color: adminGrey, height: 1.4),
       ),
       const SizedBox(height: 12),
@@ -155,16 +155,20 @@ class _TvSettingsPanelState extends State<TvSettingsPanel> {
 
     setState(() => _liveBusy = true);
     try {
-      await SeedService.startLive(
-        url: url,
-        team1: team1Ctrl.text.trim().isEmpty ? 'DVCR' : team1Ctrl.text.trim(),
-        team2: team2Ctrl.text.trim().isEmpty ? 'En direct' : team2Ctrl.text.trim(),
-        matchId: 'tv_${DateTime.now().millisecondsSinceEpoch}',
-        streamBroadcast: true,
-        tvBroadcast: true,
-      );
+      final line1 = team1Ctrl.text.trim().isEmpty ? 'DVCR' : team1Ctrl.text.trim();
+      final line2 =
+          team2Ctrl.text.trim().isEmpty ? 'En direct' : team2Ctrl.text.trim();
+      await _tvLiveRef.set({
+        'on': true,
+        'url': url,
+        'team1': line1,
+        'team2': line2,
+        'title': '$line1 — $line2',
+        'startedAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
       if (mounted) {
-        setState(() => _status = 'Direct lancé — les télés DVCR voient le live.');
+        setState(() => _status = 'Direct TV lancé — les télés DVCR voient le flux.');
       }
     } catch (e) {
       if (mounted) {
@@ -179,14 +183,14 @@ class _TvSettingsPanelState extends State<TvSettingsPanel> {
   Future<void> _stopTvLive() async {
     final ok = await adminConfirm(
       context,
-      'Arrêter le direct ?',
+      'Arrêter le direct TV ? Le match dans l’app, s’il tourne, continue.',
     );
     if (!ok) return;
     setState(() => _liveBusy = true);
     try {
-      await SeedService.clearLive();
+      await _tvLiveRef.delete();
       if (mounted) {
-        setState(() => _status = 'Direct arrêté.');
+        setState(() => _status = 'Direct TV arrêté.');
       }
     } catch (e) {
       if (mounted) {
@@ -235,10 +239,10 @@ class _TvSettingsPanelState extends State<TvSettingsPanel> {
         ],
         const SizedBox(height: 14),
         StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          stream: _liveRef.snapshots(),
+          stream: _tvLiveRef.snapshots(),
           builder: (context, liveSnap) {
-            final isLive = liveSnap.data?.exists == true;
             final data = liveSnap.data?.data();
+            final isLive = liveSnap.data?.exists == true && data?['on'] != false;
             final team1 = (data?['team1'] ?? '').toString();
             final team2 = (data?['team2'] ?? '').toString();
 
@@ -278,7 +282,7 @@ class _TvSettingsPanelState extends State<TvSettingsPanel> {
                             Text(
                               isLive
                                   ? '$team1 — $team2'
-                                  : 'Aucune session live/current active',
+                                  : 'Aucun flux TV lancé',
                               style: GoogleFonts.inter(fontSize: 11, color: adminGrey),
                             ),
                           ],
@@ -313,8 +317,8 @@ class _TvSettingsPanelState extends State<TvSettingsPanel> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Le match calendrier (onglet Direct) utilise le même live/current. '
-                    'Tu peux aussi démarrer depuis « Match en direct » avec score / buts.',
+                    'Ce bouton n’ouvre pas le direct match. '
+                    'Score, buts et compos : onglet Direct.',
                     style: GoogleFonts.inter(fontSize: 10, color: adminGrey, height: 1.35),
                   ),
                 ],

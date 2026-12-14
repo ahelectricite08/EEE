@@ -16,11 +16,15 @@ class PodcastEpisode {
   final DateTime pubDate;
   final String mp3Url;
 
+  /// Pochette de l’épisode (`itunes:image`), sinon celle de l’émission.
+  final String? imageUrl;
+
   PodcastEpisode({
     required this.title,
     required this.duration,
     required this.pubDate,
     required this.mp3Url,
+    this.imageUrl,
   });
 }
 
@@ -190,14 +194,15 @@ class PodcastController extends ChangeNotifier {
     unawaited(fetchRss());
   }
 
-  Future<void> fetchRss() async {
+  /// [force] : ignore la fraîcheur du cache (tirer pour actualiser).
+  Future<void> fetchRss({bool force = false}) async {
     final cachedBody = await AppCacheService.readBody(_cacheKey);
     if (cachedBody != null && cachedBody.isNotEmpty) {
-      episodes = _parseEpisodes(cachedBody);
+      if (episodes.isEmpty || !force) _replaceEpisodes(_parseEpisodes(cachedBody));
       isLoading = false;
       notifyListeners();
       unawaited(_migrateLegacyResumeKeys());
-      if (await AppCacheService.isFresh(_cacheKey, _maxAge)) {
+      if (!force && await AppCacheService.isFresh(_cacheKey, _maxAge)) {
         return;
       }
     }
@@ -212,13 +217,27 @@ class PodcastController extends ChangeNotifier {
 
       final changed = await AppCacheService.upsertBody(_cacheKey, res.body);
       if (changed || episodes.isEmpty) {
-        episodes = _parseEpisodes(res.body);
+        _replaceEpisodes(_parseEpisodes(res.body));
       }
     } catch (_) {}
 
     isLoading = false;
     notifyListeners();
     unawaited(_migrateLegacyResumeKeys());
+  }
+
+  /// Nouvelle liste sans perdre l’épisode en cours ([currentIndex] suit l’URL).
+  void _replaceEpisodes(List<PodcastEpisode> next) {
+    final playing = currentEpisode;
+    episodes = next;
+    if (playing == null) return;
+    final i = next.indexWhere((e) => e.mp3Url == playing.mp3Url);
+    if (i >= 0) {
+      currentIndex = i;
+    } else {
+      episodes = [playing, ...next];
+      currentIndex = 0;
+    }
   }
 
   bool _legacyResumeMigrated = false;
@@ -247,17 +266,29 @@ class PodcastController extends ChangeNotifier {
     }
   }
 
-  List<PodcastEpisode> _parseEpisodes(String body) {
+  /// Plafond d’épisodes gardés en mémoire (page « Nos podcasts »).
+  static const maxEpisodes = 120;
+
+  List<PodcastEpisode> _parseEpisodes(String body) => parseRss(body);
+
+  @visibleForTesting
+  static List<PodcastEpisode> parseRss(String body, {int limit = maxEpisodes}) {
+    final imageRe = RegExp(r'<itunes:image[^>]+href="([^"]+)"');
+    final firstItem = body.indexOf('<item>');
+    final channelImage = imageRe
+        .firstMatch(firstItem < 0 ? body : body.substring(0, firstItem))
+        ?.group(1);
     final items = RegExp(r'<item>([\s\S]*?)</item>').allMatches(body);
     final list = <PodcastEpisode>[];
-    for (final m in items.take(8)) {
+    for (final m in items) {
+      if (list.length >= limit) break;
       final item = m.group(1)!;
       final title = _tag(item, 'title');
       final dur = _tag(item, 'itunes:duration');
       final pub = _tag(item, 'pubDate');
       final mp3 =
           RegExp(r'<enclosure[^>]+url="([^"]+)"').firstMatch(item)?.group(1) ??
-          '';
+              '';
       if (title.isEmpty || mp3.isEmpty) continue;
       DateTime date;
       try {
@@ -266,7 +297,13 @@ class PodcastController extends ChangeNotifier {
         date = DateTime.now();
       }
       list.add(
-        PodcastEpisode(title: title, duration: dur, pubDate: date, mp3Url: mp3),
+        PodcastEpisode(
+          title: title,
+          duration: dur,
+          pubDate: date,
+          mp3Url: mp3,
+          imageUrl: imageRe.firstMatch(item)?.group(1) ?? channelImage,
+        ),
       );
     }
     return list;
@@ -298,7 +335,8 @@ class PodcastController extends ChangeNotifier {
           artist: 'DVCR Podcast',
           duration: _parseDuration(ep.duration),
           artUri: Uri.parse(
-            'https://i1.sndcdn.com/avatars-000000000000-000000-t500x500.jpg',
+            ep.imageUrl ??
+                'https://i1.sndcdn.com/avatars-000000000000-000000-t500x500.jpg',
           ),
         ),
       );
@@ -464,14 +502,14 @@ class PodcastController extends ChangeNotifier {
     return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
   }
 
-  String _tag(String xml, String tag) {
+  static String _tag(String xml, String tag) {
     final m = RegExp(
       '<$tag[^>]*><!\\[CDATA\\[([\\s\\S]*?)\\]\\]></$tag>|<$tag[^>]*>([^<]*)</$tag>',
     ).firstMatch(xml);
     return (m?.group(1) ?? m?.group(2) ?? '').trim();
   }
 
-  DateTime _parseRssDate(String s) {
+  static DateTime _parseRssDate(String s) {
     const months = {
       'Jan': 1,
       'Feb': 2,

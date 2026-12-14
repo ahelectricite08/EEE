@@ -7,15 +7,17 @@ import 'package:google_fonts/google_fonts.dart';
 import '../services/dvcr_share_service.dart';
 import 'package:video_player/video_player.dart';
 import 'package:chewie/chewie.dart';
-import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/media_resume.dart';
 import '../models/video_model.dart';
+import '../services/dvcr_video_session.dart';
 import '../services/favorites_service.dart';
 import '../services/media_resume_store.dart';
+import '../services/youtube_stream_resolver.dart';
 import '../utils/share_helper.dart';
+import '../widgets/webview_blank_guard.dart';
 
 class NativeVideoScreen extends StatefulWidget {
   final String videoId;
@@ -48,6 +50,7 @@ class _NativeVideoScreenState extends State<NativeVideoScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(DvcrVideoSession.instance.close());
     unawaited(_initPlayer());
   }
 
@@ -62,16 +65,9 @@ class _NativeVideoScreenState extends State<NativeVideoScreen>
   Future<void> _initPlayer() async {
     try {
       await MediaResumeStore.instance.ensureLoaded();
-      final yt = YoutubeExplode();
-      final manifest = await yt.videos.streamsClient.getManifest(widget.videoId);
-      yt.close();
+      final url = await resolveYoutubeMuxedUrl(widget.videoId);
 
-      if (manifest.muxed.isEmpty) throw Exception('no muxed streams');
-
-      final stream = manifest.muxed.sortByVideoQuality().last;
-      final url = stream.url.toString();
-
-      _vpCtrl = VideoPlayerController.networkUrl(Uri.parse(url));
+      _vpCtrl = VideoPlayerController.networkUrl(url);
       await _vpCtrl!.initialize();
 
       final duration = _vpCtrl!.value.duration;
@@ -380,7 +376,13 @@ class _WebFallbackState extends State<_WebFallback> {
           ? const Center(
               child: CircularProgressIndicator(color: Color(0xFFC8A436)),
             )
-          : WebViewWidget(controller: _ctrl!),
+          : WebViewBlankGuard(
+              controller: _ctrl!,
+              externalUri: Uri.parse(
+                'https://www.youtube.com/watch?v=${widget.videoId}',
+              ),
+              child: WebViewWidget(controller: _ctrl!),
+            ),
     );
   }
 }

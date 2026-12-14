@@ -7,11 +7,23 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../../models/user_role.dart';
-import '../../utils/chat_live_salon.dart';
+import '../../features/community/data/tribune_repository.dart';
+import '../../features/community/domain/tribune_hub.dart';
+import '../../features/community/presentation/widgets/tribune_chat_strip.dart';
+import '../../features/community/presentation/widgets/tribune_salon_skin.dart';
+import '../../features/home/domain/home_calendar_event.dart';
+import '../../models/match_model.dart';
 import '../../utils/chat_reactions.dart';
+import '../../utils/youtube_parser.dart';
 import '../../services/app_settings_service.dart';
+import '../../services/calendar_events_service.dart';
 import '../../services/helloasso_adhesion_service.dart';
+import '../../services/live_state_service.dart';
+import '../../services/match_service.dart';
 import '../../services/role_permissions_service.dart';
+import '../native_video_screen.dart';
+import '../matches/match_detail_screen.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../models/profile_avatars.dart';
 import '../../services/user_service.dart';
 import '../../services/xp_service.dart';
@@ -39,11 +51,6 @@ const _kGold = ChatDesign.gold;
 /// L'or du club tombe à ~2:1 en texte sur papier : illisible en petit corps.
 /// Les filets, fonds et icônes gardent [_kGold], le texte passe par celui-ci.
 const _kGoldDeep = ChatDesign.goldDeep;
-
-/// Photo de fond par défaut du salon. L'admin peut la remplacer via
-/// Admin → Réglages → Photos hero → Onglets / Communauté (`app_config/hub_heroes`).
-const _kChatHeroBg =
-    'https://static.wixstatic.com/media/e91e00_67784108c7c9490d8fbf1e3790267a32~mv2.jpg';
 
 /// Au-delà, le fil arrête de s'étirer : une ligne de 1200 px est illisible.
 const double _kChatMaxContentWidth = 760;
@@ -412,7 +419,15 @@ String _badgeLabelFor(UserRole role, Map<String, String> labels) {
 
 // ── Chat screen ───────────────────────────────────────────────────────────────
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key});
+  /// Salon ouvert depuis la Tribune. Absent : Général, comme avant.
+  final String? initialSalonId;
+  final String? initialSalonName;
+
+  const ChatScreen({
+    super.key,
+    this.initialSalonId,
+    this.initialSalonName,
+  });
   @override
   State<ChatScreen> createState() => _ChatScreenState();
 }
@@ -437,6 +452,18 @@ class _ChatScreenState extends State<ChatScreen> {
 
   // Salon courant
   String _salonId = 'general';
+  String _salonName = 'Général';
+
+  /// Bandeau score : le hub live partagé, plus au plus un doc `matches/{id}`.
+  LiveHubState _hub = LiveStateService.latest;
+  List<MatchModel> _windowMatches = const [];
+  List<CalendarEvent> _calendarEvents = const [];
+  List<CalendarCategory> _calendarCategories = kDefaultCalendarCategories;
+  DateTime _stripNow = DateTime.now();
+  StreamSubscription<LiveHubState>? _hubSub;
+  StreamSubscription<MatchModel?>? _matchSub;
+  String? _matchListenId;
+  Timer? _stripClock;
 
   /// Brouillon par salon. Purement local et volatile : rien n'est écrit côté
   /// serveur, on évite juste de perdre un message commencé en changeant d'onglet.
@@ -472,6 +499,16 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    final initialId = widget.initialSalonId?.trim() ?? '';
+    if (initialId.isNotEmpty) _salonId = initialId;
+    final initialName = widget.initialSalonName?.trim() ?? '';
+    if (initialName.isNotEmpty) {
+      _salonName = initialName;
+    } else if (_salonId != 'general') {
+      _salonName = _salonId;
+    }
+    TribuneRepository.instance.noteOpenRoom(_salonId);
+    unawaited(TribuneRepository.markSeen(_salonId));
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     _ctrl.addListener(_onTypingChanged);
     _authSub = FirebaseAuth.instance.authStateChanges().listen(_loadUser);
@@ -481,6 +518,16 @@ class _ChatScreenState extends State<ChatScreen> {
     unawaited(_loadMentionUsers());
     _listenRoleBadges();
     _listenXpLevels();
+    _hubSub = LiveStateService.watch().listen((hub) {
+      if (!mounted) return;
+      setState(() {
+        _hub = hub;
+        _stripNow = DateTime.now();
+      });
+      _syncMatchListener();
+      _syncStripClock();
+    });
+    unawaited(_primeLiveStrip());
   }
 
   @override
@@ -503,6 +550,9 @@ class _ChatScreenState extends State<ChatScreen> {
     _clearTyping();
     _chatConfigSub?.cancel();
     _permissionsSub?.cancel();
+    _hubSub?.cancel();
+    _matchSub?.cancel();
+    _stripClock?.cancel();
     _ctrl.removeListener(_onTypingChanged);
     _atBottomNotifier.dispose();
     _ctrl.dispose();
@@ -632,10 +682,132 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     setState(() {
       _salonId = id;
+      _salonName = name.trim().isEmpty ? id : name.trim();
       _replyTo = null;
       _mentionSuggestions = [];
     });
+    TribuneRepository.instance.noteOpenRoom(id);
+    unawaited(TribuneRepository.markSeen(id));
     _restoreDraft(id);
+    _syncMatchListener();
+    _syncStripClock();
+  }
+
+  TribuneChatStrip? get _chatStrip => tribuneChatStrip(
+        salonName: _salonName,
+        live: _hub,
+        matches: _windowMatches,
+        events: _calendarEvents,
+        categories: _calendarCategories,
+        now: _stripNow,
+      );
+
+  Future<void> _primeLiveStrip() async {
+    final now = DateTime.now();
+    try {
+      final list = await MatchService.fetchInDateRange(
+        startInclusive: now.subtract(const Duration(hours: 8)),
+        endExclusive: now.add(const Duration(hours: 5)),
+        includeR2: true,
+      );
+      if (mounted) setState(() => _windowMatches = list);
+    } catch (e) {
+      debugPrint('[Chat] matchs: $e');
+    }
+    try {
+      await CalendarEventsService.instance.ensureLoaded();
+      if (!mounted) return;
+      setState(() {
+        _calendarEvents = CalendarEventsService.instance.events;
+        _calendarCategories = CalendarEventsService.instance.categories;
+      });
+    } catch (e) {
+      debugPrint('[Chat] calendrier: $e');
+    }
+    _syncMatchListener();
+    _syncStripClock();
+  }
+
+  /// Au plus un snapshot sur le match affiché. Le score en direct vient du hub partagé.
+  void _syncMatchListener() {
+    final id = _chatStrip?.matchId?.trim() ?? '';
+    final synthetic = RegExp(r'^live_\d+$').hasMatch(id);
+    if (id.isEmpty || synthetic) {
+      _matchSub?.cancel();
+      _matchSub = null;
+      _matchListenId = null;
+      return;
+    }
+    if (_matchListenId == id && _matchSub != null) return;
+    _matchSub?.cancel();
+    _matchListenId = id;
+    _matchSub = MatchService.watchById(id).listen(
+      (model) {
+        if (!mounted || model == null) return;
+        setState(() {
+          _windowMatches = [
+            for (final m in _windowMatches)
+              if (m.id != model.id) m,
+            model,
+          ];
+        });
+      },
+      onError: (Object e) => debugPrint('[Chat] match: $e'),
+    );
+  }
+
+  void _syncStripClock() {
+    final ticking = _chatStrip?.phase == TribuneChatStripPhase.live;
+    if (!ticking) {
+      _stripClock?.cancel();
+      _stripClock = null;
+      return;
+    }
+    _stripClock ??= Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() => _stripNow = DateTime.now());
+    });
+  }
+
+  Future<void> _openStrip(TribuneChatStrip strip) async {
+    HapticFeedback.selectionClick();
+    if (strip.phase != TribuneChatStripPhase.emission) {
+      final id = strip.matchId?.trim() ?? '';
+      MatchModel? match;
+      for (final m in _windowMatches) {
+        if (m.id == id) match = m;
+      }
+      if (match == null && id.isNotEmpty) {
+        try {
+          match = await MatchService.byId(id);
+        } catch (e) {
+          debugPrint('[Chat] fiche: $e');
+        }
+      }
+      if (!mounted) return;
+      if (match != null) {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => MatchDetailScreen(match: match!),
+          ),
+        );
+        return;
+      }
+    }
+    final url = strip.watchUrl?.trim() ?? '';
+    if (url.isEmpty || !mounted) return;
+    final videoId = YoutubeParser.extractId(url);
+    if (videoId != null) {
+      final title = strip.title.trim().isEmpty ? 'Direct DVCR' : strip.title.trim();
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => NativeVideoScreen(videoId: videoId, title: title),
+        ),
+      );
+      return;
+    }
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
   /// Repose le brouillon du salon sans réveiller l'indicateur « écrit… » :
@@ -1165,6 +1337,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final isAdmin = _role == UserRole.admin;
     final isCM = _role == UserRole.communityManager;
     final canMod = isAdmin || isCM;
+    final salonSkin = TribuneSalonSkin.of(_salonName);
 
     return Scaffold(
       backgroundColor: ChatDesign.ivory,
@@ -1187,11 +1360,19 @@ class _ChatScreenState extends State<ChatScreen> {
                     xpLevels: _xpLevels,
                     topPad: topPad,
                     compact: isLandscape,
-                    currentSalonId: _salonId,
+                    salonName: _salonName,
+                    accentColor: salonSkin.color,
+                    onBack: Navigator.of(context).canPop()
+                        ? () => Navigator.of(context).pop()
+                        : null,
                     canCreateSalon: isAdmin,
-                    onSwitchSalon: _switchSalon,
                     onAddSalon: () => _showCreateSalonDialog(context),
                   ),
+                  if (!isLandscape && _chatStrip != null)
+                    TribuneChatStripBar(
+                      strip: _chatStrip!,
+                      onTap: () => unawaited(_openStrip(_chatStrip!)),
+                    ),
                   if (!isLandscape)
                     _PinnedBar(
                       salonId: _salonId,

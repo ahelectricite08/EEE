@@ -1170,11 +1170,14 @@ function _verifySecret(req) {
     (req.query && (req.query.dvcr_secret || req.query.key || req.query.token)) ||
     '';
   const fromQuery = Array.isArray(q) ? q[0] : q;
-  return (
-    _timingEqual(header.trim(), exp) ||
-    _timingEqual(bearer, exp) ||
-    _timingEqual(String(fromQuery || '').trim(), exp)
-  );
+  if (_timingEqual(header.trim(), exp) || _timingEqual(bearer, exp)) {
+    return true;
+  }
+  if (_timingEqual(String(fromQuery || '').trim(), exp)) {
+    console.warn('[wixArticleWebhook] Secret transmis en query string — migrer vers le header X-DVCR-Webhook-Secret.');
+    return true;
+  }
+  return false;
 }
 
 exports.wixArticleWebhook = onRequest(
@@ -1190,19 +1193,6 @@ exports.wixArticleWebhook = onRequest(
   async (req, res) => {
     if (req.method === 'OPTIONS') {
       res.status(204).send('');
-      return;
-    }
-    /** Test rapide : ouvrir dans le navigateur avec ?dvcr_secret=… (même valeur que le secret Firebase). */
-    if (req.method === 'GET') {
-      if (!_verifySecret(req)) {
-        res.status(401).json({ error: 'unauthorized' });
-        return;
-      }
-      res.status(200).json({
-        ok: true,
-        service: 'wixArticleWebhook',
-        hint: 'Wix doit envoyer POST + JSON (title, url, …) avec le même secret en query ou en-tête.',
-      });
       return;
     }
     if (req.method !== 'POST') {

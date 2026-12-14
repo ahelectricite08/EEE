@@ -1,3 +1,4 @@
+import 'package:dvcr/services/android_runtime_profile.dart';
 import 'package:flutter/material.dart';
 
 /// Entrée douce (fade + léger slide) pour le contenu home — une seule fois au montage.
@@ -36,7 +37,7 @@ class _HomeRevealState extends State<HomeReveal> with SingleTickerProviderStateM
     ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
     // Sans ceci, le 1er frame est à opacité 0 : écran « vide » jusqu’au microtask
     // (très visible sur Profil où delay = Duration.zero sur le héro).
-    if (widget.delay == Duration.zero) {
+    if (widget.delay == Duration.zero || AndroidRuntimeProfile.lowRam) {
       _controller.value = 1;
     } else {
       Future<void>.delayed(widget.delay, () {

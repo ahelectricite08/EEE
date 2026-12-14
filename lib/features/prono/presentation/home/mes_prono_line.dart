@@ -30,6 +30,8 @@ class MesPronoLine extends StatelessWidget {
           context,
           matchId: item.matchId,
           competition: item.competition,
+          team1: item.team1,
+          team2: item.team2,
         ),
         splashColor: PronoPageAccent.accueil.color.withValues(alpha: 0.06),
         highlightColor: PronoPageAccent.accueil.color.withValues(alpha: 0.04),

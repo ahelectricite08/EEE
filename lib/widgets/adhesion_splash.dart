@@ -38,6 +38,20 @@ class AdhesionSplashOverlay extends StatefulWidget {
 }
 
 class _AdhesionSplashOverlayState extends State<AdhesionSplashOverlay> {
+  bool _idleOk = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.preview != null) {
+      _idleOk = true;
+    } else {
+      Future<void>.delayed(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _idleOk = true);
+      });
+    }
+  }
+
   Future<void> _openAdhesion(HelloAssoAdhesionConfig config) async {
     final url = config.buildTrackedUrl(mediumOverride: 'splash');
     if (url.isEmpty) return;
@@ -57,6 +71,7 @@ class _AdhesionSplashOverlayState extends State<AdhesionSplashOverlay> {
   @override
   Widget build(BuildContext context) {
     if (!widget.active) return const SizedBox.shrink();
+    if (!_idleOk) return const SizedBox.shrink();
 
     if (widget.preview != null) {
       return _AdhesionSplashBody(
@@ -87,6 +102,14 @@ class _AdhesionSplashOverlayState extends State<AdhesionSplashOverlay> {
             if (!config.shouldShowSplash()) return const SizedBox.shrink();
             if (!AdhesionSplashSession.instance.shouldOffer) {
               return const SizedBox.shrink();
+            }
+            if (config.isPartnerPhotoSplashActive()) {
+              return _AdhesionSplashBody(
+                config: config,
+                onCta: () {},
+                onLater: _later,
+                showLater: true,
+              );
             }
             return StreamBuilder<bool>(
               stream: HelloAssoAdhesionService.instance
@@ -127,6 +150,7 @@ class _AdhesionSplashBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final photoOnly = config.isPartnerPhotoSplashActive();
     final bottom = MediaQuery.paddingOf(context).bottom;
     final top = MediaQuery.paddingOf(context).top;
     final title = config.splashTitle.trim();
@@ -141,6 +165,26 @@ class _AdhesionSplashBody extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           _SplashBackground(config: config),
+          if (photoOnly) ...[
+            if (showLater)
+              Positioned(
+                top: top + 8,
+                right: 12,
+                child: IconButton(
+                  onPressed: onLater,
+                  tooltip: 'Plus tard',
+                  visualDensity: VisualDensity.compact,
+                  style: IconButton.styleFrom(
+                    foregroundColor: _kIvory,
+                    backgroundColor: const Color(0x660A1C18),
+                    padding: const EdgeInsets.all(6),
+                    minimumSize: const Size(36, 36),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(Icons.close, size: 18),
+                ),
+              ),
+          ] else ...[
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -333,6 +377,7 @@ class _AdhesionSplashBody extends StatelessWidget {
               ),
             ),
           ),
+          ],
         ],
       ),
     );

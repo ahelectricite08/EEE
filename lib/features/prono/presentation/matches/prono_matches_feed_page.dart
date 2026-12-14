@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 
-import '../../../../services/app_settings_service.dart';
 import '../../../../services/fff_sync_service.dart';
+import '../../../../services/live_state_service.dart';
 import '../../data/firestore_prono_repository.dart';
+import '../../domain/prono_lock.dart';
 import '../theme/prono_theme.dart';
 import '../theme/prono_tokens.dart';
 import '../../domain/models/prono_match_list_item.dart';
+import '../shell/prono_v2_chrome.dart';
 import '../widgets/prono_date_header.dart';
-import '../widgets/prono_gamified_encart.dart';
-import '../widgets/prono_tab_hero_sliver.dart';
 import '../widgets/prono_ui.dart';
 import 'prono_match_list_tile.dart';
 
@@ -29,55 +29,43 @@ class PronoMatchesFeedPage extends StatelessWidget {
     parent: BouncingScrollPhysics(),
   );
 
-  static Widget _note() {
-    return SliverPadding(
-      padding: const EdgeInsets.fromLTRB(
-        PronoArenaTheme.gutter,
-        4,
-        PronoArenaTheme.gutter,
-        6,
-      ),
-      sliver: SliverToBoxAdapter(child: PronoGamifiedTipCard.matchWindow()),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final bottomInset = PronoTokens.bottomContentInset(context);
 
     // RefreshIndicator toujours là : waiting → data ne doit pas remplacer
     // un CustomScrollView nu par un autre parent (ça détruisait le hero).
-    return RefreshIndicator(
-      color: _pageAccent.color,
-      displacement: 72,
-      onRefresh: () => FffSyncService.instance.refreshOnCalendarOpen(),
-      child: StreamBuilder<List<PronoMatchListItem>>(
-        stream: repo.watchUpcomingMatches(),
-        builder: (context, snap) {
-          return CustomScrollView(
-            key: const PageStorageKey<String>('prono-matches-feed'),
-            physics: _physics,
-            clipBehavior: Clip.hardEdge,
-            slivers: [
-              PronoTabHeroSliver.build(
-                context,
-                title: 'Prochains matchs',
-                subtitle: 'Tire vers le bas pour rafraîchir.',
-                pageAccent: _pageAccent,
-                bannerSlot: PronoBannerSlot.matches,
-              ),
-              PronoTabHeroSliver.sheetLeadInSliver(),
-              ..._bodySlivers(snap, bottomInset),
-            ],
-          );
-        },
-      ),
+    return StreamBuilder<LiveHubState>(
+      stream: LiveStateService.watch(),
+      initialData: LiveStateService.latest,
+      builder: (context, hubSnap) {
+        final hub = hubSnap.data ?? LiveHubState.empty;
+        return RefreshIndicator(
+          color: _pageAccent.color,
+          displacement: 72,
+          onRefresh: () => FffSyncService.instance.refreshOnCalendarOpen(
+            forceMatches: true,
+          ),
+          child: StreamBuilder<List<PronoMatchListItem>>(
+            stream: repo.watchUpcomingMatches(),
+            builder: (context, snap) {
+              return CustomScrollView(
+                key: const PageStorageKey<String>('prono-matches-feed'),
+                physics: _physics,
+                clipBehavior: Clip.hardEdge,
+                slivers: _bodySlivers(snap, bottomInset, hub),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 
   List<Widget> _bodySlivers(
     AsyncSnapshot<List<PronoMatchListItem>> snap,
     double bottomInset,
+    LiveHubState hub,
   ) {
     if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
       return [
@@ -105,7 +93,6 @@ class PronoMatchesFeedPage extends StatelessWidget {
     final rows = snap.data ?? const <PronoMatchListItem>[];
     if (rows.isEmpty) {
       return [
-        _note(),
         const SliverFillRemaining(
           hasScrollBody: false,
           child: PronoEmptyState(
@@ -118,12 +105,11 @@ class PronoMatchesFeedPage extends StatelessWidget {
       ];
     }
     return [
-      _note(),
       SliverPadding(
         padding: EdgeInsets.fromLTRB(0, 0, 0, bottomInset),
         sliver: SliverList(
           delegate: SliverChildListDelegate(
-            _groupedMatchChildren(rows, uid),
+            _groupedMatchChildren(rows, uid, hub),
           ),
         ),
       ),
@@ -133,6 +119,57 @@ class PronoMatchesFeedPage extends StatelessWidget {
   static List<Widget> _groupedMatchChildren(
     List<PronoMatchListItem> rows,
     String uid,
+    LiveHubState hub,
+  ) {
+    final play = <PronoMatchListItem>[];
+    final done = <PronoMatchListItem>[];
+    for (final m in rows) {
+      if (isMatchPronoSettled(
+        status: m.status,
+        score1: m.score1,
+        score2: m.score2,
+      )) {
+        done.add(m);
+      } else {
+        play.add(m);
+      }
+    }
+    done.sort((a, b) => b.date.compareTo(a.date));
+    final out = <Widget>[
+      const Padding(
+        padding: EdgeInsets.fromLTRB(20, 8, 20, 12),
+        child: PronoV2SectionTitle(title: 'À jouer'),
+      ),
+    ];
+    if (play.isEmpty) {
+      out.add(
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Text(
+            'Rien à pronostiquer pour l’instant.',
+            style: PronoV2Type.meta,
+          ),
+        ),
+      );
+    } else {
+      out.addAll(_byDay(play, uid, hub));
+    }
+    if (done.isNotEmpty) {
+      out.add(
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, 12),
+          child: PronoV2SectionTitle(title: 'Joués'),
+        ),
+      );
+      out.addAll(_byDay(done, uid, hub));
+    }
+    return out;
+  }
+
+  static List<Widget> _byDay(
+    List<PronoMatchListItem> rows,
+    String uid,
+    LiveHubState hub,
   ) {
     final groups = <String, List<PronoMatchListItem>>{};
     final order = <String>[];
@@ -150,7 +187,16 @@ class PronoMatchesFeedPage extends StatelessWidget {
       final list = groups[key]!;
       out.add(PronoDateHeader(date: list.first.date));
       for (final m in list) {
-        out.add(PronoMatchListTile(match: m, uid: uid));
+        out.add(PronoMatchListTile(
+          match: m,
+          uid: uid,
+          liveClosed: isMatchPronoClosedByLive(
+            status: m.status,
+            matchId: m.id,
+            hubLive: hub.isMatchLive,
+            hubMatchId: hub.liveMatchId,
+          ),
+        ));
       }
     }
     return out;

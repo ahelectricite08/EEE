@@ -34,9 +34,26 @@ function _projectId() {
   return '';
 }
 
+const PHASES = new Set([
+  'halftime',
+  'extra_halftime',
+  'fulltime',
+  'extra_fulltime',
+  'extra_time',
+]);
+
+/** Phase du doc `live/current`. Un extra « goal » ne doit pas l’écraser. */
+function resolveLivePhase(after, extra = {}) {
+  const docPhase = String(after?.lastEvent || '').trim();
+  const extraPhase = String(extra?.lastEvent || '').trim();
+  if (PHASES.has(docPhase)) return docPhase;
+  if (PHASES.has(extraPhase)) return extraPhase;
+  return '';
+}
+
 /** Content-state aligné sur LiveActivitiesAppAttributes.ContentState (Swift). */
 function buildLiveActivityContentState(after, extra = {}) {
-  const lastEvent = String(extra.lastEvent || after?.lastEvent || '');
+  const lastEvent = resolveLivePhase(after, extra);
   const events = Array.isArray(after?.events) ? after.events : [];
   const last = events.length ? events[events.length - 1] : null;
   let lastEventLine = String(extra.lastEventLine || '').trim();
@@ -171,6 +188,12 @@ async function sendLiveActivityKitUpdates(db, after, opts = {}) {
 
   const event = opts.event === 'end' ? 'end' : 'update';
   const contentState = buildLiveActivityContentState(after || {}, opts);
+  // Apple jette un push dont le timestamp (secondes) n’est pas strictement
+  // plus récent que le dernier update. Un STOP dans la même seconde qu’un
+  // but laisserait la carte collée.
+  if (event === 'end') {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+  }
   const nowSec = Math.floor(Date.now() / 1000);
   const alertTitle = String(opts.alertTitle || '').trim();
   const alertBody = String(opts.alertBody || opts.lastEventLine || '').trim();
@@ -196,13 +219,14 @@ async function sendLiveActivityKitUpdates(db, after, opts = {}) {
       timestamp: nowSec,
       event,
       'content-state': contentState,
-      // Aide le widget à rester « frais » même si un update est manqué.
-      'stale-date': nowSec + 4 * 3600,
       'relevance-score': event === 'end' ? 0 : (alertTitle ? 100 : 50),
     };
     if (event === 'end') {
-      // Date dans le passé = retrait immédiat (Lock Screen + Dynamic Island).
+      // Pas de stale-date : iOS peut garder la carte jusqu’à cette date
+      // au lieu de la retirer. dismissal-date dans le passé = retrait immédiat.
       aps['dismissal-date'] = nowSec - 1;
+    } else {
+      aps['stale-date'] = nowSec + 4 * 3600;
     }
     // Alert DI uniquement pour les vrais événements (but / carton / phase).
     // Un `end` avec alert peut laisser une carte « Fin du match » collée.
@@ -291,6 +315,7 @@ module.exports = {
   sendLiveActivityKitUpdates,
   clearLiveActivityTokens,
   isHomeLiveEvent: _isHomeLiveEvent,
+  resolveLivePhase,
   TOKENS_COLLECTION,
   BUNDLE_ID,
 };

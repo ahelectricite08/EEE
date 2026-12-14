@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -16,64 +15,31 @@ import '../services/sedan_squad_service.dart';
 import '../utils/opponent_lineup_parse.dart';
 import 'official_sedan_lineup_picker.dart';
 
-Future<void> showMatchLineupEditorSheet(BuildContext context) async {
-  final snap = await FirebaseFirestore.instance
-      .collection('live')
-      .doc('current')
-      .get();
-  if (!context.mounted) return;
-  if (!snap.exists) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Aucun live actif.',
-          style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-        ),
-      ),
-    );
-    return;
-  }
-
-  final d = snap.data() ?? {};
-  final lineups = MatchLineups.fromDoc(d);
-  final team1 = (d['team1'] as String? ?? 'Domicile').trim();
-  final team2 = (d['team2'] as String? ?? 'Extérieur').trim();
-  final matchId = (d['matchId'] as String? ?? '').trim();
-
-  if (!context.mounted) return;
-  await showModalBottomSheet<void>(
-    useRootNavigator: true,
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    builder: (ctx) => _MatchLineupEditorSheet(
-      team1Label: team1,
-      team2Label: team2,
-      matchId: matchId,
-      initial: lineups,
-    ),
-  );
-}
-
-class _MatchLineupEditorSheet extends StatefulWidget {
+/// Saisie compo du live, dans la feuille stats (pas une page à part).
+///
+/// Mêmes écritures que l’ancien écran : [MatchLineupService.saveLineups]
+/// (live + fiche match + archive stats).
+class MatchLineupEditorBody extends StatefulWidget {
   final String team1Label;
   final String team2Label;
-  final String matchId;
   final MatchLineups initial;
 
-  const _MatchLineupEditorSheet({
+  /// Le parent enregistre ce rappel pour flusher avant de fermer la feuille.
+  final void Function(Future<void> Function() flush)? onFlushReady;
+
+  const MatchLineupEditorBody({
+    super.key,
     required this.team1Label,
     required this.team2Label,
-    required this.matchId,
     required this.initial,
+    this.onFlushReady,
   });
 
   @override
-  State<_MatchLineupEditorSheet> createState() =>
-      _MatchLineupEditorSheetState();
+  State<MatchLineupEditorBody> createState() => _MatchLineupEditorBodyState();
 }
 
-class _MatchLineupEditorSheetState extends State<_MatchLineupEditorSheet>
+class _MatchLineupEditorBodyState extends State<MatchLineupEditorBody>
     with SingleTickerProviderStateMixin {
   late TabController _tabs;
   late bool _showOnCard;
@@ -82,7 +48,7 @@ class _MatchLineupEditorSheetState extends State<_MatchLineupEditorSheet>
   bool _saving = false;
   bool _persistBusy = false;
   bool _persistDirty = false;
-  bool _readyToPop = false;
+  bool _dirty = false;
 
   bool get _homeIsSedan =>
       MatchStatsSchema.isSedanTeamLabel(widget.team1Label);
@@ -96,14 +62,39 @@ class _MatchLineupEditorSheetState extends State<_MatchLineupEditorSheet>
     _showOnCard = widget.initial.showOnCard;
     _home = _SideForm.fromSide(widget.initial.home);
     _away = _SideForm.fromSide(widget.initial.away);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.onFlushReady?.call(_persistSilent);
+    });
+  }
+
+  void _touch() {
+    _dirty = true;
+    setState(() {});
   }
 
   @override
   void dispose() {
+    MatchLineupSide? home;
+    MatchLineupSide? away;
+    final show = _showOnCard;
+    if (_dirty) {
+      home = _home.toSide();
+      away = _away.toSide();
+    }
     _tabs.dispose();
     _home.dispose();
     _away.dispose();
     super.dispose();
+    if (home != null && away != null) {
+      unawaited(
+        MatchLineupService.instance.saveLineups(
+          home: home,
+          away: away,
+          showOnCard: show,
+        ),
+      );
+    }
   }
 
   void _finishSedanBench() {
@@ -116,44 +107,40 @@ class _MatchLineupEditorSheetState extends State<_MatchLineupEditorSheet>
     if (_persistBusy) return;
     _persistBusy = true;
     try {
-      while (_persistDirty) {
+      while (_persistDirty && mounted) {
         _persistDirty = false;
+        final home = _home.toSide();
+        final away = _away.toSide();
+        final show = _showOnCard;
         await MatchLineupService.instance.saveLineups(
-          home: _home.toSide(),
-          away: _away.toSide(),
-          showOnCard: _showOnCard,
+          home: home,
+          away: away,
+          showOnCard: show,
         );
       }
+      if (!_persistDirty) _dirty = false;
     } catch (_) {
       _persistDirty = true;
+      _dirty = true;
     } finally {
       _persistBusy = false;
     }
-  }
-
-  Future<void> _leave({bool snack = false}) async {
-    if (_readyToPop) return;
-    await _persistSilent();
-    if (!mounted) return;
-    setState(() => _readyToPop = true);
-    Navigator.pop(context);
-    if (!snack) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Compositions enregistrées.',
-          style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-        ),
-        backgroundColor: homeGreen,
-      ),
-    );
   }
 
   Future<void> _save() async {
     setState(() => _saving = true);
     try {
       await _persistSilent();
-      if (mounted) await _leave(snack: true);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Compositions enregistrées.',
+            style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+          ),
+          backgroundColor: homeGreen,
+        ),
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -168,178 +155,122 @@ class _MatchLineupEditorSheetState extends State<_MatchLineupEditorSheet>
     }
   }
 
+  String _tabLabel(String raw) {
+    final label = raw.trim().isEmpty ? 'Équipe' : raw.trim();
+    return label.length > 16 ? '${label.substring(0, 16)}…' : label;
+  }
+
   @override
   Widget build(BuildContext context) {
     final bottom = MainShellInsets.safeBottom(context);
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    final keyboardOpen = keyboard > 80;
-    return PopScope(
-      canPop: _readyToPop,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        await _leave();
-      },
-      child: Padding(
-        padding: EdgeInsets.only(bottom: keyboard),
-        child: DraggableScrollableSheet(
-      initialChildSize: 0.92,
-      minChildSize: 0.55,
-      maxChildSize: 0.96,
-      builder: (context, scrollCtrl) {
-        return Container(
-          decoration: const BoxDecoration(
-            color: homeSurface,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 80;
+    return ColoredBox(
+      color: Colors.white,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
+            child: Text(
+              'Sedan : tape l’effectif, ou + Joueur hors effectif. Adversaire : un nom + Entrée.',
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: homeMutedText,
+                height: 1.3,
+              ),
+            ),
           ),
-          child: Column(
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: homeBorder,
-                  borderRadius: BorderRadius.circular(4),
-                ),
+          SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+            value: _showOnCard,
+            activeTrackColor: homeGreen.withAlpha(120),
+            activeThumbColor: homeGreen,
+            title: Text(
+              'Afficher sur la carte match',
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: homeText,
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'COMPOSITIONS',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: homeMutedText,
-                              letterSpacing: 1.1,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Sedan au tap, adversaire : un nom + Entrée (ou coller la liste)',
-                            style: GoogleFonts.inter(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: homeText,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: _saving ? null : () => _leave(),
-                      icon: const Icon(Icons.close_rounded, color: homeMutedText),
-                    ),
-                  ],
-                ),
-              ),
-              SwitchListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 18),
-                value: _showOnCard,
-                activeTrackColor: homeGreen.withAlpha(120),
-                activeThumbColor: homeGreen,
-                title: Text(
-                  'Afficher sur la carte match',
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: homeText,
-                  ),
-                ),
-                subtitle: Text(
-                  'Masqué si les stats sont activées sur la carte.',
-                  style: GoogleFonts.inter(fontSize: 11, color: homeMutedText),
-                ),
-                onChanged: (v) => setState(() => _showOnCard = v),
-              ),
-              TabBar(
-                controller: _tabs,
-                labelColor: homeGreen,
-                unselectedLabelColor: homeMutedText,
-                indicatorColor: homeGreen,
-                labelStyle: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                ),
-                tabs: [
-                  Tab(
-                    text: widget.team1Label.length > 14
-                        ? '${widget.team1Label.substring(0, 14)}…'
-                        : widget.team1Label,
-                  ),
-                  Tab(
-                    text: widget.team2Label.length > 14
-                        ? '${widget.team2Label.substring(0, 14)}…'
-                        : widget.team2Label,
-                  ),
-                ],
-              ),
-              Expanded(
-                child: TabBarView(
-                  controller: _tabs,
-                  children: [
-                    _SideEditor(
-                      form: _home,
-                      scrollCtrl: scrollCtrl,
-                      isSedanSide: _homeIsSedan,
-                      onChanged: () => setState(() {}),
-                      onPersist: _persistSilent,
-                      onFinishBench: _finishSedanBench,
-                    ),
-                    _SideEditor(
-                      form: _away,
-                      scrollCtrl: scrollCtrl,
-                      isSedanSide: _awayIsSedan,
-                      onChanged: () => setState(() {}),
-                      onPersist: _persistSilent,
-                      onFinishBench: _finishSedanBench,
-                    ),
-                  ],
-                ),
-              ),
-              if (!keyboardOpen)
-              Padding(
-                padding: EdgeInsets.fromLTRB(18, 8, 18, 12 + bottom),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _saving ? null : _save,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: homeGreen,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    child: _saving
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : Text(
-                            'ENREGISTRER',
-                            style: GoogleFonts.inter(
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.8,
-                            ),
-                          ),
-                  ),
-                ),
-              ),
+            ),
+            subtitle: Text(
+              'Masqué si les stats sont activées sur la carte.',
+              style: GoogleFonts.inter(fontSize: 11, color: homeMutedText),
+            ),
+            onChanged: (v) => setState(() {
+              _showOnCard = v;
+              _dirty = true;
+            }),
+          ),
+          TabBar(
+            controller: _tabs,
+            labelColor: homeGreen,
+            unselectedLabelColor: homeMutedText,
+            indicatorColor: homeGreen,
+            labelStyle: GoogleFonts.inter(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+            ),
+            tabs: [
+              Tab(text: _tabLabel(widget.team1Label)),
+              Tab(text: _tabLabel(widget.team2Label)),
             ],
           ),
-        );
-      },
-        ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabs,
+              children: [
+                _SideEditor(
+                  form: _home,
+                  isSedanSide: _homeIsSedan,
+                  onChanged: _touch,
+                  onPersist: _persistSilent,
+                  onFinishBench: _finishSedanBench,
+                ),
+                _SideEditor(
+                  form: _away,
+                  isSedanSide: _awayIsSedan,
+                  onChanged: _touch,
+                  onPersist: _persistSilent,
+                  onFinishBench: _finishSedanBench,
+                ),
+              ],
+            ),
+          ),
+          if (!keyboardOpen)
+            Padding(
+              padding: EdgeInsets.fromLTRB(18, 8, 18, 12 + bottom),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: _saving ? null : _save,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: homeGreen,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: _saving
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Text(
+                          'ENREGISTRER',
+                          style: GoogleFonts.inter(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -351,6 +282,7 @@ class _SideForm {
   final List<TextEditingController> substitutes;
   OfficialSedanLineupDraft? sedan;
   SedanSquad sedanSquad = SedanSquad.empty;
+  SedanSquad? hydratedSquad;
 
   _SideForm({
     required this.coach,
@@ -413,7 +345,6 @@ class _SideForm {
 
 class _SideEditor extends StatelessWidget {
   final _SideForm form;
-  final ScrollController scrollCtrl;
   final bool isSedanSide;
   final VoidCallback onChanged;
   final Future<void> Function()? onPersist;
@@ -421,7 +352,6 @@ class _SideEditor extends StatelessWidget {
 
   const _SideEditor({
     required this.form,
-    required this.scrollCtrl,
     required this.isSedanSide,
     required this.onChanged,
     this.onPersist,
@@ -462,7 +392,7 @@ class _SideEditor extends StatelessWidget {
   Widget build(BuildContext context) {
     if (isSedanSide) {
       return ListView(
-        controller: scrollCtrl,
+        primary: false,
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
         children: [
           ..._coachFields(),
@@ -509,9 +439,11 @@ class _SedanSquadCompose extends StatelessWidget {
         substitutes: form._filledSubs,
         squad: squad,
       );
+      form.hydratedSquad = squad;
       onChanged();
       return;
     }
+    form.hydratedSquad = squad;
     if (form.sedan!.resolveUnmatched(squad)) onChanged();
   }
 
@@ -538,9 +470,12 @@ class _SedanSquadCompose extends StatelessWidget {
         final squad = snap.data ?? SedanSquad.empty;
         form.sedanSquad = squad;
         final draft = form.sedan;
-        if (draft == null ||
-            draft.unmatchedStarters.isNotEmpty ||
-            draft.unmatchedBench.isNotEmpty) {
+        final squadChanged = !identical(form.hydratedSquad, squad);
+        final pendingNames = draft != null &&
+            (draft.unmatchedStarters.isNotEmpty ||
+                draft.unmatchedBench.isNotEmpty ||
+                draft.hasManualPlayers);
+        if (draft == null || (squadChanged && pendingNames)) {
           _scheduleHydrate(context, squad);
         }
         if (squad.isEmpty) {
@@ -574,6 +509,33 @@ class _SedanSquadCompose extends StatelessWidget {
           draft: draft,
           onChanged: onChanged,
           onFinishBench: onFinishBench,
+          onSaveToSquad: ({
+            required String name,
+            int? number,
+            String? position,
+          }) async {
+            final current = await SedanSquadService.get();
+            final needle = name.trim().toLowerCase();
+            if (current.players.any(
+              (p) => p.name.trim().toLowerCase() == needle,
+            )) {
+              return;
+            }
+            final pos = (position ?? '').trim().toUpperCase();
+            await SedanSquadService.save(
+              SedanSquad(
+                players: [
+                  ...current.players,
+                  SedanSquadPlayer(
+                    id: SedanSquadService.newPlayerId(name),
+                    name: name.trim(),
+                    number: number,
+                    position: pos.isEmpty ? null : pos,
+                  ),
+                ],
+              ),
+            );
+          },
         );
       },
     );

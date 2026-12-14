@@ -12,10 +12,14 @@ import 'user_service.dart';
 
 /// Pipeline FFF : classement R1/R2, calendrier, résultats, pronos.
 ///
-/// GCP se fait souvent 403 par le WAF FFF. Donc **pas de GitHub / pas de cron** :
-/// - **Auto** : tu allumes l’app sur un compte **admin** → 1× / ~8 h
-/// - **Forcer** : bouton « Synchroniser classement »
+/// Le WAF FFF répond 403 à toutes les IP Google Cloud : les crons Functions
+/// ne passent pas. La vraie source est l’appareil **admin** :
+/// - **Auto** : app ouverte sur un compte admin → toutes les 6 h, toutes les
+///   heures le week-end (scores publiés samedi / dimanche soir)
+/// - **Forcer** : « Synchroniser maintenant » (Admin › Matchs) ou
+///   « Synchroniser classement » (onglet Classement)
 ///
+/// Résultat de chaque run : `app_config/fff_sync_status` (`device` / `cloud`).
 /// Les supporters ne tapent pas l’API FFF.
 class FffSyncService {
   FffSyncService._();
@@ -25,6 +29,7 @@ class FffSyncService {
   static const dailyAutoClaimTtl = Duration(minutes: 25);
   static const _rankingCooldown = Duration(minutes: 2);
   static const _dailyAutoDoc = 'fff_daily_auto';
+  static const statusDoc = 'fff_sync_status';
 
   DateTime? _lastRankingAt;
   Future<void>? _inFlight;
@@ -44,11 +49,17 @@ class FffSyncService {
   }
 
   /// Ouverture calendrier / accueil : refresh local + auto du jour si due.
-  Future<void> refreshOnCalendarOpen({bool forceRankings = false}) {
+  Future<void> refreshOnCalendarOpen({
+    bool forceRankings = false,
+    bool forceMatches = false,
+  }) {
     final pending = _inFlight;
     if (pending != null) return pending;
 
-    final run = _refreshOnCalendarOpenInternal(forceRankings: forceRankings);
+    final run = _refreshOnCalendarOpenInternal(
+      forceRankings: forceRankings,
+      forceMatches: forceMatches,
+    );
     _inFlight = run.whenComplete(() => _inFlight = null);
     return _inFlight!;
   }
@@ -98,7 +109,12 @@ class FffSyncService {
         force: false,
         source: 'admin_phone',
       );
-      await _markDailyAutoDone('admin_phone');
+      if (report.ok) {
+        await _markDailyAutoDone('admin_phone');
+      } else {
+        // API FFF injoignable : relance au prochain allumage (claim 25 min).
+        await _clearDailyAutoClaim();
+      }
       return report;
     } catch (e) {
       debugPrint('[FffSync] daily auto: $e');
@@ -112,6 +128,9 @@ class FffSyncService {
   }) async {
     // Classement d’abord (14 lignes) : les 182 matchs paginés ne doivent
     // pas bloquer le tableau si le téléphone coupe au milieu.
+    final device = FffDeviceScoreSync.instance;
+    device.resetHttpStats();
+    final startedAt = DateTime.now();
     var rankingWrites = 0;
     try {
       rankingWrites = await refreshRankingsNow(force: true);
@@ -128,7 +147,7 @@ class FffSyncService {
     }
 
     final pronoFuture = _scorePendingPronos();
-    final refreshFuture = MatchController.instance.forceRefresh();
+    final refreshFuture = MatchController.instance.forceRefresh(force: true);
     try {
       pronosScored = await pronoFuture;
     } catch (e) {
@@ -140,18 +159,69 @@ class FffSyncService {
       debugPrint('[FffSync] match refresh: $e');
     }
 
-    if (source == 'admin_button') {
+    if (source == 'admin_button' && device.httpOk > 0) {
       await _markDailyAutoDone(source);
     }
 
-    final ranking = FffDeviceScoreSync.instance.lastRankingReport;
-    return FffAdminSyncReport(
+    final ranking = device.lastRankingReport;
+    final report = FffAdminSyncReport(
       scores: scores,
       rankingWrites: rankingWrites,
       journee: ranking?.journee ?? 0,
       reason: ranking?.reason ?? '',
       pronosScored: pronosScored,
+      created: device.lastCreated,
+      updated: device.lastUpdated,
+      httpOk: device.httpOk,
+      httpFail: device.httpFail,
     );
+    await _recordStatus(
+      report,
+      source: source,
+      errors: List<String>.from(device.httpErrors),
+      duration: DateTime.now().difference(startedAt),
+    );
+    return report;
+  }
+
+  Future<void> _recordStatus(
+    FffAdminSyncReport r, {
+    required String source,
+    required List<String> errors,
+    required Duration duration,
+  }) async {
+    final ok = r.ok;
+    final now = FieldValue.serverTimestamp();
+    try {
+      await FirebaseFirestore.instance.collection('app_config').doc(statusDoc).set(
+        {
+          'device': {
+            'ok': ok,
+            'reason': ok ? (r.httpFail > 0 ? 'partial' : 'ok') : 'fetch_failed',
+            'source': source,
+            'uid': FirebaseAuth.instance.currentUser?.uid,
+            'matchesWritten': r.scores,
+            'matchesNew': r.created,
+            'matchesUpdated': r.updated,
+            'rankingJournee': r.journee,
+            'rankingWrites': r.rankingWrites,
+            'pronosScored': r.pronosScored,
+            'fetchFail': r.httpFail,
+            'errors': errors,
+            'durationMs': duration.inMilliseconds,
+            'at': now,
+          },
+          'lastAt': now,
+          'lastSource': 'device',
+          'lastOk': ok,
+          if (ok) 'lastOkAt': now,
+          if (ok) 'lastOkSource': 'device',
+        },
+        SetOptions(merge: true),
+      );
+    } catch (e) {
+      debugPrint('[FffSync] status: $e');
+    }
   }
 
   Future<int> _scorePendingPronos() async {
@@ -187,10 +257,11 @@ class FffSyncService {
 
   Future<void> _refreshOnCalendarOpenInternal({
     required bool forceRankings,
+    required bool forceMatches,
   }) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
-      await MatchController.instance.forceRefresh();
+      await MatchController.instance.forceRefresh(force: forceMatches);
       return;
     }
 
@@ -203,7 +274,7 @@ class FffSyncService {
       }
     }
 
-    await MatchController.instance.forceRefresh();
+    await MatchController.instance.forceRefresh(force: forceMatches);
   }
 
   Future<int> _deviceRankingIfStaff({required bool force}) async {
@@ -248,7 +319,14 @@ class FffSyncService {
         final now = DateTime.now();
         final last = (data['doneAt'] as Timestamp?)?.toDate();
         final claim = (data['claimAt'] as Timestamp?)?.toDate();
-        if (!fffDailyAutoIsDue(last, now, claimAt: claim)) return false;
+        if (!fffDailyAutoIsDue(
+          last,
+          now,
+          claimAt: claim,
+          every: fffAutoSyncInterval(now),
+        )) {
+          return false;
+        }
         tx.set(
           _dailyAutoRef,
           {
@@ -293,11 +371,16 @@ class FffSyncService {
 }
 
 class FffAdminSyncReport {
+  /// Fiches match écrites (créées + corrigées), R1 / R2 / coupes.
   final int scores;
   final int rankingWrites;
   final int journee;
   final String reason;
   final int pronosScored;
+  final int created;
+  final int updated;
+  final int httpOk;
+  final int httpFail;
 
   const FffAdminSyncReport({
     this.scores = 0,
@@ -305,7 +388,26 @@ class FffAdminSyncReport {
     this.journee = 0,
     this.reason = '',
     this.pronosScored = 0,
+    this.created = 0,
+    this.updated = 0,
+    this.httpOk = 1,
+    this.httpFail = 0,
   });
+
+  /// L’API FFF a répondu au moins une fois.
+  bool get ok => httpOk > 0;
+}
+
+/// Fréquence de l’auto-sync admin : les scores FFF tombent surtout le
+/// week-end (samedi soir → dimanche soir).
+@visibleForTesting
+Duration fffAutoSyncInterval(DateTime now) {
+  final weekend =
+      now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
+  final mondayMorning = now.weekday == DateTime.monday && now.hour < 12;
+  return weekend || mondayMorning
+      ? const Duration(hours: 1)
+      : const Duration(hours: 6);
 }
 
 /// True si on doit relancer la pipeline FFF (1er allumage admin du jour).
@@ -322,11 +424,14 @@ bool fffDailyAutoIsDue(
   return now.difference(lastDone) >= every;
 }
 
-@visibleForTesting
 String fffAdminSyncSnackMessage(FffAdminSyncReport r) {
+  if (!r.ok) {
+    return 'API FFF injoignable depuis cet appareil (${r.httpFail} erreur'
+        '${r.httpFail > 1 ? 's' : ''}). Rien n’a été modifié — réessaie plus tard.';
+  }
   final bits = <String>[];
   if (r.scores > 0) {
-    bits.add('${r.scores} score${r.scores > 1 ? 's' : ''} R1/R2');
+    bits.add('${r.scores} fiche${r.scores > 1 ? 's' : ''} match R1/R2');
   }
   if (r.reason == 'matches' && r.rankingWrites > 0) {
     bits.add(

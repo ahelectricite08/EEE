@@ -128,43 +128,60 @@ async function _awardXpToUser(db, uid, eventType, meta = {}, opts = {}) {
   }
 
   const userRef = db.collection('users').doc(uid);
-  const userSnap = await userRef.get();
-  if (!userSnap.exists) return { success: false, xpAwarded: 0 };
+  const plan = opts.clientCallable === true ? _clientXpCapPlan(eventType, meta) : null;
+  const logRef = plan ? userRef.collection(plan.collection).doc(plan.docId) : null;
 
-  const userData = userSnap.data();
-  if (opts.clientCallable === true) {
-    const plan = _clientXpCapPlan(eventType, meta);
-    const logRef = userRef.collection(plan.collection).doc(plan.docId);
-    const logSnap = await logRef.get();
-    const count = logSnap.exists ? Number(logSnap.data().count ?? 1) : 0;
-    if (count >= plan.max) {
-      return { success: true, xpAwarded: 0, capped: true };
+  const txResult = await db.runTransaction(async (tx) => {
+    const userSnap = await tx.get(userRef);
+    if (!userSnap.exists) return { exists: false };
+
+    const userData = userSnap.data() || {};
+    if (logRef && plan) {
+      const logSnap = await tx.get(logRef);
+      const count = logSnap.exists ? Number(logSnap.data().count ?? 1) : 0;
+      if (count >= plan.max) {
+        return { exists: true, capped: true };
+      }
+      tx.set(
+        logRef,
+        { count: FieldValue.increment(1), updatedAt: Timestamp.now() },
+        { merge: true },
+      );
     }
-    await logRef.set(
-      { count: FieldValue.increment(1), updatedAt: Timestamp.now() },
-      { merge: true },
-    );
-  }
 
-  const newXp = (userData.xp ?? 0) + xpValue;
-  const newLevel = _computeLevel(newXp, levels);
-  const oldLevel = userData.level ?? 1;
+    const newXp = (userData.xp ?? 0) + xpValue;
+    const newLevel = _computeLevel(newXp, levels);
+    const oldLevel = userData.level ?? 1;
 
-  await userRef.update({
-    xp: newXp,
-    level: newLevel,
-    updatedAt: Timestamp.now(),
-    [`stats.${eventType}`]: FieldValue.increment(1),
+    tx.update(userRef, {
+      xp: FieldValue.increment(xpValue),
+      level: newLevel,
+      updatedAt: Timestamp.now(),
+      [`stats.${eventType}`]: FieldValue.increment(1),
+    });
+
+    tx.set(userRef.collection('xp_log').doc(), {
+      eventType,
+      xpAwarded: xpValue,
+      totalAfter: newXp,
+      timestamp: Timestamp.now(),
+      ...meta,
+    });
+
+    return {
+      exists: true,
+      capped: false,
+      userData,
+      newXp,
+      newLevel,
+      oldLevel,
+    };
   });
 
-  await userRef.collection('xp_log').add({
-    eventType,
-    xpAwarded: xpValue,
-    totalAfter: newXp,
-    timestamp: Timestamp.now(),
-    ...meta,
-  });
+  if (!txResult.exists) return { success: false, xpAwarded: 0 };
+  if (txResult.capped) return { success: true, xpAwarded: 0, capped: true };
 
+  const { userData, newXp, newLevel, oldLevel } = txResult;
   const updatedUser = {
     ...userData,
     xp: newXp,

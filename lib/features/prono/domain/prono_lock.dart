@@ -1,10 +1,26 @@
 /// Fermeture des pronos (score 1N2 **et** 1er buteur) : `matches.date`.
 ///
 /// Avant le coup d’envoi → ouvert. À l’heure pile et après → verrouillé.
-/// Ne tient pas compte du statut live / finished (un direct lancé trop tôt
-/// ne doit pas fermer le pari avant l’heure du match).
+/// Le statut live ne change pas cette horloge (barème, « en cours ») :
+/// le CTA « Faire mon prono » passe par [isMatchPronoClosedByLive].
 bool isMatchPronoLocked(DateTime matchDate, {DateTime? now}) {
   return !(now ?? DateTime.now()).isBefore(matchDate);
+}
+
+/// Plus de nouveau prono dès que le match est en direct, même avant l’heure.
+///
+/// `status == live`, ou ce `matchId` est celui de `live/current`.
+/// Un autre match du calendrier reste jouable.
+bool isMatchPronoClosedByLive({
+  required String status,
+  required String matchId,
+  bool hubLive = false,
+  String hubMatchId = '',
+}) {
+  if (status.trim().toLowerCase() == 'live') return true;
+  final id = hubMatchId.trim();
+  final mine = matchId.trim();
+  return hubLive && id.isNotEmpty && mine.isNotEmpty && id == mine;
 }
 
 /// Fenêtre prono ouverte : du 7e jour avant le match jusqu’au coup d’envoi.

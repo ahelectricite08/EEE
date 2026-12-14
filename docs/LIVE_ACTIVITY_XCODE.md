@@ -1,31 +1,40 @@
-# Live Activity iOS — configuration Xcode (obligatoire une fois)
+# Live Activity — iPhone et Android
 
-Les fichiers Swift sont dans `ios/DvcrLiveActivity/`. Il reste à **ajouter la cible Widget Extension** dans Xcode (non faisable entièrement depuis Windows).
+La cible Widget Extension `DvcrLiveActivityExtension` est déjà dans `ios/Runner.xcodeproj`. Les vues sont dans `ios/DvcrLiveActivity/`.
 
-## Étapes (Mac + Xcode)
+## Étapes (Mac + Xcode), si la cible a disparu
 
 1. Ouvre `ios/Runner.xcworkspace`.
-2. **File → New → Target → Widget Extension**
-   - Nom : `DvcrLiveActivity`
-   - Décocher « Include Configuration App Intent »
-   - Embed in : **Runner**
-3. Supprime les fichiers Swift générés par Xcode dans le dossier extension.
-4. Glisse les fichiers du repo :
-   - `ios/DvcrLiveActivity/DvcrLiveActivity.swift`
-   - `ios/DvcrLiveActivity/Info.plist`
-5. **Signing & Capabilities** (Runner **et** DvcrLiveActivity) :
+2. Vérifie la cible **DvcrLiveActivityExtension** (pas besoin d’en recréer une).
+3. **Signing & Capabilities** (Runner **et** l’extension) :
    - **App Groups** → `group.fr.dvcr.app.liveactivities`
-6. **DvcrLiveActivity** → Deployment Target **iOS 16.1**
-7. **Runner** → Info.plist contient déjà `NSSupportsLiveActivities` et l’URL scheme `dvcr`.
-8. Build sur **iPhone physique** (pas le simulateur).
+4. Deployment Target de l’extension : **iOS 16.1**
+5. **Runner** → Info.plist contient déjà `NSSupportsLiveActivities` et l’URL scheme `dvcr`.
+6. Build sur **iPhone physique** (pas le simulateur).
+
+## Android
+
+Rebuild de l’app (pas besoin de Xcode). Pendant le direct, une notification
+ongoing custom s’affiche (écusson | score | écusson, pastille LIVE, minute, dernier événement).
+
+Elle est mise à jour :
+- par l’app tant qu’elle tourne (chrono ~15 s) ;
+- par un message FCM **data-only** (`dvcr_live`) quand le process est en arrière-plan ou tué.
+
+### Limites (honnêtes)
+
+- **Dynamic Island** : iPhone uniquement (14 Pro et suivants). Android n’a pas d’équivalent.
+- **Live Activity iOS** : iOS 16.1+, iPhone physique. Le simulateur ne suffit pas.
+- **Push ActivityKit app tuée** : le token est dans `live_activity_tokens` (uid si connecté, `g_…` si invité). STOP Direct envoie `event: end` + `dismissal-date` dans le passé : la carte et l’île partent sans rouvrir l’app. Le FCM `dvcr_live` (data-only) retire aussi la carte si le process se réveille.
+- **Android** : pas d’API Live Updates (Android 16 / API 36) — le projet reste sur le compileSdk Flutter, sans bump. La minute ne défile pas toute seule une fois le process mort ; elle est recalculée à chaque FCM (but, phase, score) et toutes les ~15 s tant que l’app vit.
+- Une seule carte. Elle se ferme quand l’admin arrête le direct (`live/current` supprimé).
 
 ## Test
 
 1. Profil → **Score sur écran de verrouillage** : ON
-2. Lance un match live en admin
-3. Ouvre l’app (ou tape la notif coup d’envoi)
-4. Verrouille l’iPhone : bannière DVCR avec le score
-
-## Android
-
-Aucune étape Xcode : rebuild APK suffit. La notif persistante custom (`live_activity.xml`) s’affiche pendant le direct.
+2. Notifications autorisées (iPhone et Android 13+)
+3. Compte connecté pour les mises à jour iOS app tuée
+4. Lance un match live en admin
+5. Verrouille le téléphone : carte sport (écussons, score, pastille LIVE, minute)
+6. But / mi-temps / fin : la carte change sans rouvrir l’app
+7. Arrêter le direct : la carte disparaît

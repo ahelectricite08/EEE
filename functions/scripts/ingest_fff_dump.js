@@ -260,6 +260,10 @@ async function pushMatches(auth, {
       continue;
     }
     const f = existingDoc.fields || {};
+    if (val(f, 'manual') === true) {
+      skipped += 1;
+      continue;
+    }
     const cur1 = val(f, 'score1');
     const cur2 = val(f, 'score2');
     const sameScores =

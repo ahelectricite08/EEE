@@ -325,8 +325,20 @@ class ProfileActionRow extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
           child: Ink(
-            decoration: profilePaper(),
+            decoration: BoxDecoration(
+              color: profileSurface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: profileHairline),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x0F0A1C18),
+                  blurRadius: 16,
+                  offset: Offset(0, 6),
+                ),
+              ],
+            ),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
               child: Row(
@@ -337,7 +349,12 @@ class ProfileActionRow extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(title, style: ProfileType.label),
+                        Text(
+                          title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: ProfileType.label,
+                        ),
                         const SizedBox(height: 3),
                         Text(
                           subtitle,

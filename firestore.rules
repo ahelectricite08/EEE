@@ -76,7 +76,21 @@ service cloud.firestore {
         || id == 'profile_hero'
         || id == 'social_links'
         || id == 'adherent_vod'
-        || id == 'partner_banners';
+        || id == 'partner_banners'
+        || id == 'calendar_categories';
+    }
+
+    /// Événement hors match du calendrier d’Accueil (émission, DVCR FC…).
+    function isValidCalendarEvent(d) {
+      return d.title is string && d.title.size() > 0 && d.title.size() <= 140
+        && d.category is string && d.category.size() > 0 && d.category.size() <= 40
+        && d.startsAt is timestamp
+        && (!('endsAt' in d) || d.endsAt == null || d.endsAt is timestamp)
+        && (!('youtubeUrl' in d) || (d.youtubeUrl is string && d.youtubeUrl.size() <= 300))
+        && (!('linkUrl' in d) || (d.linkUrl is string && d.linkUrl.size() <= 300))
+        && (!('description' in d) || (d.description is string && d.description.size() <= 2000))
+        && (!('imageUrl' in d) || (d.imageUrl is string && d.imageUrl.size() <= 600))
+        && d.published is bool;
     }
 
     /// CM : chat, pronos (hors reset saison), flags de visibilité.
@@ -283,6 +297,7 @@ service cloud.firestore {
                'scoreHome',
                'scoreAway',
                'replayVideoId',
+               'youtubeUrl',
                'rank1',
                'rank2',
                'form1',
@@ -467,7 +482,6 @@ service cloud.firestore {
         'pronoPoints',
         'isActive',
         'canAccessChat',
-        'chatBannedUntil',
         'chatBannedUntil',
         'benevolePostes',
         'benevoleEventRights'
@@ -830,17 +844,33 @@ service cloud.firestore {
       }
     }
 
-    // ── Tokens ActivityKit (push liveactivity) — doc id = uid ───────────────
+    // ── Tokens ActivityKit (push liveactivity) ──────────────────────────────
+    // Compte : doc id = uid. Invité : doc id `g_` + 32 hex, pour que le STOP
+    // coupe la carte même si l’app est tuée (sinon pas de push `end`).
     match /live_activity_tokens/{uid} {
       allow read: if isAuth() && (isAdmin() || uid == request.auth.uid);
-      allow create, update: if isAuth()
-        && uid == request.auth.uid
-        && request.resource.data.get('uid', '') == request.auth.uid
-        && request.resource.data.activityToken is string
-        && request.resource.data.activityToken.size() > 10
-        && request.resource.data.fcmToken is string
-        && request.resource.data.fcmToken.size() > 10;
-      allow delete: if isAuth() && uid == request.auth.uid;
+      allow create, update: if (
+          isAuth()
+          && uid == request.auth.uid
+          && request.resource.data.get('uid', '') == request.auth.uid
+          && request.resource.data.activityToken is string
+          && request.resource.data.activityToken.size() > 10
+          && request.resource.data.fcmToken is string
+          && request.resource.data.fcmToken.size() > 10
+        ) || (
+          uid.matches('^g_[0-9a-f]{20,64}$')
+          && request.resource.data.uid == uid
+          && request.resource.data.guest == true
+          && request.resource.data.platform == 'ios'
+          && request.resource.data.activityToken is string
+          && request.resource.data.activityToken.size() > 10
+          && request.resource.data.activityToken.size() < 500
+          && request.resource.data.fcmToken is string
+          && request.resource.data.fcmToken.size() > 10
+          && request.resource.data.fcmToken.size() < 500
+        );
+      allow delete: if (isAuth() && uid == request.auth.uid)
+        || uid.matches('^g_[0-9a-f]{20,64}$');
     }
 
     // ── Articles (CM / éditeur / admin — pas stat seul) ───────────────────────
@@ -851,7 +881,13 @@ service cloud.firestore {
       allow update: if canWriteEditorialContent()
         || (isAuth()
             && request.resource.data.diff(resource.data).changedKeys()
-                 .hasOnly(['commentsCount', 'updated_at']))
+                 .hasOnly(['commentsCount', 'updated_at'])
+            && request.resource.data.commentsCount is int
+            && request.resource.data.commentsCount >= 0
+            && (
+              request.resource.data.commentsCount == resource.data.get('commentsCount', 0) + 1
+              || request.resource.data.commentsCount == resource.data.get('commentsCount', 0) - 1
+            ))
         || isArticleViewBump()
         || isArticleLikeToggle();
 
@@ -957,6 +993,13 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    match /calendar_events/{id} {
+      allow read: if resource.data.published == true || canWriteEditorialContent();
+      allow create, update: if canWriteEditorialContent()
+        && isValidCalendarEvent(request.resource.data);
+      allow delete: if canWriteEditorialContent();
+    }
+
     match /app_config/{id} {
       allow read: if true;
       allow write: if isAdmin()
@@ -972,6 +1015,126 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    /// Bureau des dispos : Community Manager + admin.
+    function canManageBenevoleDesk() {
+      return isAdmin() || hasRole('community_manager');
+    }
+
+    /// Réponse dans l’app : Team DVCR, et admin (aperçu).
+    function canFillBenevoleDispo() {
+      return isAdmin() || isTeamDvcrMember();
+    }
+
+    function benevoleWishesOk(w) {
+      return w is list && w.size() <= 3
+        && (w.size() < 1 || (w[0] is string && w[0].size() > 0 && w[0].size() <= 60))
+        && (w.size() < 2 || (w[1] is string && w[1].size() > 0 && w[1].size() <= 60))
+        && (w.size() < 3 || (w[2] is string && w[2].size() > 0 && w[2].size() <= 60));
+    }
+
+    function isValidBenevoleEvent(d) {
+      return d.homeTeam is string && d.homeTeam.size() > 0 && d.homeTeam.size() <= 120
+        && d.awayTeam is string && d.awayTeam.size() > 0 && d.awayTeam.size() <= 120
+        && d.title is string && d.title.size() <= 140
+        && (d.kickoffAt == null || d.kickoffAt is timestamp)
+        && d.venue is string && d.venue.size() <= 140
+        && d.city is string && d.city.size() <= 80
+        && d.competition is string && d.competition.size() <= 80
+        && d.round is string && d.round.size() <= 40
+        && d.extraInfo is string && d.extraInfo.size() <= 2000
+        && d.sport in ['FOOTBALL', 'BASKETBALL', 'AUTRE']
+        && d.published is bool
+        && d.open is bool
+        && d.planningVisible is bool
+        && d.posts is list && d.posts.size() <= 40
+        && d.createdBy is string && d.createdBy.size() > 0 && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidBenevoleReponse(d) {
+      return d.uid == request.auth.uid
+        && d.email is string && d.email.size() <= 160
+        && d.displayName is string && d.displayName.size() <= 80
+        && d.status in ['PRESENT', 'ABSENT']
+        && benevoleWishesOk(d.wishes)
+        && (d.status == 'PRESENT' || d.wishes.size() == 0)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function benevoleEventOpen(eventId) {
+      let path = /databases/$(database)/documents/benevole_events/$(eventId);
+      return exists(path)
+        && get(path).data.published == true
+        && get(path).data.open == true;
+    }
+
+    function isValidBenevoleAffectation(d) {
+      return d.postName is string && d.postName.size() > 0 && d.postName.size() <= 60
+        && d.slotIndex is int && d.slotIndex >= 0 && d.slotIndex <= 12
+        && d.userId is string && d.userId.size() <= 128
+        && d.displayName is string && d.displayName.size() <= 80
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidBenevoleProfil(d) {
+      return d.uid == request.auth.uid
+        && d.displayName is string && d.displayName.size() <= 80
+        && d.email is string && d.email.size() <= 160
+        && d.postes is list && d.postes.size() <= 30
+        && d.updatedAt is timestamp;
+    }
+
+    match /benevole_events/{eventId} {
+      allow read: if canManageBenevoleDesk()
+        || (canFillBenevoleDispo() && resource.data.published == true);
+      allow create: if canManageBenevoleDesk()
+        && isValidBenevoleEvent(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if canManageBenevoleDesk()
+        && isValidBenevoleEvent(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if canManageBenevoleDesk();
+
+      match /reponses/{uid} {
+        allow read: if canManageBenevoleDesk()
+          || (canFillBenevoleDispo() && isOwner(uid));
+        allow create: if canFillBenevoleDispo()
+          && isOwner(uid)
+          && benevoleEventOpen(eventId)
+          && isValidBenevoleReponse(request.resource.data);
+        allow update: if canFillBenevoleDispo()
+          && isOwner(uid)
+          && benevoleEventOpen(eventId)
+          && isValidBenevoleReponse(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if canManageBenevoleDesk();
+      }
+
+      match /affectations/{slotId} {
+        allow read: if canManageBenevoleDesk()
+          || (
+            canFillBenevoleDispo()
+            && exists(/databases/$(database)/documents/benevole_events/$(eventId))
+            && get(/databases/$(database)/documents/benevole_events/$(eventId)).data.published == true
+            && get(/databases/$(database)/documents/benevole_events/$(eventId)).data.planningVisible == true
+          );
+        allow create, update: if canManageBenevoleDesk()
+          && isValidBenevoleAffectation(request.resource.data);
+        allow delete: if canManageBenevoleDesk();
+      }
+    }
+
+    match /benevole_profils/{uid} {
+      allow read: if canManageBenevoleDesk() || isOwner(uid);
+      allow create, update: if canFillBenevoleDispo()
+        && isOwner(uid)
+        && isValidBenevoleProfil(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
     // ── Android TV (config dédiée — ne pas mélanger avec app_config mobile) ───
     match /tv/{docId} {
       allow read: if true;
@@ -979,6 +1142,7 @@ service cloud.firestore {
     }
 
     // Classements club archivés (fin de saison) — une doc par saison.
+    // R1 = rows, R2 = rowsR2. La sync n'écrase pas un tableau déjà stocké.
     match /ranking_archive/{seasonId} {
       allow read: if true;
       allow write: if isAdmin();
@@ -1105,10 +1269,24 @@ service cloud.firestore {
       );
       allow create: if isAuth()
         && request.resource.data.get('uid', '') == request.auth.uid
+        && request.resource.data.score1Pred is int
+        && request.resource.data.score2Pred is int
+        && request.resource.data.score1Pred >= 0
+        && request.resource.data.score2Pred >= 0
+        && request.resource.data.get('points', null) == null
+        && request.resource.data.get('awarded', false) == false
         && pronoKickoffOpen(request.resource.data.matchId);
       allow update: if isAdmin()
         || (isAuth()
           && resource.data.get('uid', '') == request.auth.uid
+          && resource.data.get('points', null) == null
+          && resource.data.get('awarded', false) == false
+          && request.resource.data.score1Pred is int
+          && request.resource.data.score2Pred is int
+          && request.resource.data.score1Pred >= 0
+          && request.resource.data.score2Pred >= 0
+          && !request.resource.data.diff(resource.data).affectedKeys()
+               .hasAny(['points', 'awarded', 'uid', 'matchId'])
           && pronoKickoffOpen(resource.data.matchId));
       allow delete: if isAdmin()
         || (isAuth()
@@ -1118,8 +1296,9 @@ service cloud.firestore {
 
     // ── Prono XI probable Sedan ─────────────────────────────────────────────
     // Doc id = `{matchId}_{uid}`. Points / awarded : Cloud Functions only.
-    // Verrouillage : status upcoming + 2 j 12 h (60 h) avant coup d’envoi
-    // + pas de flag lock CF + pas de compo Sedan officielle (≥11 titulaires).
+    // Verrouillage : 24 h avant le coup d’envoi de CE match
+    // + pas de compo Sedan officielle (≥11 titulaires).
+    // Un direct sur un autre match ne ferme pas celui-ci.
     match /lineup_predictions/{predId} {
       function lineupPredOwnerOk() {
         return request.resource.data.get('uid', '') == request.auth.uid
@@ -1149,10 +1328,8 @@ service cloud.firestore {
       function lineupPredMatchOpen() {
         let mid = request.resource.data.matchId;
         let m = get(/databases/$(database)/documents/matches/$(mid)).data;
-        return m.status == 'upcoming'
-          && m.get('lineupPredictionsLocked', false) != true
-          && m.date is timestamp
-          && request.time < (m.date - duration.value(2, 'd') - duration.value(12, 'h'))
+        return m.date is timestamp
+          && request.time < (m.date - duration.value(24, 'h'))
           && !lineupPredHasOfficialSedanXi(m);
       }
       allow read: if isAuth() && (

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-/// Transition douce pour les routes Material : léger slide vertical + fondu.
-/// Donne un rendu plus « produit fini » que le fade Android par défaut.
+/// Micro-transition DVCR : fondu + léger lift (~1,2 %).
+/// Assez courte pour masquer la construction de l’écran, sans « effet slide ».
 class DvcrForwardPageTransitionsBuilder extends PageTransitionsBuilder {
   const DvcrForwardPageTransitionsBuilder();
 
@@ -13,19 +13,41 @@ class DvcrForwardPageTransitionsBuilder extends PageTransitionsBuilder {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    final curved = CurvedAnimation(
+    // Pushes fullscreen / opaque : transition complète.
+    // Routes transparentes (sheets custom) : pas de slide parasite.
+    if (route.fullscreenDialog) {
+      return FadeTransition(
+        opacity: CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        ),
+        child: child,
+      );
+    }
+
+    final incoming = CurvedAnimation(
       parent: animation,
       curve: Curves.easeOutCubic,
       reverseCurve: Curves.easeInCubic,
     );
+    final outgoing = CurvedAnimation(
+      parent: secondaryAnimation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+
     return FadeTransition(
-      opacity: curved,
-      child: SlideTransition(
-        position: Tween<Offset>(
-          begin: const Offset(0, 0.028),
-          end: Offset.zero,
-        ).animate(curved),
-        child: child,
+      opacity: Tween<double>(begin: 1, end: 0.97).animate(outgoing),
+      child: FadeTransition(
+        opacity: incoming,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.012),
+            end: Offset.zero,
+          ).animate(incoming),
+          child: child,
+        ),
       ),
     );
   }

@@ -9,6 +9,7 @@ import '../models/match_model.dart';
 import '../utils/match_calendar_filter.dart';
 import 'match_service.dart';
 import 'match_stats_service.dart';
+import 'android_runtime_profile.dart';
 import 'season_config_service.dart';
 
 class MatchController extends ChangeNotifier {
@@ -19,9 +20,15 @@ class MatchController extends ChangeNotifier {
   List<MatchModel> results = [];
 
   bool _initialized = false;
-  bool _resultsEnrichedReceived = false;
   Future<void>? _initFuture;
   Future<void>? _refreshFuture;
+  Future<void>? _diskWarm;
+  bool _idleEnrichScheduled = false;
+  DateTime? _lastSnapshotAt;
+
+  /// Les listeners Firestore poussent déjà les diffs. Inutile de recréer
+  /// la requête (nouveau `Timestamp.now()` = cache miss) à chaque onglet.
+  static const _listenerFresh = Duration(minutes: 15);
 
   StreamSubscription<List<MatchModel>>? _upcomingEnrichedSub;
   StreamSubscription<List<MatchModel>>? _resultsSub;
@@ -32,6 +39,16 @@ class MatchController extends ChangeNotifier {
 
   static const _keyUpcoming = 'cache_upcoming_v4_sedan';
   static const _keyResults = 'cache_results_v4_sedan_any_season';
+
+  /// Disque seul, sans Firebase : l’accueil peut peindre les matchs
+  /// déjà vus avant que les listeners partent.
+  Future<void> warmDiskCache() {
+    final pending = _diskWarm;
+    if (pending != null) return pending;
+    final future = _loadFromCache();
+    _diskWarm = future.whenComplete(() => _diskWarm = null);
+    return _diskWarm!;
+  }
 
   Future<void> init() {
     final pending = _initFuture;
@@ -72,30 +89,49 @@ class MatchController extends ChangeNotifier {
       _replaceResults(_filterResults(results), save: true);
     });
 
-    _upcomingEnrichedSub = MatchService.upcomingEnriched().listen(
+    _upcomingEnrichedSub = MatchService.upcoming().listen(
       (data) {
+        _lastSnapshotAt = DateTime.now();
         _replaceUpcoming(_filterUpcoming(data), save: true);
+        _scheduleIdleEnrich();
       },
       onError: (_) {},
     );
 
     _resultsSub = MatchService.results().listen(
       (data) {
-        if (_resultsEnrichedReceived) {
-          return;
-        }
-        _replaceResults(_filterResults(data));
-      },
-      onError: (_) {},
-    );
-
-    _resultsEnrichedSub = MatchService.resultsEnriched().listen(
-      (data) {
-        _resultsEnrichedReceived = true;
+        _lastSnapshotAt = DateTime.now();
         _replaceResults(_filterResults(data), save: true);
       },
       onError: (_) {},
     );
+  }
+
+  void _scheduleIdleEnrich() {
+    if (_idleEnrichScheduled) return;
+    _idleEnrichScheduled = true;
+    Future<void>.delayed(const Duration(milliseconds: 1800), () async {
+      try {
+        await _enrichUpcomingIdle();
+      } finally {
+        _idleEnrichScheduled = false;
+      }
+    });
+  }
+
+  Future<void> _enrichUpcomingIdle() async {
+    final take = AndroidRuntimeProfile.upcomingEnrichLimit;
+    final slice = upcoming.take(take).toList();
+    if (slice.isEmpty) return;
+    try {
+      final enriched = await MatchStatsService.enrichAll(slice);
+      if (enriched.isEmpty) return;
+      final byId = {for (final m in enriched) m.id: m};
+      final merged = upcoming.map((m) => byId[m.id] ?? m).toList();
+      _replaceUpcoming(merged, save: true);
+    } catch (e) {
+      debugPrint('[MatchController] idle enrich: $e');
+    }
   }
 
   List<MatchModel> _filterUpcoming(List<MatchModel> data) {
@@ -111,29 +147,41 @@ class MatchController extends ChangeNotifier {
     return MatchCalendarFilter.applyFinishedAcrossSeasons(data);
   }
 
-  Future<void> forceRefresh() {
+  /// [force] : pull-to-refresh / sync admin. Sinon, si les listeners ont
+  /// parlé il y a moins de 15 min, on ne relance pas la collection.
+  Future<void> forceRefresh({bool force = false}) {
+    if (!force && _listenersAreFresh) {
+      return Future<void>.value();
+    }
     final pending = _refreshFuture;
     if (pending != null) {
       return pending;
     }
 
-    final future = _forceRefreshInternal();
+    final future = _forceRefreshInternal(force: force);
     _refreshFuture = future.whenComplete(() {
       _refreshFuture = null;
     });
     return _refreshFuture!;
   }
 
-  Future<void> _forceRefreshInternal() async {
-    MatchStatsService.clearCache();
-    _resultsEnrichedReceived = false;
+  bool get _listenersAreFresh {
+    if (!_initialized || _upcomingEnrichedSub == null) return false;
+    final at = _lastSnapshotAt;
+    if (at == null) return false;
+    return DateTime.now().difference(at) < _listenerFresh;
+  }
+
+  Future<void> _forceRefreshInternal({required bool force}) async {
+    if (force) MatchStatsService.clearCache();
+    _idleEnrichScheduled = false;
 
     try {
-      final fresh = await MatchService.upcomingEnriched().first;
-      final freshResults = await MatchService.resultsEnriched().first;
-      _resultsEnrichedReceived = true;
+      final fresh = await MatchService.upcoming().first;
+      final freshResults = await MatchService.results().first;
       _replaceUpcoming(_filterUpcoming(fresh), save: true);
       _replaceResults(_filterResults(freshResults), save: true);
+      _scheduleIdleEnrich();
     } catch (e) {
       debugPrint('[MatchController] forceRefresh error: $e');
     }

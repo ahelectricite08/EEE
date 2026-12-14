@@ -27,6 +27,10 @@ const {
   rankingTeamOverlapOk,
   fffRankingHttpHint,
   fffMatchJournee,
+  fffSeasonLabel,
+  rankingArchiveCollection,
+  rankingArchiveRowsField,
+  displacedRankingSeasons,
 } = require('./lib/fff_sync_helpers');
 
 const HOST = 'https://api-dofa.fff.fr';
@@ -231,6 +235,42 @@ assert.strictEqual(
 assert.strictEqual(
   isFffCupOrFriendly({ competition: { type: 'CH' } }),
   false,
+);
+
+assert.strictEqual(fffSeasonLabel(2025), '2025-2026');
+assert.strictEqual(fffSeasonLabel('2025'), '2025-2026');
+assert.strictEqual(fffSeasonLabel('2025-2026'), '2025-2026');
+assert.strictEqual(fffSeasonLabel(''), '');
+assert.strictEqual(fffSeasonLabel('saison'), '');
+assert.strictEqual(rankingArchiveCollection('ranking'), 'ranking_archive');
+assert.strictEqual(rankingArchiveCollection('ranking_r2'), 'ranking_archive');
+assert.strictEqual(rankingArchiveCollection('matches'), '');
+assert.strictEqual(rankingArchiveRowsField('ranking'), 'rows');
+assert.strictEqual(rankingArchiveRowsField('ranking_r2'), 'rowsR2');
+assert.strictEqual(rankingArchiveRowsField('matches'), '');
+assert.deepStrictEqual(
+  displacedRankingSeasons(
+    [
+      { season: '2025-2026' },
+      { season: '2025-2026' },
+      { season: '2025-2026' },
+      { season: '2025-2026' },
+      { season: '2025-2026' },
+      { season: '2025-2026' },
+      { season: '2025-2026' },
+      { season: '2025-2026' },
+      { season: '2026-2027' },
+    ],
+    '2026-2027',
+  ),
+  ['2025-2026'],
+);
+assert.deepStrictEqual(
+  displacedRankingSeasons(
+    [{ season: '2025-2026' }, { season: '2025-2026' }],
+    '2026-2027',
+  ),
+  [],
 );
 
 console.log('test_fff_sync_helpers: OK');

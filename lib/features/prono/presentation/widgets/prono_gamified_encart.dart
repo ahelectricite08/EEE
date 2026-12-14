@@ -33,7 +33,8 @@ class PronoGamifiedTipCard extends StatelessWidget {
       headline: 'Fenêtre de prono',
       icon: Icons.schedule_rounded,
       body:
-          'Les matchs s’ouvrent 7 jours avant le coup d’envoi. '
+          'Uniquement l’équipe première : Régional 1 et coupes. '
+          'Ouverture 7 jours avant le coup d’envoi. '
           'À l’heure du match, ton prono reste visible mais verrouillé.',
     );
   }

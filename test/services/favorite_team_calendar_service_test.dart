@@ -111,19 +111,50 @@ void main() {
     expect(selected, isEmpty);
   });
 
-  test('messages FR', () {
-    expect(
-      FavoriteTeamCalendarService.successMessage(3),
-      contains('3 matchs ajoutés au calendrier.'),
+  test('messages FR, sans avertissement de doublons', () {
+    final first = FavoriteTeamCalendarService.userMessage(
+      const FavoriteTeamCalendarOutcome(
+        status: FavoriteTeamCalendarStatus.synced,
+        added: 3,
+      ),
     );
+    expect(first, contains('3 matchs ajoutés'));
+    expect(first.toLowerCase(), isNot(contains('30 min')));
+    expect(first, isNot(contains('doublon')));
     expect(
-      FavoriteTeamCalendarService.successMessage(3),
-      contains('doublons'),
+      FavoriteTeamCalendarService.userMessage(
+        const FavoriteTeamCalendarOutcome(
+          status: FavoriteTeamCalendarStatus.permissionDenied,
+        ),
+      ),
+      contains('refusé'),
     );
     expect(
       FavoriteTeamCalendarService.emptyMessage('CSSA'),
       contains('CSSA'),
     );
+  });
+
+  test('Sedan : réserve exclue, coupe gardée', () {
+    final selected = FavoriteTeamCalendarService.selectExportable(
+      matches: [
+        _match(
+          id: 'r2',
+          date: DateTime(2026, 11, 2, 15),
+          competition: 'Régional 2',
+        ),
+        _match(
+          id: 'coupe',
+          date: DateTime(2026, 11, 8, 18),
+          competition: 'Coupe de France',
+          team2: 'Épernay',
+        ),
+      ],
+      favoriteTeam: 'CS Sedan Ardennes',
+      seasonLabel: season,
+      now: now,
+    );
+    expect(selected.map((m) => m.id), ['coupe']);
   });
 
   test('fenêtre fetch = aujourd’hui → 1er juillet saison suivante', () {

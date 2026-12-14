@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../models/match_lineup.dart';
-import 'live_stats_sheet.dart';
+import 'live_compo_sheet.dart';
+import 'live_public_stats_sheet.dart';
 import 'match_card_bottom_panel.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -14,7 +15,6 @@ import '../models/match_stats_schema.dart';
 import '../services/favorites_service.dart';
 import '../utils/share_helper.dart';
 import '../screens/matches/matches_helpers.dart';
-import '../screens/matches/match_detail_screen.dart';
 import 'dvcr_network_image.dart';
 import 'dvcr_reveal.dart';
 import 'weather_match_card_overlay.dart';
@@ -234,7 +234,7 @@ class MatchCard extends StatelessWidget {
               )
             : (showLiveStatsEntry
                 ? _MatchCardLiveStatsFooter(
-                    onTap: () => showLiveStatsBottomSheet(context),
+                    onTap: () => showLivePublicStatsSheet(context, matchId: match.id),
                   )
                 : null));
 
@@ -831,7 +831,7 @@ class _HomeLiveBottomBars extends StatelessWidget {
 
         final bars = <Widget>[
           _MatchCardLiveStatsFooter(
-            onTap: () => showLiveStatsBottomSheet(context),
+            onTap: () => showLivePublicStatsSheet(context, matchId: match.id),
             isFirst: true,
             isLast: !showCompoBandeau,
           ),
@@ -839,15 +839,7 @@ class _HomeLiveBottomBars extends StatelessWidget {
         if (showCompoBandeau) {
           bars.add(
             _MatchCardLiveLineupFooter(
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => MatchDetailScreen(
-                    match: match,
-                    initialTab: 1,
-                  ),
-                ),
-              ),
+              onTap: () => showLiveCompoSheet(context),
               isFirst: false,
               isLast: true,
             ),

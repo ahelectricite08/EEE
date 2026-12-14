@@ -12,6 +12,7 @@ enum PronoPageAccent {
   static PronoPageAccent forTabIndex(int index) => switch (index) {
         1 => PronoPageAccent.matchs,
         2 => PronoPageAccent.progression,
+        4 => PronoPageAccent.social,
         _ => PronoPageAccent.accueil,
       };
 }

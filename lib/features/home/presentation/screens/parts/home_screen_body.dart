@@ -6,18 +6,18 @@ mixin _HomeScreenBodyMixin on _HomeScreenController {
     _layoutHints = ref.watch(homeLayoutHintsProvider).asData?.value ??
         HomeLayoutHints.defaults;
     _homeBannerUrl = ref.watch(homeBannerPhotoUrlProvider).asData?.value;
-    final sectionsConfig =
-        ref.watch(homeSectionsConfigProvider).asData?.value ??
-            HomeSectionsConfig.defaults;
-    final podcastRendezVousAt = sectionsConfig.podcastNextEventAt;
+    final anyLive = _isLive || _isEmissionLive;
+    final showPodcast =
+        !(anyLive && _layoutHints.hidePodcastBlockWhenAnyLive);
     return Scaffold(
       backgroundColor: HomeTheme.scaffold,
       body: RefreshIndicator(
         color: HomeTheme.green,
         backgroundColor: HomeTheme.surface,
         onRefresh: () async {
-          await FffSyncService.instance.refreshOnCalendarOpen();
-          await ref.read(homeMatchCatalogAdapterProvider).forceRefresh();
+          await FffSyncService.instance.refreshOnCalendarOpen(
+            forceMatches: true,
+          );
         },
         child: CustomScrollView(
           physics: const BouncingScrollPhysics(
@@ -28,37 +28,48 @@ mixin _HomeScreenBodyMixin on _HomeScreenController {
             _buildAppBarWithHero(),
             const SliverToBoxAdapter(child: SizedBox(height: 8)),
 
+            // ── Le programme d’abord : à l’affiche → semaine → actus ──
             SliverToBoxAdapter(
               child: HomeReveal(
                 delay: const Duration(milliseconds: 28),
-                child: const LiveInteractionHomeSlot(),
+                child: _HomeAfficheSection(
+                  onShowStats: () => _showLiveStats(context),
+                  onOpenLiveMatch: (tab) =>
+                      _openLiveMatch(context, initialTab: tab),
+                ),
               ),
             ),
             SliverToBoxAdapter(
               child: HomeReveal(
-                delay: const Duration(milliseconds: 32),
-                child: const AdhesionBanner(slot: 'home'),
+                delay: const Duration(milliseconds: 34),
+                child: const LiveInteractionHomeSlot(),
               ),
             ),
-            if (!_isLive) ...[
-              SliverToBoxAdapter(
-                child: HomeReveal(
-                  delay: const Duration(milliseconds: 36),
-                  child: _NextMatchSectionHeader(
-                    onSeeAll: () => _switchMain(2, matchesSubTab: 0),
-                  ),
-                ),
+            const SliverToBoxAdapter(child: SizedBox(height: 22)),
+            SliverToBoxAdapter(
+              child: HomeReveal(
+                delay: const Duration(milliseconds: 40),
+                child: const _HomeWeekSection(),
               ),
-              SliverToBoxAdapter(
-                child: HomeReveal(
-                  delay: const Duration(milliseconds: 44),
-                  child: _NextMatchCard(
-                    onOpenActu: () => _switchMain(3),
-                  ),
-                ),
+            ),
+            const SliverToBoxAdapter(child: HomeFeedRule()),
+            SliverToBoxAdapter(
+              child: HomeSectionHeader(
+                title: 'LES DERNIÈRES ACTUS',
+                icon: Icons.article_outlined,
+                showBadge: false,
+                onSeeAll: () => _switchMain(3),
               ),
-            ],
+            ),
+            SliverToBoxAdapter(
+              child: HomeReveal(
+                delay: const Duration(milliseconds: 48),
+                child: const _HomeNewsRail(),
+              ),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: 18)),
 
+            // Contextuels (jour de match / émission en direct) : vides sinon.
             SliverToBoxAdapter(
               child: HomeReveal(
                 delay: const Duration(milliseconds: 50),
@@ -71,125 +82,53 @@ mixin _HomeScreenBodyMixin on _HomeScreenController {
                 child: const EmissionPollHomeSlot(),
               ),
             ),
+            // ── Le bas : univers | vidéos → podcast → reprendre → partenaire
+            //    → résultats → pronos. Titres condensés + →, sans filets.
+            const SliverToBoxAdapter(
+              child: SizedBox(height: HomeShelfStyle.sectionGap - 18),
+            ),
+            SliverToBoxAdapter(
+              child: HomeReveal(
+                delay: const Duration(milliseconds: 60),
+                child: _HomeUniversVideosDuo(
+                  showVideos: !(anyLive &&
+                      _layoutHints.hideDvcrTvBlockWhenAnyLive),
+                  showPodcast: showPodcast,
+                  onOpenTv: () => _switchMain(1),
+                  onOpenPodcast: () => openHomePodcastsPage(
+                    context,
+                    onEditRendezVous: _roles.contains(UserRole.admin)
+                        ? _openPodcastRendezVousEditor
+                        : null,
+                  ),
+                  onOpenClassement: () => _switchMain(2, matchesSubTab: 2),
+                ),
+              ),
+            ),
+
             const SliverToBoxAdapter(
               child: MediaResumeRail(tone: MediaResumeRailTone.home),
             ),
 
-            if (!(_layoutHints.hideDvcrTvBlockWhenAnyLive &&
-                (_isLive || _isEmissionLive))) ...[
-              const SliverToBoxAdapter(child: HomeFeedRule()),
-              SliverToBoxAdapter(
-                child: HomeReveal(
-                  delay: const Duration(milliseconds: 76),
-                  child: HomeSectionHeader(
-                    title: 'DVCR TV',
-                    subtitle: 'Replays et émissions',
-                    icon: Icons.play_circle_outline_rounded,
-                    onSeeAll: () => _switchMain(1),
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: HomeReveal(
-                  delay: const Duration(milliseconds: 82),
-                  child: _DVCRTVRow(),
-                ),
-              ),
-            ],
-
-            if (!(_layoutHints.hideDonationBannerWhenAnyLive &&
-                (_isLive || _isEmissionLive)))
-              SliverToBoxAdapter(
-                child: HomeReveal(
-                  delay: const Duration(milliseconds: 220),
-                  child: const Padding(
-                    padding: EdgeInsets.fromLTRB(4, 22, 4, 4),
-                    child: DonationBanner(
-                      slot: SoutenezDvcrBannerSlot.home,
-                    ),
-                  ),
+            if (!(anyLive && _layoutHints.hideDonationBannerWhenAnyLive))
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.only(top: HomeShelfStyle.sectionGap),
+                  child: DonationBanner(slot: SoutenezDvcrBannerSlot.home),
                 ),
               ),
 
-            if (!(_layoutHints.hidePodcastBlockWhenAnyLive &&
-                (_isLive || _isEmissionLive))) ...[
-              const SliverToBoxAdapter(child: HomeFeedRule()),
-              SliverToBoxAdapter(
-                child: HomeReveal(
-                  delay: const Duration(milliseconds: 62),
-                  child: HomeSectionHeader(
-                    title: 'PODCAST DVCR',
-                    subtitle: podcastRendezVousAt == null
-                        ? 'Chroniques, débats et Dudule Quiz'
-                        : _formatPodcastRendezVous(podcastRendezVousAt),
-                    icon: Icons.headphones_rounded,
-                    trailing: _roles.contains(UserRole.admin)
-                        ? _PodcastQuickEditButton(
-                            onTap: () => _openPodcastRendezVousEditor(
-                              podcastRendezVousAt,
-                            ),
-                          )
-                        : null,
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: HomeReveal(
-                  delay: const Duration(milliseconds: 175),
-                  child: const _PodcastSection(),
-                ),
-              ),
-            ],
-
-            const SliverToBoxAdapter(child: HomeFeedRule()),
-            SliverToBoxAdapter(
-              child: HomeSectionHeader(
-                title: 'ACTUS',
-                subtitle: 'Club, commu, terrain',
-                icon: Icons.article_outlined,
-                showBadge: false,
-                onSeeAll: () => _switchMain(3),
-              ),
+            const SliverToBoxAdapter(
+              child: SizedBox(height: HomeShelfStyle.sectionGap),
             ),
-            SliverToBoxAdapter(child: _buildCategoryFilter()),
             SliverToBoxAdapter(
-              child: _ArticlesFeed(category: _categories[_categoryIndex]),
-            ),
-
-            const SliverToBoxAdapter(child: HomeFeedRule()),
-            SliverToBoxAdapter(
-              child: HomeSectionHeader(
-                title: 'RÉSULTATS',
-                subtitle: 'Les derniers scores du CSSA',
-                icon: Icons.emoji_events_rounded,
-                accent: _kGreen,
-                showBadge: false,
-                onSeeAll: () => _switchMain(2, matchesSubTab: 1),
+              child: HomeShelfHeader(
+                title: 'Derniers résultats',
+                onTap: () => _switchMain(2, matchesSubTab: 1),
               ),
             ),
             SliverToBoxAdapter(child: _ResultsFeed()),
             const SliverToBoxAdapter(child: SizedBox(height: 8)),
-
-            if (PronoChampionshipRollout.isHubVisible) ...[
-              const SliverToBoxAdapter(child: HomeFeedRule()),
-              SliverToBoxAdapter(
-                child: Column(
-                  children: [
-                    HomeSectionHeader(
-                      title: 'CLASSEMENT PRONOS',
-                      subtitle: 'Les meilleurs pronostiqueurs du moment',
-                      icon: Icons.leaderboard_rounded,
-                      onSeeAll: () =>
-                          AppShellNavigation.goToTab(AppShellTab.prono),
-                    ),
-                    _PronoLeaderboardMiniCard(
-                      onSeeAll: () =>
-                          AppShellNavigation.goToTab(AppShellTab.prono),
-                    ),
-                  ],
-                ),
-              ),
-            ],
             SliverToBoxAdapter(
               child: SizedBox(height: MainShellInsets.tabScrollTail(context)),
             ),

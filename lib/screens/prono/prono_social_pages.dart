@@ -329,120 +329,74 @@ class _ClubReceptionDesk extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      child: PronoInkSurface(
-        tint: _socialPageAccent.deep,
-        goldEdge: true,
-        photoSlot: PronoBannerSlot.leaguesSlab,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(_clubGutter, 24, _clubGutter, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('VESTIAIRE', style: PronoType.kickerGold),
-              const SizedBox(height: 12),
-              Text(
-                'Rejoindre un salon',
-                style: PronoType.headline.copyWith(
-                  color: Colors.white,
-                  fontSize: 36,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(_clubGutter, 16, _clubGutter, 0),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+        decoration: BoxDecoration(
+          color: PronoArenaTheme.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: PronoArenaTheme.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'REJOINDRE',
+              style: PronoType.kicker.copyWith(color: PronoArenaTheme.green),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Un code de pote',
+              style: PronoType.headline.copyWith(fontSize: 28),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Tape le code, tu entres dans la ligue tout de suite.',
+              style: PronoType.caption,
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: controller,
+              textCapitalization: TextCapitalization.characters,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => onJoin(),
+              cursorColor: PronoArenaTheme.green,
+              style: PronoType.title.copyWith(fontSize: 22, letterSpacing: 2),
+              decoration: InputDecoration(
+                hintText: 'ABC123',
+                hintStyle: PronoType.title.copyWith(
+                  fontSize: 22,
+                  letterSpacing: 2,
+                  color: PronoArenaTheme.textSoft,
+                ),
+                filled: true,
+                fillColor: PronoArenaTheme.scaffoldTop,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 14,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: PronoArenaTheme.border),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(
+                    color: PronoArenaTheme.green,
+                    width: 1.5,
+                  ),
                 ),
               ),
-              const SizedBox(height: 10),
-              Text(
-                'Un pote t’a donné un code ? Tape-le ici, tu entres dans sa '
-                'ligue tout de suite.',
-                style: PronoType.caption.copyWith(
-                  color: PronoArenaTheme.onInkMuted,
-                ),
-              ),
-              const SizedBox(height: 24),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('CODE DU SALON', style: PronoType.kickerOnInk),
-                        const SizedBox(height: 2),
-                        TextField(
-                          controller: controller,
-                          textCapitalization: TextCapitalization.characters,
-                          textInputAction: TextInputAction.done,
-                          onSubmitted: (_) => onJoin(),
-                          cursorColor: PronoArenaTheme.gold,
-                          cursorWidth: 2,
-                          style: PronoType.codeStamp.copyWith(
-                            fontSize: 30,
-                            letterSpacing: 5,
-                          ),
-                          decoration: InputDecoration(
-                            isDense: true,
-                            hintText: 'ABC123',
-                            hintStyle: PronoType.codeStamp.copyWith(
-                              fontSize: 30,
-                              letterSpacing: 5,
-                              color: PronoArenaTheme.onInkSoft,
-                            ),
-                            contentPadding: const EdgeInsets.only(
-                              top: 8,
-                              bottom: 8,
-                            ),
-                            enabledBorder: const UnderlineInputBorder(
-                              borderSide: BorderSide(
-                                color: PronoArenaTheme.onInkSoft,
-                              ),
-                            ),
-                            focusedBorder: const UnderlineInputBorder(
-                              borderSide: BorderSide(
-                                color: PronoArenaTheme.gold,
-                                width: 2,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: busy ? null : onJoin,
-                      child: Ink(
-                        color: busy
-                            ? PronoArenaTheme.onInkSoft
-                            : PronoArenaTheme.gold,
-                        child: SizedBox(
-                          width: 66,
-                          height: 52,
-                          child: Center(
-                            child: busy
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      color: PronoArenaTheme.ink,
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : Text(
-                                    'OK',
-                                    style: PronoType.cta.copyWith(
-                                      color: PronoArenaTheme.ink,
-                                    ),
-                                  ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 12),
+            PronoInkCta(
+              label: 'Rejoindre',
+              busy: busy,
+              onTap: busy ? null : onJoin,
+            ),
+          ],
         ),
       ),
     );
@@ -458,7 +412,6 @@ class _ClubInkPageHeader extends StatelessWidget {
   final Widget? child;
   final Widget? leading;
   final Widget? trailing;
-  final Color? tint;
 
   const _ClubInkPageHeader({
     required this.kicker,
@@ -466,23 +419,30 @@ class _ClubInkPageHeader extends StatelessWidget {
     this.meta,
     this.child,
     this.leading,
+    // ignore: unused_element_parameter
     this.trailing,
-    this.tint,
   });
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      child: PronoInkSurface(
-        tint: tint,
-        photoSlot: PronoBannerSlot.leaguesSlab,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(_clubGutter, 16, _clubGutter, 0),
+      child: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: PronoArenaTheme.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: PronoArenaTheme.border),
+        ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(_clubGutter, 22, _clubGutter, 22),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(kicker.toUpperCase(), style: PronoType.kickerGold),
+              Text(
+                kicker.toUpperCase(),
+                style: PronoType.kicker.copyWith(color: PronoArenaTheme.green),
+              ),
               const SizedBox(height: 12),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -499,18 +459,13 @@ class _ClubInkPageHeader extends StatelessWidget {
                           title,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: PronoType.headline.copyWith(
-                            color: Colors.white,
-                            fontSize: 34,
-                          ),
+                          style: PronoType.headline.copyWith(fontSize: 28),
                         ),
                         if (meta != null && meta!.isNotEmpty) ...[
                           const SizedBox(height: 8),
                           Text(
                             meta!,
-                            style: PronoType.caption.copyWith(
-                              color: PronoArenaTheme.onInkMuted,
-                            ),
+                            style: PronoType.caption,
                           ),
                         ],
                       ],
@@ -688,7 +643,7 @@ class _ClubDirectoryRowState extends State<_ClubDirectoryRow> {
     final selected = _pressed && onTap != null;
 
     final content = Padding(
-      padding: const EdgeInsets.fromLTRB(_clubGutter, 15, _clubGutter, 15),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -735,14 +690,12 @@ class _ClubDirectoryRowState extends State<_ClubDirectoryRow> {
     final decorated = AnimatedContainer(
       duration: PronoArenaTheme.animFast,
       curve: PronoArenaTheme.animCurve,
+      margin: const EdgeInsets.fromLTRB(_clubGutter, 0, _clubGutter, 8),
       decoration: BoxDecoration(
-        color: selected ? _socialPageAccent.wash : Colors.transparent,
-        border: Border(
-          bottom: const BorderSide(color: PronoArenaTheme.hairline),
-          left: BorderSide(
-            color: selected ? PronoArenaTheme.ink : Colors.transparent,
-            width: 3,
-          ),
+        color: selected ? const Color(0xFFF8F1DC) : PronoArenaTheme.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: selected ? PronoArenaTheme.gold : PronoArenaTheme.border,
         ),
       ),
       child: content,
@@ -827,54 +780,6 @@ class _ClubTextAction extends StatelessWidget {
               const SizedBox(height: 4),
               Container(width: 22, height: 2, color: color),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Action texte posée sur l’encre — filet blanc, pas un bouton Material.
-class _ClubInkTextAction extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  const _ClubInkTextAction({
-    required this.label,
-    required this.icon,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          child: Ink(
-            decoration: BoxDecoration(
-              border: Border.all(color: PronoArenaTheme.onInkSoft),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 11,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 15, color: Colors.white),
-                  const SizedBox(width: 9),
-                  Text(
-                    label.toUpperCase(),
-                    style: PronoType.kicker.copyWith(color: Colors.white),
-                  ),
-                ],
-              ),
-            ),
           ),
         ),
       ),
@@ -1478,12 +1383,15 @@ class _ClubPendingRequestRow extends StatelessWidget {
                   otherUid: otherUid,
                   otherName: otherName,
                 );
-              } catch (_) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Impossible d’accepter l’invitation.'),
-                    ),
+                    SnackBar(content: Text('$otherName est maintenant ton ami.')),
+                  );
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(PronoSocialService.friendFlowMessage(e))),
                   );
                 }
               }
@@ -1493,9 +1401,17 @@ class _ClubPendingRequestRow extends StatelessWidget {
             label: 'Refuser',
             color: PronoArenaTheme.textSoft,
             onTap: () async {
-              await PronoSocialService.declineFriendRequest(
-                requestId: requestId,
-              );
+              try {
+                await PronoSocialService.declineFriendRequest(
+                  requestId: requestId,
+                );
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(PronoSocialService.friendFlowMessage(e))),
+                  );
+                }
+              }
             },
           ),
         ],
@@ -1570,20 +1486,29 @@ class _PronoFriendsPageState extends State<PronoFriendsPage> {
     }
   }
 
+  bool _repairQueued = false;
+
   Future<void> _invite(String otherUid, String otherName) async {
-    await PronoSocialService.sendFriendRequest(
-      fromUid: widget.currentUid,
-      fromName: widget.displayName,
-      toUid: otherUid,
-      toName: otherName,
-    );
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Invitation envoyée à $otherName'),
-        backgroundColor: _kGreen,
-      ),
-    );
+    try {
+      await PronoSocialService.sendFriendRequest(
+        fromUid: widget.currentUid,
+        fromName: widget.displayName,
+        toUid: otherUid,
+        toName: otherName,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Invitation envoyée à $otherName'),
+          backgroundColor: _kGreen,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(PronoSocialService.friendFlowMessage(e))),
+      );
+    }
   }
 
   Widget _sectionHeader(String title, {String? count}) {
@@ -1617,8 +1542,15 @@ class _PronoFriendsPageState extends State<PronoFriendsPage> {
               final friendNames =
                   (social['friendNames'] as Map<String, dynamic>?) ?? const {};
               final friendIds =
-                  (social['friends'] as List?)?.whereType<String>().toList() ??
-                      const <String>[];
+                  PronoSocialService.friendIdsFromUser(userData);
+              if (!_repairQueued &&
+                  PronoSocialService.friendListNeedsRepair(userData)) {
+                _repairQueued = true;
+                PronoSocialService.repairFriendLists().then(
+                  (_) {},
+                  onError: (Object _, StackTrace __) {},
+                );
+              }
               return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: PronoSocialService.friendRequestsForUser(
                   widget.currentUid,
@@ -2243,9 +2175,17 @@ class _PronoLeaguesPageState extends State<PronoLeaguesPage> {
                     onSubmitted: (_) => _createLeague(),
                   ),
                   const SizedBox(height: 18),
+                  Text(
+                    'EMBLÈME',
+                    style: PronoType.kicker.copyWith(
+                      color: PronoArenaTheme.green,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   LeagueEmblemPicker(
                     selectedId: _avatarId,
                     selectFirstIfUnknown: true,
+                    showChrome: false,
                     onSelected: (id) => setState(() => _avatarId = id),
                   ),
                   const SizedBox(height: 18),
@@ -2344,152 +2284,138 @@ class PronoLeaderboardPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _PronoSocialPageScaffold(
-      title: 'Classement',
-      subtitle: 'Tout le peloton · même ordre pour tous',
-      kicker: 'Peloton',
-      highlightMark: true,
-      slivers: [
-        SliverToBoxAdapter(
-          child: StreamBuilder<GlobalLeaderboardView>(
-            stream: PronoSocialService.watchGlobalLeaderboardWindow(currentUid),
-            builder: (context, snap) {
-              if (snap.connectionState == ConnectionState.waiting &&
-                  !snap.hasData) {
-                return const Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    _clubGutter,
-                    18,
-                    _clubGutter,
-                    0,
-                  ),
-                  child: PronoLoadingBlock(),
-                );
-              }
-
-              final view = snap.data;
-              if (view == null || view.rows.isEmpty) {
-                return const Padding(
-                  padding: EdgeInsets.only(top: 10),
-                  child: _LeaderboardEmptyCard(),
-                );
-              }
-
-              Widget rowFor(GlobalLeaderboardRow r) {
-                return PronoLbDataRow(
-                  displayRank: r.rank,
-                  title: r.displayName,
-                  points: r.points,
-                  exactScores: r.exactScores,
-                  xiCount: r.perfectXiCount,
-                  podiumHighlight: r.rank <= 3,
-                  isMe: r.uid == currentUid,
-                  dense: true,
-                  avatarUrl: r.avatarUrl,
-                );
-              }
-
-              final tableChildren = <Widget>[
-                const PronoLbColumnHeader(
-                  nameLabel: 'Pronostiqueur',
-                  showExactColumn: true,
-                ),
-                for (final r in view.rows) rowFor(r),
-              ];
-
-              final me = view.me;
-              final myRank = view.myRank;
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      _clubGutter,
-                      16,
-                      _clubGutter,
-                      0,
-                    ),
-                    child: PronoLbTitleBlock(
-                      title: 'Classement saison',
-                      subtitle:
-                          'Points cumulés sur les matchs de championnat, hors duels.',
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: _clubGutter,
-                    ),
-                    child: PronoLbPodium(
-                      top: view.rows
-                          .take(3)
-                          .map(
-                            (r) => (
-                              rank: r.rank,
-                              name: r.displayName,
-                              score: '${r.points}',
-                              isMe: r.uid == currentUid,
-                              avatarUrl: r.avatarUrl,
-                            ),
-                          )
-                          .toList(),
-                    ),
-                  ),
-                  if (myRank != null && me != null)
-                    // Dalle d’encre unique de l’écran : le podium et la table
-                    // restent en papier pour lui laisser toute la matière.
-                    PronoStandingBand(
-                      kicker: 'TA PLACE',
-                      rankLabel: '${myRank}e',
-                      detail: view.totalCount > 0
-                          ? 'sur ${view.totalCount} pronostiqueurs · ${me.points} pts'
-                          : '${me.points} pts',
-                      action: _ClubInkTextAction(
-                        label: 'Partager ma place',
-                        icon: Icons.ios_share_rounded,
-                        onTap: () {
-                          DvcrShare.share(
-                            ShareHelper.tournamentRankingShareText(
-                              tournamentLabel: 'Classement global DVCR',
-                              rank: myRank,
-                              points: me.points,
-                              exactScores: me.exactScores,
-                              displayName: me.displayName,
-                            ),
-                            context: context,
-                          );
-                        },
-                      ),
-                    )
-                  else
-                    const _ClubQuietNote(
-                      text:
-                          'Pose ton premier prono pour apparaître au classement.',
-                    ),
-                  const SizedBox(height: 20),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: _clubGutter,
-                    ),
-                    child: PronoLbTableShell(children: tableChildren),
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      _clubGutter,
-                      2,
-                      _clubGutter,
-                      0,
-                    ),
-                    child: PronoLbFootnote(text: _leaderboardFootnote),
-                  ),
-                ],
-              );
-            },
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Column(
+        children: [
+          PronoPageHeader(
+            title: 'Le peloton',
+            subtitle: 'Points de championnat, hors duels.',
+            kicker: 'Classement',
+            pageAccent: PronoPageAccent.progression,
           ),
-        ),
-      ],
+          Expanded(
+            child: StreamBuilder<GlobalLeaderboardView>(
+              stream:
+                  PronoSocialService.watchGlobalLeaderboardWindow(currentUid),
+              builder: (context, snap) {
+                if (snap.connectionState == ConnectionState.waiting &&
+                    !snap.hasData) {
+                  return const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 18, 20, 0),
+                    child: PronoLoadingBlock(),
+                  );
+                }
+                final view = snap.data;
+                if (view == null || view.rows.isEmpty) {
+                  return const _LeaderboardEmptyCard();
+                }
+                final me = view.me;
+                final myRank = view.myRank;
+                final rankLabel = myRank == null
+                    ? '—'
+                    : myRank == 1
+                        ? '1er'
+                        : '${myRank}e';
+                return CustomScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  slivers: [
+                    SliverPersistentHeader(
+                      pinned: true,
+                      delegate: _PinnedRankBar(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                          child: PronoV2MyRankCard(
+                            rankLabel: myRank == null ? '—' : rankLabel,
+                            detail: me == null
+                                ? 'Hors classement'
+                                : (view.totalCount > 0
+                                    ? 'sur ${view.totalCount} · ${me.points} pts'
+                                    : '${me.points} pts'),
+                            onShare: me == null || myRank == null
+                                ? null
+                                : () {
+                                    DvcrShare.share(
+                                      ShareHelper.tournamentRankingShareText(
+                                        tournamentLabel:
+                                            'Classement global DVCR',
+                                        rank: myRank,
+                                        points: me.points,
+                                        exactScores: me.exactScores,
+                                        displayName: me.displayName,
+                                      ),
+                                      context: context,
+                                    );
+                                  },
+                          ),
+                        ),
+                      ),
+                    ),
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const PronoV2SectionTitle(title: 'Le peloton'),
+                            const SizedBox(height: 8),
+                            PronoV2Standings(
+                              rows: [
+                                for (final r in view.rows)
+                                  PronoV2Standing(
+                                    rank: r.rank,
+                                    name: r.displayName,
+                                    points: '${r.points}',
+                                    me: r.uid == currentUid,
+                                  ),
+                                if (me == null)
+                                  const PronoV2Standing(
+                                    rank: 0,
+                                    name: 'Toi',
+                                    points: 'Hors classement',
+                                    me: true,
+                                    unranked: true,
+                                  ),
+                              ],
+                            ),
+                            const PronoLbFootnote(text: _leaderboardFootnote),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
+}
+
+class _PinnedRankBar extends SliverPersistentHeaderDelegate {
+  final Widget child;
+
+  _PinnedRankBar({required this.child});
+
+  @override
+  double get minExtent => 124;
+
+  @override
+  double get maxExtent => 124;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return ColoredBox(color: homeBg, child: child);
+  }
+
+  @override
+  bool shouldRebuild(covariant _PinnedRankBar oldDelegate) => true;
 }
 
 /// Classement global des ligues (puissance = moyenne de points par membre).
@@ -2781,11 +2707,9 @@ class _PronoLeagueDetailPageState extends State<PronoLeagueDetailPage> {
               kicker: 'Salon privé',
               title: leagueName,
               meta: '$memberLabel · mêmes règles de points que le championnat.',
-              tint: _socialPageAccent.deep,
               leading: PronoIdentityMark(
                 name: leagueName,
-                size: 64,
-                onInk: true,
+                size: 56,
                 highlighted: true,
                 avatarUrl: emblemSrc,
               ),
@@ -3433,8 +3357,7 @@ class PronoDuelFriendPickerPage extends StatelessWidget {
               final friendNames =
                   (social['friendNames'] as Map<String, dynamic>?) ?? const {};
               final friendIds =
-                  (social['friends'] as List?)?.whereType<String>().toList() ??
-                      const <String>[];
+                  PronoSocialService.friendIdsFromUser(userData);
 
               if (friendIds.isEmpty) {
                 return PronoEmptyState(

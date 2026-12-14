@@ -19,7 +19,8 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('ESPACE MEMBRES'), findsOneWidget);
+    expect(find.text('DRAPEAU VERT CARTON ROUGE'), findsOneWidget);
+    expect(find.text('CONNEXION'), findsOneWidget);
     expect(find.text('SE CONNECTER'), findsOneWidget);
     expect(find.text('Mot de passe oublié ?'), findsOneWidget);
     expect(find.text('Adresse e-mail'), findsWidgets);

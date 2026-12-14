@@ -40,12 +40,19 @@ extension StadiumMapsAppX on StadiumMapsApp {
   }
 }
 
+/// Plateforme ciblée par les URL GPS (tests sans `dart:io`).
+enum StadiumMapsPlatform { android, ios, other }
+
 /// Lance Google Maps / Apple Plans / Waze via `url_launcher`.
 ///
+/// Android : `geo:` (appli Plans par défaut), repli https.
+/// iOS : `maps://` / `comgooglemaps://`, repli https.
 /// Coyote (`coyote://` / `icoyote://`) n’a pas de schéma public documenté
 /// pour une recherche ou une navigation — volontairement omis.
 abstract final class StadiumMapsLauncher {
   StadiumMapsLauncher._();
+
+  static const noAddressMessage = 'Pas d’adresse pour ce stade.';
 
   static const _homeStadiumFallback = 'Stade Louis Dugauguez';
   static const _homeCityFallback = 'Sedan';
@@ -82,33 +89,76 @@ abstract final class StadiumMapsLauncher {
     return apps;
   }
 
-  static Uri _uriFor(StadiumMapsApp app, String query) {
-    final q = Uri.encodeComponent(query);
+  static StadiumMapsPlatform currentPlatform() {
+    if (kIsWeb) return StadiumMapsPlatform.other;
+    if (Platform.isIOS || Platform.isMacOS) return StadiumMapsPlatform.ios;
+    if (Platform.isAndroid) return StadiumMapsPlatform.android;
+    return StadiumMapsPlatform.other;
+  }
+
+  /// Schéma natif d’abord, page https ensuite. [query] n’est pas ré-encodé.
+  static List<Uri> launchUris(
+    StadiumMapsApp app,
+    String query, {
+    required StadiumMapsPlatform platform,
+  }) {
+    final q = Uri.encodeComponent(query.trim());
     switch (app) {
       case StadiumMapsApp.googleMaps:
-        return Uri.parse(
+        final https = Uri.parse(
           'https://www.google.com/maps/search/?api=1&query=$q',
         );
+        if (platform == StadiumMapsPlatform.android) {
+          return [Uri.parse('geo:0,0?q=$q'), https];
+        }
+        if (platform == StadiumMapsPlatform.ios) {
+          return [Uri.parse('comgooglemaps://?q=$q'), https];
+        }
+        return [https];
       case StadiumMapsApp.appleMaps:
-        return Uri.parse('https://maps.apple.com/?q=$q');
+        final https = Uri.parse('https://maps.apple.com/?q=$q');
+        if (platform == StadiumMapsPlatform.ios) {
+          return [Uri.parse('maps://?q=$q'), https];
+        }
+        return [https];
       case StadiumMapsApp.waze:
-        return Uri.parse('https://waze.com/ul?q=$q&navigate=yes');
+        return [
+          Uri.parse('waze://?q=$q&navigate=yes'),
+          Uri.parse('https://waze.com/ul?q=$q&navigate=yes'),
+        ];
     }
   }
 
   static Future<bool> open(StadiumMapsApp app, String query) async {
-    final uri = _uriFor(app, query);
-    try {
-      return await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {
-      return false;
+    final uris = launchUris(app, query, platform: currentPlatform());
+    for (final uri in uris) {
+      try {
+        final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+        if (ok) return true;
+      } catch (_) {}
     }
+    return false;
+  }
+
+  static void _snack(BuildContext context, String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          message,
+          style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
   }
 
   /// Bottom sheet choix d’app — labels FR.
+  /// Sans adresse : snackbar, pas d’échec silencieux.
   static Future<void> showPicker(BuildContext context, MatchModel match) {
     final query = resolveQuery(match);
-    if (query == null || query.isEmpty) return Future.value();
+    if (query == null || query.isEmpty) {
+      _snack(context, noAddressMessage);
+      return Future.value();
+    }
 
     final apps = availableApps();
     return showDvcrModalBottomSheet<void>(

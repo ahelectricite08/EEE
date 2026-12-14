@@ -64,31 +64,41 @@ class _BenevoleDisponibilitesTabState extends State<BenevoleDisponibilitesTab> {
       );
     }
     final matches = _board?.matches ?? [];
-    if (matches.isEmpty) {
-      return const _Message(text: 'Aucun match à venir pour les dispos.');
-    }
 
     return RefreshIndicator(
       color: profileGreen,
       onRefresh: _reload,
-      child: ListView.builder(
+      child: ListView(
         padding: EdgeInsets.fromLTRB(
           16,
           12,
           16,
           MainShellInsets.tabScrollTail(context, extra: 8),
         ),
-        itemCount: matches.length,
-        itemBuilder: (context, i) {
-          return KeyedSubtree(
-            key: ValueKey(matches[i].putId),
-            child: _MatchDispoCard(
-              match: matches[i],
-              posts: _board?.posts ?? const [],
-              onSaved: _reload,
+        children: [
+          if (matches.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 20),
+              child: Text(
+                'Aucun événement ouvert. Le Community Manager publie les matchs depuis le bureau des dispos.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  color: profileMutedText,
+                  height: 1.45,
+                ),
+              ),
             ),
-          );
-        },
+          for (final match in matches)
+            KeyedSubtree(
+              key: ValueKey(match.putId),
+              child: _MatchDispoCard(
+                match: match,
+                posts: _board?.myPostes ?? const [],
+                onSaved: _reload,
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -158,7 +168,8 @@ class _MatchDispoCardState extends State<_MatchDispoCard> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.match.putId != widget.match.putId ||
         oldWidget.match.status != widget.match.status ||
-        oldWidget.match.wishes.join('|') != widget.match.wishes.join('|')) {
+        oldWidget.match.wishes.join('|') != widget.match.wishes.join('|') ||
+        oldWidget.posts.join('|') != widget.posts.join('|')) {
       _hydrate();
     }
   }
@@ -249,13 +260,26 @@ class _MatchDispoCardState extends State<_MatchDispoCard> {
             ),
             const SizedBox(height: 4),
             Text(
-              '${widget.match.homeTeam} – ${widget.match.awayTeam}',
+              widget.match.title.isNotEmpty
+                  ? widget.match.title
+                  : '${widget.match.homeTeam} – ${widget.match.awayTeam}',
               style: GoogleFonts.inter(
                 fontSize: 15,
                 fontWeight: FontWeight.w800,
                 color: profileText,
               ),
             ),
+            if (widget.match.title.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                '${widget.match.homeTeam} – ${widget.match.awayTeam}',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: profileMutedText,
+                ),
+              ),
+            ],
             if (_meta().isNotEmpty) ...[
               const SizedBox(height: 4),
               Text(
@@ -264,6 +288,28 @@ class _MatchDispoCardState extends State<_MatchDispoCard> {
                   fontSize: 11,
                   color: profileMutedText,
                   height: 1.35,
+                ),
+              ),
+            ],
+            if ((widget.match.extraInfo ?? '').isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                widget.match.extraInfo!,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  color: profileText,
+                  height: 1.35,
+                ),
+              ),
+            ],
+            if ((widget.match.assignment ?? '').isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Ton poste : ${widget.match.assignment}',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: profileGreen,
                 ),
               ),
             ],
@@ -297,6 +343,17 @@ class _MatchDispoCardState extends State<_MatchDispoCard> {
                 ),
               ],
             ),
+            if (present && widget.posts.isEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Choisis d’abord tes postes dans l’onglet Postes. Les vœux ne montreront que ceux-là.',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  color: profileMutedText,
+                  height: 1.4,
+                ),
+              ),
+            ],
             if (present && widget.posts.isNotEmpty) ...[
               const SizedBox(height: 12),
               Text(
@@ -311,7 +368,11 @@ class _MatchDispoCardState extends State<_MatchDispoCard> {
               for (var i = 0; i < 3; i++) ...[
                 if (i > 0) const SizedBox(height: 6),
                 DropdownButtonFormField<String>(
-                  value: widget.posts.contains(_wishes[i]) ? _wishes[i] : null,
+                  key: ValueKey(
+                    'wish-$i-${_wishes[i]}-${widget.posts.join('|')}',
+                  ),
+                  initialValue:
+                      widget.posts.contains(_wishes[i]) ? _wishes[i] : null,
                   isExpanded: true,
                   hint: Text(
                     '—',
@@ -353,8 +414,20 @@ class _MatchDispoCardState extends State<_MatchDispoCard> {
               ),
             ],
             const SizedBox(height: 12),
+            if (!widget.match.open)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Les dispos sont closes pour cet événement.',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: profileRed,
+                  ),
+                ),
+              ),
             FilledButton(
-              onPressed: _saving ? null : _save,
+              onPressed: _saving || !widget.match.open ? null : _save,
               style: FilledButton.styleFrom(
                 backgroundColor: profileGreen,
                 foregroundColor: profileSurface,

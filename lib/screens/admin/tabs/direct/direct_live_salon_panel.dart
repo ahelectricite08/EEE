@@ -164,8 +164,9 @@ class DirectLiveSalonMessages extends StatelessWidget {
     context: context,
       isScrollControlled: true,
       backgroundColor: adminCard,
+      clipBehavior: Clip.antiAlias,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => DraggableScrollableSheet(
         expand: false,

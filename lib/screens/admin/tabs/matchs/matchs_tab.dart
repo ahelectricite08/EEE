@@ -6,6 +6,7 @@ import '../../admin_components.dart';
 import '../../admin_module_colors.dart';
 import '../../admin_module_shell.dart';
 import '../../admin_palette.dart';
+import 'fff_sync_now_card.dart';
 import 'match_editor.dart';
 import 'matchs_list_tile.dart';
 
@@ -56,7 +57,7 @@ class _MatchsTabState extends State<MatchsTab> {
             child: AdminModuleHeader(
               title: 'Matchs',
               subtitle:
-                  'Fiche calendrier & faits de jeu — pas le direct ni les stats chiffrées.',
+                  'Calendrier du club. Le classement vient de la FFF. Un match manuel n’est pas écrasé.',
               icon: Icons.sports_soccer_rounded,
               accent: accent,
               trailing: AdminPrimaryButton(
@@ -71,6 +72,12 @@ class _MatchsTabState extends State<MatchsTab> {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: FffSyncNowCard(accent: accent),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: AdminSegmentedControl(
               selected: _filter,
               accent: accent,
@@ -79,6 +86,7 @@ class _MatchsTabState extends State<MatchsTab> {
                 AdminSegmentOption(value: 'upcoming', label: 'À venir'),
                 AdminSegmentOption(value: 'finished', label: 'Résultats'),
                 AdminSegmentOption(value: 'all', label: 'Tous'),
+                AdminSegmentOption(value: 'r2', label: 'R2'),
               ],
             ),
           ),
@@ -101,6 +109,11 @@ class _MatchsTabState extends State<MatchsTab> {
           .where('status', isEqualTo: 'finished')
           .orderBy('date', descending: true)
           .limit(30);
+    } else if (_filter == 'r2') {
+      query = FirebaseFirestore.instance
+          .collection('matches_r2')
+          .orderBy('date', descending: true)
+          .limit(50);
     } else {
       query = FirebaseFirestore.instance
           .collection('matches')

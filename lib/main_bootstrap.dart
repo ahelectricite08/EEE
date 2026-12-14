@@ -11,7 +11,9 @@ class DVCRApp extends StatelessWidget {
       title: 'DVCR',
       debugShowCheckedModeBanner: false,
       theme: DVCRTheme.lightTheme,
-      home: kIsWeb ? const AdminWebScreen() : _AppEntry(bootstrap: bootstrap),
+      home: kIsWeb
+          ? AdminWebScreen(bootstrap: bootstrap)
+          : _AppEntry(bootstrap: bootstrap),
       routes: buildDvcrAppRoutes(),
       builder: (context, child) {
         Widget wrapped = NotificationListener<ScrollNotification>(
@@ -65,6 +67,8 @@ class _AppEntryState extends ConsumerState<_AppEntry>
   AuthSession? _currentSession;
   bool _bootstrapReady = false;
   bool _guestBrowsing = false;
+  bool _authAttached = false;
+  bool _versionWatchAttached = false;
   int _resolveVersion = 0;
   AppVersionEvaluation _versionEval = AppVersionEvaluation.none;
 
@@ -72,26 +76,6 @@ class _AppEntryState extends ConsumerState<_AppEntry>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _versionPolicySub = AppVersionPolicyService.configStream().listen((_) {
-      unawaited(_refreshVersionGate());
-    });
-    final authRepo = ref.read(authRepositoryProvider);
-    _currentSession = authRepo.currentSession;
-    _authSub = authRepo.watchSession().listen((session) {
-      if (!mounted) {
-        return;
-      }
-      _currentSession = session;
-      if (session != null) {
-        _guestBrowsing = false;
-        unawaited(FcmTokenService.syncToken());
-        unawaited(AppHourlyPresenceService.instance.ping());
-      }
-      if (_bootstrapReady) {
-        unawaited(_resolveForCurrentUser());
-      }
-      // Pendant le splash, laisser _resolve() gérer la transition après le délai minimum
-    });
     unawaited(_startBootstrap());
   }
 
@@ -101,6 +85,15 @@ class _AppEntryState extends ConsumerState<_AppEntry>
     _authSub?.cancel();
     _versionPolicySub?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    final cache = PaintingBinding.instance.imageCache;
+    cache.clear();
+    if (AndroidRuntimeProfile.lowRam) {
+      unawaited(DvcrVideoSession.instance.close());
+    }
   }
 
   @override
@@ -120,23 +113,100 @@ class _AppEntryState extends ConsumerState<_AppEntry>
   }
 
   Future<void> _startBootstrap() async {
-    await Future.wait<void>([
-      widget.bootstrap,
-      Future<void>.delayed(const Duration(milliseconds: 1200)),
-    ]);
-    if (!mounted) {
-      return;
+    var timedOut = false;
+    try {
+      await widget.bootstrap.timeout(const Duration(seconds: 20));
+    } catch (e, st) {
+      timedOut = true;
+      debugPrint('DVCR: bootstrap wait: $e\n$st');
     }
-    await _refreshVersionGate();
-    if (!mounted) {
-      return;
-    }
+    if (!mounted) return;
+    await _openAfterBootstrap();
+    if (!timedOut || !mounted) return;
+    // Firebase encore en cours : réattacher l’auth dès qu’il finit,
+    // sinon l’utilisateur resterait invité après un démarrage lent.
+    unawaited(
+      widget.bootstrap.then((_) async {
+        if (!mounted) return;
+        await _openAfterBootstrap();
+      }).catchError((Object e, StackTrace st) {
+        debugPrint('DVCR: bootstrap late: $e\n$st');
+      }),
+    );
+  }
+
+  Future<void> _openAfterBootstrap() async {
+    _attachAuth();
+    _attachVersionWatch();
+    // La gate version ne bloque plus le splash : l’écran forcé arrive
+    // dès que Firestore répond, l’accueil s’ouvre sur le cache.
+    unawaited(_refreshVersionGate().timeout(const Duration(seconds: 8)).catchError(
+      (Object e, StackTrace st) {
+        debugPrint('DVCR: version gate: $e\n$st');
+      },
+    ));
+    if (!mounted) return;
     _bootstrapReady = true;
-    await _resolveForCurrentUser();
+    try {
+      await _resolveForCurrentUser();
+    } catch (e, st) {
+      debugPrint('DVCR: resolve entry: $e\n$st');
+      if (!mounted || _phase != _Phase.loading) return;
+      setState(() => _phase = _Phase.guest);
+    }
+  }
+
+  void _attachVersionWatch() {
+    if (_versionWatchAttached) return;
+    try {
+      _versionPolicySub = AppVersionPolicyService.configStream().listen(
+        (_) {
+          unawaited(_refreshVersionGate());
+        },
+        onError: (Object e, StackTrace st) {
+          debugPrint('DVCR: version policy stream: $e\n$st');
+        },
+      );
+      _versionWatchAttached = true;
+    } catch (e, st) {
+      debugPrint('DVCR: version watch: $e\n$st');
+    }
+  }
+
+  void _attachAuth() {
+    if (_authAttached) return;
+    try {
+      final authRepo = ref.read(authRepositoryProvider);
+      _currentSession = authRepo.currentSession;
+      _authSub = authRepo.watchSession().listen((session) {
+        if (!mounted) {
+          return;
+        }
+        _currentSession = session;
+        if (session != null) {
+          _guestBrowsing = false;
+          unawaited(FcmTokenService.syncToken());
+          unawaited(AppHourlyPresenceService.instance.ping());
+        }
+        if (_bootstrapReady) {
+          unawaited(_resolveForCurrentUser());
+        }
+      }, onError: (Object e, StackTrace st) {
+        debugPrint('DVCR: auth stream: $e\n$st');
+      });
+      _authAttached = true;
+    } catch (e) {
+      debugPrint('DVCR: auth attach: $e');
+    }
   }
 
   Future<void> _resolveForCurrentUser() async {
-    _currentSession = ref.read(authRepositoryProvider).currentSession;
+    try {
+      _currentSession = ref.read(authRepositoryProvider).currentSession;
+    } catch (e, st) {
+      debugPrint('DVCR: current session: $e\n$st');
+      _currentSession = null;
+    }
     final ticket = ++_resolveVersion;
     final session = _currentSession;
     var tutorialDone = false;
@@ -296,6 +366,40 @@ class _AppEntryState extends ConsumerState<_AppEntry>
 }
 
 enum _MainNavSemantic { home, live, matches, articles, chat, prono }
+
+String _guestGateKicker(_MainNavSemantic semantic) {
+  switch (semantic) {
+    case _MainNavSemantic.home:
+      return 'ACCUEIL';
+    case _MainNavSemantic.live:
+      return 'DVCR TV';
+    case _MainNavSemantic.matches:
+      return 'CALENDRIER';
+    case _MainNavSemantic.articles:
+      return 'ACTUS';
+    case _MainNavSemantic.chat:
+      return 'TRIBUNE';
+    case _MainNavSemantic.prono:
+      return 'PRONOS';
+  }
+}
+
+String _guestGateBody(_MainNavSemantic semantic) {
+  switch (semantic) {
+    case _MainNavSemantic.home:
+      return 'Le fil du club — match du jour, émissions et vidéos — est réservé aux membres.';
+    case _MainNavSemantic.live:
+      return 'Les directs, les replays et les shorts DVCR TV s’ouvrent avec un compte.';
+    case _MainNavSemantic.matches:
+      return 'Calendrier, fiches de match et classements demandent une inscription.';
+    case _MainNavSemantic.articles:
+      return 'Les actus se lisent librement. Un compte permet de commenter.';
+    case _MainNavSemantic.chat:
+      return 'La tribune est le salon des membres : échanges et communauté.';
+    case _MainNavSemantic.prono:
+      return 'Les pronos du week-end sont ouverts aux comptes DVCR.';
+  }
+}
 
 class _NavEntry {
   final _MainNavSemantic semantic;

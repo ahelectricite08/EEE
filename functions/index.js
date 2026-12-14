@@ -12,6 +12,7 @@ const MODULES = [
   './match_callables',
   './prono_scoring',
   './live_push',
+  './calendar_event_push',
   './manual_notifications',
   './xp_system',
   './private_league_join',
@@ -45,6 +46,7 @@ exports.drawQuizRaffle = quizRaffleModule.drawQuizRaffle;
 exports.closeQuizRaffle = quizRaffleModule.closeQuizRaffle;
 exports.tickOpenQuizRaffles = quizRaffleModule.tickOpenQuizRaffles;
 
-const benevoleAntoine = require('./benevole_antoine');
-exports.listBenevoleMatches = benevoleAntoine.listBenevoleMatches;
-exports.submitBenevoleAvailability = benevoleAntoine.submitBenevoleAvailability;
+const benevoleDispos = require('./benevole_dispos');
+exports.listBenevoleMatches = benevoleDispos.listBenevoleMatches;
+exports.submitBenevoleAvailability = benevoleDispos.submitBenevoleAvailability;
+exports.benevolesDesk = benevoleDispos.benevolesDesk;

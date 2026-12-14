@@ -1,9 +1,9 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../features/prono/presentation/shell/prono_v2_chrome.dart';
 import '../features/prono/presentation/theme/prono_theme.dart';
 import '../features/prono/presentation/theme/prono_type.dart';
-import '../features/prono/presentation/widgets/prono_predict_stage.dart';
 import '../features/prono/presentation/widgets/prono_ui.dart';
 import '../models/crowd_xi.dart';
 import '../models/lineup_prediction.dart';
@@ -12,7 +12,6 @@ import '../models/match_lineup.dart';
 import '../models/match_model.dart';
 import '../models/sedan_squad.dart';
 import 'xi_player_verdict_list.dart';
-import '../services/app_settings_service.dart';
 import '../services/lineup_prediction_service.dart';
 import '../services/sedan_squad_service.dart';
 import 'lineup_lock_countdown.dart';
@@ -200,13 +199,32 @@ class _LineupPredictionGameState extends State<LineupPredictionGame> {
                   ? const NeverScrollableScrollPhysics()
                   : null,
               children: [
-                Padding(
-                  padding: _hPad,
-                  child: _XiMasthead(
-                    kickoff: widget.match.date,
-                    locked: locked,
+                if (!widget.embedded)
+                  Padding(
+                    padding: _hPad,
+                    child: _XiMasthead(
+                      kickoff: widget.match.date,
+                      locked: locked,
+                    ),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: locked
+                        ? PronoV2LockedNote(
+                            eyebrow: 'XI probable',
+                            title: pred == null
+                                ? 'XI verrouillé'
+                                : 'Ton XI est posé',
+                            body: pred == null
+                                ? 'Reviens la prochaine fois poser ton XI probable Sedan avant le verrouillage, pour gagner des points au classement.'
+                                : 'Verrouillé 24 h avant le coup d’envoi. 9/11 +1, 10/11 +2, 11/11 +3.',
+                          )
+                        : Text(
+                            'Choisis les 11 titulaires de Sedan.',
+                            style: PronoV2Type.meta,
+                          ),
                   ),
-                ),
                 if (user == null)
                   const PronoEmptyState(
                     icon: Icons.person_outline_rounded,
@@ -222,7 +240,7 @@ class _LineupPredictionGameState extends State<LineupPredictionGame> {
                         'reviens bientôt.',
                     pageAccent: _accent,
                   )
-                else ...[
+                else if (!(widget.embedded && locked && pred == null)) ...[
                   const SizedBox(height: 22),
                   _XiSelectionCounter(
                     match: widget.match,
@@ -324,41 +342,21 @@ class _XiMasthead extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Container(width: 16, height: 3, color: _accent.color),
-            const SizedBox(width: 10),
-            Text(
-              'XI PROBABLE · SEDAN',
-              style: PronoType.kicker.copyWith(color: PronoArenaTheme.text),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
+        Text('XI PROBABLE · SEDAN', style: PronoV2Type.eyebrow),
+        const SizedBox(height: 8),
         Text(
           'Compose ton XI Sedan probable',
-          style: PronoType.headline.copyWith(fontSize: 28),
+          style: PronoV2Type.title.copyWith(fontSize: 30),
         ),
-        const SizedBox(height: 10),
-        Text('Choisis les 11 titulaires de Sedan.', style: PronoType.caption),
         const SizedBox(height: 8),
+        Text('Choisis les 11 titulaires de Sedan.', style: PronoV2Type.meta),
+        const SizedBox(height: 6),
         LineupLockCountdown(
           kickoff: kickoff,
           locked: locked,
           style: PronoType.caption,
         ),
-        const SizedBox(height: 20),
-        Text('BARÈME', style: PronoType.kickerGoldPaper),
-        const SizedBox(height: 10),
-        const PronoStatLedger(
-          valueColor: PronoArenaTheme.goldDeep,
-          cells: [
-            (label: '9 sur 11', value: '+1'),
-            (label: '10 sur 11', value: '+2'),
-            (label: '11 sur 11', value: '+3'),
-          ],
-        ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 16),
         const _XiXpNote(),
       ],
     );
@@ -373,11 +371,11 @@ class _XiXpNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PronoXpScaleBuilder(
-      builder: (context, xp) => Text(
-        'Points de classement. Ton XI rapporte aussi de l’XP : '
-        '+${xp.xiNine}, +${xp.xiTen} ou +${xp.xiPerfect} XP — et '
-        '+${xp.xiPlayed} XP rien que pour avoir joué.',
-        style: PronoType.meta.copyWith(color: PronoArenaTheme.textMuted),
+      builder: (context, xp) => PronoV2XiBareme(
+        xpNote:
+            'Points de classement. Ton XI rapporte aussi de l’XP : '
+            '+${xp.xiNine}, +${xp.xiTen} ou +${xp.xiPerfect} XP — et '
+            '+${xp.xiPlayed} XP rien que pour avoir joué.',
       ),
     );
   }
@@ -430,7 +428,6 @@ class _XiSelectionCounter extends StatelessWidget {
     final shown = scored ? (matched ?? 0) : n;
 
     final progress = scored ? (matched ?? 0) / max : n / max;
-    final crowned = scored ? (matched ?? 0) >= max : complete;
 
     final String? note;
     if (scored) {
@@ -440,7 +437,7 @@ class _XiSelectionCounter extends StatelessWidget {
     } else if (pred != null && locked) {
       note = 'TON XI EST ENREGISTRÉ · VERROUILLÉ';
     } else if (locked) {
-      note = 'XI VERROUILLÉ · 2 J 12 H AVANT LE MATCH';
+      note = 'XI VERROUILLÉ · 24 H AVANT LE MATCH';
     } else if (!complete) {
       note = remaining == 1
           ? 'ENCORE 1 JOUEUR'
@@ -449,208 +446,23 @@ class _XiSelectionCounter extends StatelessWidget {
       note = 'XI COMPLET — tu peux encore modifier.';
     }
 
-    return SizedBox(
-      width: double.infinity,
-      child: PronoInkSurface(
-        radius: PronoArenaTheme.boardRadius,
-        goldEdge: true,
-        photoSlot: PronoBannerSlot.xiSlab,
-        // Dalle bien plus chargée que les trois autres : petits corps de 9 px et
-        // filet de 6 px en plus des grands chiffres. On assombrit davantage.
-        veilBoost: 0.10,
-        builder: (context, hasPhoto) {
-          // L'or du club ne tient pas sur une photo claire (~2,6:1 au point le
-          // plus lumineux du voile). L'or clair y remonte au-dessus de 4:1 tout
-          // en gardant la distinction. Sans photo, rien ne bouge.
-          final accent =
-              hasPhoto ? PronoArenaTheme.goldSoft : PronoArenaTheme.gold;
-          final kickerAccent = PronoType.kicker.copyWith(color: accent);
-          // 40 % de blanc sur photo tombe sous 2,5:1 : on remonte les libellés.
-          final faint = hasPhoto
-              ? PronoArenaTheme.onInkMuted
-              : PronoArenaTheme.onInkSoft;
-
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(
-              PronoArenaTheme.gutter,
-              18,
-              PronoArenaTheme.gutter,
-              18,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                PronoXiScoreboard(
-                  team1: match.team1,
-                  logo1: match.logo1,
-                  team2: match.team2,
-                  logo2: match.logo2,
-                  kicker: 'TON XI',
-                  onInk: true,
-                  value: scored
-                      ? '$shown/$max  +$points pt${points > 1 ? 's' : ''}'
-                      : shown == 0
-                          ? '—'
-                          : '$shown/$max',
-                ),
-                const SizedBox(height: 16),
-                _BoardRule(
-                  value: progress,
-                  crowned: crowned,
-                  accent: accent,
-                  onPhoto: hasPhoto,
-                ),
-                const SizedBox(height: 16),
-                _PositionTally(counts: counts, labelColor: faint),
-                if (note != null) ...[
-                  const SizedBox(height: 14),
-                  const _InkHairline(),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        color: scored ? accent : faint,
-                      ),
-                      const SizedBox(width: 10),
-                      Flexible(
-                        child: Text(
-                          note,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: scored ? kickerAccent : PronoType.kickerOnInk,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          );
-        },
-      ),
+    return PronoV2XiBoard(
+      team1: match.team1,
+      team2: match.team2,
+      logo1: match.logo1,
+      logo2: match.logo2,
+      value: scored
+          ? '$shown/$max  +$points pt${points > 1 ? 's' : ''}'
+          : shown == 0
+              ? '—'
+              : '$shown/$max',
+      note: note,
+      counts: counts,
+      progress: progress,
     );
   }
 }
 
-/// Réglure de progression — un filet carré qui se remplit, pas une pilule.
-///
-/// L'or ne sert qu'au fait accompli : XI complet, ou XI trouvé au complet une
-/// fois scoré. Une jauge dorée dès le 3e joueur banaliserait la seule couleur
-/// de distinction du module.
-class _BoardRule extends StatelessWidget {
-  final double value;
-  final bool crowned;
-  final Color accent;
-
-  /// Sur photo, un creux à 12 % de blanc disparaît : on le rend plus dense.
-  final bool onPhoto;
-
-  const _BoardRule({
-    required this.value,
-    required this.crowned,
-    required this.accent,
-    this.onPhoto = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final target = value.isNaN ? 0.0 : value.clamp(0.0, 1.0);
-    final fill = crowned ? accent : PronoArenaTheme.onInk;
-    return SizedBox(
-      height: 6,
-      child: ColoredBox(
-        color: onPhoto
-            ? PronoArenaTheme.ink.withValues(alpha: 0.55)
-            : Colors.white.withValues(alpha: 0.12),
-        child: TweenAnimationBuilder<double>(
-          duration: PronoArenaTheme.animNormal,
-          curve: PronoArenaTheme.animCurve,
-          tween: Tween<double>(begin: 0, end: target),
-          builder: (context, v, _) {
-            return Align(
-              alignment: Alignment.centerLeft,
-              child: FractionallySizedBox(
-                widthFactor: v,
-                child: ColoredBox(color: fill),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-/// Répartition par poste — quatre chiffres de gouttière sur l'encre.
-class _PositionTally extends StatelessWidget {
-  final Map<String, int> counts;
-  final Color labelColor;
-
-  const _PositionTally({required this.counts, required this.labelColor});
-
-  @override
-  Widget build(BuildContext context) {
-    final keys = SedanSquadPositions.order;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (var i = 0; i < keys.length; i++) ...[
-          if (i > 0)
-            Container(
-              width: 1,
-              height: 34,
-              color: Colors.white.withValues(alpha: 0.10),
-            ),
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(left: i == 0 ? 0 : 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${counts[keys[i]] ?? 0}',
-                    style: PronoType.numeralGutter.copyWith(
-                      fontSize: 26,
-                      color: PronoArenaTheme.onInk,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    keys[i],
-                    style: PronoType.kicker.copyWith(
-                      fontSize: 9,
-                      color: labelColor,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _InkHairline extends StatelessWidget {
-  const _InkHairline();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 1,
-      color: Colors.white.withValues(alpha: 0.12),
-    );
-  }
-}
-
-// ── Effectif en réglure ─────────────────────────────────────────────────────
-
-/// Ligne d'effectif — numéro en gouttière, nom condensé, poste à droite.
-/// Sélectionné = barre d'accent verticale + papier teinté, jamais une case
-/// à cocher Material.
 class _XiPlayerLine extends StatelessWidget {
   final SedanSquadPlayer player;
   final bool selected;
@@ -669,108 +481,22 @@ class _XiPlayerLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dimmed = !selected && (squadFull || locked);
+    final number = player.number?.toString() ?? '';
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        splashColor: _accent.color.withValues(alpha: 0.05),
-        highlightColor: _accent.color.withValues(alpha: 0.03),
-        child: AnimatedContainer(
-          duration: PronoArenaTheme.animFast,
-          curve: PronoArenaTheme.animCurve,
-          decoration: BoxDecoration(
-            color: selected ? _accent.wash : Colors.transparent,
-            border: Border(
-              left: BorderSide(
-                color: selected ? _accent.color : Colors.transparent,
-                width: 3,
-              ),
-              bottom: const BorderSide(color: PronoArenaTheme.hairline),
-            ),
-          ),
-          padding: const EdgeInsets.fromLTRB(
-            PronoArenaTheme.gutter - 3,
-            12,
-            PronoArenaTheme.gutter,
-            12,
-          ),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 38,
-                child: SedanPlayerFace(
-                  player: player,
-                  size: 32,
-                  occupied: true,
-                  selected: selected,
-                  foreground: dimmed
-                      ? PronoArenaTheme.edgeHighlight
-                      : PronoArenaTheme.text,
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  player.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: PronoType.fixture.copyWith(
-                    color: dimmed
-                        ? PronoArenaTheme.textSoft
-                        : PronoArenaTheme.text,
-                  ),
-                ),
-              ),
-              if (player.position != null) ...[
-                const SizedBox(width: 10),
-                Text(
-                  player.position!.toUpperCase(),
-                  style: PronoType.meta.copyWith(
-                    color: PronoArenaTheme.textSoft,
-                  ),
-                ),
-              ],
-              const SizedBox(width: 12),
-              _SelectionMark(selected: selected, locked: locked),
-            ],
-          ),
-        ),
+    return PronoV2XiPlayerRow(
+      number: number,
+      name: player.name,
+      position: (player.position ?? '').toUpperCase(),
+      selected: selected,
+      dimmed: dimmed,
+      onTap: onTap,
+      leading: SedanPlayerFace(
+        player: player,
+        size: 32,
+        occupied: true,
+        selected: selected,
+        foreground: dimmed ? PronoArenaTheme.textSoft : PronoArenaTheme.text,
       ),
-    );
-  }
-}
-
-/// Tampon de titularisation — carré d'encre, aligné sur la géométrie du
-/// module (l'encre reste libre à l'échelle d'un contrôle).
-class _SelectionMark extends StatelessWidget {
-  final bool selected;
-  final bool locked;
-
-  const _SelectionMark({required this.selected, required this.locked});
-
-  @override
-  Widget build(BuildContext context) {
-    if (locked && !selected) return const SizedBox(width: 18);
-    return AnimatedContainer(
-      duration: PronoArenaTheme.animFast,
-      curve: PronoArenaTheme.animCurve,
-      width: 18,
-      height: 18,
-      decoration: BoxDecoration(
-        color: selected ? _accent.deep : Colors.transparent,
-        border: Border.all(
-          color: selected
-              ? _accent.deep
-              : PronoArenaTheme.edgeHighlight,
-        ),
-      ),
-      child: selected
-          ? const Icon(
-              Icons.check_rounded,
-              size: 13,
-              color: PronoArenaTheme.onInk,
-            )
-          : null,
     );
   }
 }
@@ -829,28 +555,13 @@ class _OfficialXiVerdictView extends StatelessWidget {
               children: [
                 Padding(
                   padding: _hPad,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      PronoXiScoreboard(
-                        team1: match.team1,
-                        logo1: match.logo1,
-                        team2: match.team2,
-                        logo2: match.logo2,
-                        kicker: 'TON XI',
-                        value: verdict.hasPrediction
-                            ? '${verdict.matched}/11  +${verdict.rankingPoints} pt${verdict.rankingPoints > 1 ? 's' : ''}'
-                            : '—',
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        verdict.hasPrediction
-                            ? '9/11 +1  ·  10/11 +2  ·  11/11 +3'
-                            : verdict.body,
-                        textAlign: TextAlign.center,
-                        style: PronoType.caption,
-                      ),
-                    ],
+                  child: Text(
+                    verdict.hasPrediction
+                        ? '${verdict.matched}/11 · +${verdict.rankingPoints} pt${verdict.rankingPoints > 1 ? 's' : ''}'
+                        : 'Tu n’as pas posé de XI.',
+                    style: PronoType.kicker.copyWith(
+                      color: PronoArenaTheme.green,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -873,17 +584,15 @@ class _OfficialXiVerdictView extends StatelessWidget {
 }
 
 class _EmptyLineupMessage extends StatelessWidget {
-  final String? subtitle;
-
-  const _EmptyLineupMessage({this.subtitle});
+  const _EmptyLineupMessage();
 
   @override
   Widget build(BuildContext context) {
-    return Center(
+    return const Center(
       child: PronoEmptyState(
         icon: Icons.groups_outlined,
         title: 'Composition non disponible',
-        body: subtitle ?? 'Elle sera affichée dès sa publication.',
+        body: 'Elle sera affichée dès sa publication.',
         pageAccent: _accent,
       ),
     );

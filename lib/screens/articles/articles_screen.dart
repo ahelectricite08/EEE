@@ -6,7 +6,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../navigation/main_shell_insets.dart';
 import '../../services/dvcr_share_service.dart';
-import 'package:flutter_html/flutter_html.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -18,23 +17,15 @@ import '../../services/favorites_service.dart';
 import '../../services/user_service.dart';
 import '../../services/app_settings_service.dart';
 import '../../utils/share_helper.dart';
-import '../../widgets/dvcr_skeleton.dart';
-import '../../widgets/dvcr_reveal.dart';
 import '../../widgets/donation_banner.dart';
 import '../../widgets/empty_state_panel.dart';
+import '../../widgets/webview_blank_guard.dart';
 import 'article_editor_screen.dart';
+import 'article_detail_view.dart';
 import 'article_detail_widgets.dart';
 import 'articles_list_widgets.dart';
 
-const _categories = [
-  'TOUT',
-  'RÉSULTATS',
-  'AVANT-MATCH',
-  'CHRONIQUES SEDANAISES',
-  'ANALYSE',
-  'COULISSES',
-  'CLUB',
-];
+import 'articles_feed_view.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 class ArticlesScreen extends StatefulWidget {
@@ -52,15 +43,26 @@ class ArticlesScreen extends StatefulWidget {
 }
 
 class _ArticlesScreenState extends State<ArticlesScreen> {
-  int _catIndex = 0;
-  String? _tagFilter;
+  static const _pageSize = 40;
+  static final _siteUri = Uri.parse('https://dvcr.fr');
+
   bool _isAdmin = false;
   bool _isStrictAdmin = false;
   int _readTick = 0;
+  int _limit = _pageSize;
+  late Stream<List<ArticleModel>> _stream = ArticleService.all(limit: _limit);
 
-  // Barre catégorie : se réduit au scroll bas, revient au scroll haut
-  final _catBarHiddenNotifier = ValueNotifier<bool>(false);
-  double _scrollAccum = 0;
+  late final bool _showFavorites = !widget.guestMode && _signedIn();
+  Set<String> _favoriteIds = {};
+  bool _favoritesLoaded = false;
+
+  static bool _signedIn() {
+    try {
+      return FavoritesService.currentUid != null;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   void initState() {
@@ -69,6 +71,7 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
       if (mounted) setState(() => _readTick++);
     });
     if (widget.guestMode) return;
+    if (_showFavorites) unawaited(_loadFavorites());
     UserService.canEditArticles().then((v) {
       if (mounted) setState(() => _isAdmin = v);
     });
@@ -77,313 +80,116 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
     });
   }
 
-  @override
-  void dispose() {
-    _catBarHiddenNotifier.dispose();
-    super.dispose();
-  }
-
   void _openLogin() {
     Navigator.of(context, rootNavigator: true).pushNamed('/login');
   }
 
-  SliverAppBar _buildArticlesHeroSliver(BuildContext context) {
-    return ArticlesHeroSliver.build(
-      context,
-      guestMode: widget.guestMode,
-      onLogin: _openLogin,
-      onCreateAccount: () => widget.onRequestSignIn?.call(),
+  Future<void> _loadFavorites() async {
+    Set<String> ids;
+    try {
+      final all = await FavoritesService.watchAll().first;
+      ids = {
+        for (final f in all)
+          if (f.type == FavoriteType.article) f.itemId,
+      };
+    } catch (_) {
+      ids = {};
+    }
+    if (!mounted) return;
+    setState(() {
+      _favoriteIds = ids;
+      _favoritesLoaded = true;
+    });
+  }
+
+  Future<void> _toggleFavorite(ArticleModel article) async {
+    final was = _favoriteIds.contains(article.id);
+    setState(() {
+      _favoriteIds = was
+          ? ({..._favoriteIds}..remove(article.id))
+          : {..._favoriteIds, article.id};
+    });
+    try {
+      await FavoritesService.toggle(
+        type: FavoriteType.article,
+        itemId: article.id,
+        title: article.title,
+        subtitle: article.categoryForShare,
+        imageUrl: article.imageUrl,
+        routeHint: 'article',
+        extra: {
+          'authorName': article.authorName,
+          'date': article.date.toIso8601String(),
+        },
+      );
+    } catch (_) {
+      if (mounted) unawaited(_loadFavorites());
+    }
+  }
+
+  Future<void> _refresh() async {
+    setState(() => _stream = ArticleService.all(limit: _limit));
+    await _stream.first.timeout(
+      const Duration(seconds: 8),
+      onTimeout: () => const [],
     );
+  }
+
+  void _loadMore() {
+    setState(() {
+      _limit += _pageSize;
+      _stream = ArticleService.all(limit: _limit);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final cat = _categories[_catIndex];
     final _ = _readTick;
-
+    final bottom = MainShellInsets.tabScrollTail(context, extra: 8);
     return Scaffold(
       backgroundColor: kArticlesSheet,
-      bottomNavigationBar: Material(
-        color: kArticlesSheet,
-        elevation: 8,
-        shadowColor: Colors.black26,
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Divider(height: 1, thickness: 1, color: kArticlesBorder),
-              // Barre catégorie — glisse vers le bas
-              ValueListenableBuilder<bool>(
-                valueListenable: _catBarHiddenNotifier,
-                builder: (context, hidden, child) => AnimatedSize(
-                  duration: const Duration(milliseconds: 300),
-                  curve: Curves.easeOutCubic,
-                  child: ClipRect(
-                    child: AnimatedSlide(
-                      offset: hidden ? const Offset(0, 1) : Offset.zero,
-                      duration: const Duration(milliseconds: 300),
-                      curve: Curves.easeOutCubic,
-                      child: AnimatedOpacity(
-                        opacity: hidden ? 0.0 : 1.0,
-                        duration: const Duration(milliseconds: 200),
-                        curve: Curves.easeOutCubic,
-                        child: SizedBox(
-                          height: hidden ? 0 : null,
-                          child: child,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                child: ArticleCategoryBar(
-                  selectedIndex: _catIndex,
-                  onChanged: (index) => setState(() {
-                    _catIndex = index;
-                    _tagFilter = null;
-                  }),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      body: NotificationListener<ScrollNotification>(
-        onNotification: (notif) {
-          if (notif is ScrollUpdateNotification) {
-            final delta = notif.scrollDelta ?? 0;
-            if (delta < 0) {
-              _scrollAccum = 0;
-              if (_catBarHiddenNotifier.value) _catBarHiddenNotifier.value = false;
-            } else {
-              _scrollAccum += delta;
-              if (_scrollAccum > 60 && !_catBarHiddenNotifier.value) {
-                _catBarHiddenNotifier.value = true;
-              }
-            }
-          } else if (notif is ScrollEndNotification) {
-            _scrollAccum = 0;
-          }
-          return false;
-        },
-        child: StreamBuilder<List<ArticleModel>>(
-        stream: ArticleService.all(
-          category: cat == 'TOUT' ? null : cat,
-          limit: 40,
-        ),
+      body: StreamBuilder<List<ArticleModel>>(
+        stream: _stream,
         builder: (context, snap) {
-          if (snap.hasError) {
-            return CustomScrollView(
-              physics: const BouncingScrollPhysics(),
-              slivers: [
-                _buildArticlesHeroSliver(context),
-                const SliverToBoxAdapter(child: ArticlesErrorState()),
-                SliverToBoxAdapter(
-                  child: SizedBox(
-                    height: MainShellInsets.tabScrollTail(context, extra: 8),
-                  ),
-                ),
-              ],
-            );
-          }
-          if (!snap.hasData) {
-            return CustomScrollView(
-              physics: const BouncingScrollPhysics(),
-              slivers: [
-                _buildArticlesHeroSliver(context),
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
-                  sliver: SliverList(
-                    delegate: SliverChildListDelegate(const [
-                      DVCRCardSkeleton(),
-                      SizedBox(height: 12),
-                      DVCRCardSkeleton(),
-                      SizedBox(height: 12),
-                      DVCRCardSkeleton(),
-                    ]),
-                  ),
-                ),
-                SliverToBoxAdapter(
-                  child: SizedBox(
-                    height: MainShellInsets.tabScrollTail(context, extra: 8),
-                  ),
-                ),
-              ],
-            );
-          }
-
-          final all = snap.data!;
-          final tags = <String>{};
-          for (final a in all) {
-            tags.addAll(a.tags);
-          }
-          final tagList = tags.toList()..sort();
-          final articles = _tagFilter == null
-              ? all
-              : all.where((a) => a.tags.contains(_tagFilter)).toList();
-          if (articles.isEmpty) {
-            return CustomScrollView(
-              physics: const BouncingScrollPhysics(),
-              slivers: [
-                _buildArticlesHeroSliver(context),
-                SliverToBoxAdapter(
-                  child: DVCRReveal(
-                    duration: const Duration(milliseconds: 480),
-                    offsetY: 20,
-                    child: const ArticlesEmptyState(),
-                  ),
-                ),
-                SliverToBoxAdapter(
-                  child: SizedBox(
-                    height: MainShellInsets.tabScrollTail(context, extra: 8),
-                  ),
-                ),
-              ],
-            );
-          }
-
-          final featured = articles.firstWhere(
-            (a) => a.featured,
-            orElse: () => articles.first,
-          );
-          final rest = articles.where((a) => a.id != featured.id).toList();
-          final wide = MediaQuery.sizeOf(context).width >= 720;
-
-          return CustomScrollView(
-            physics: const BouncingScrollPhysics(),
-            slivers: [
-              _buildArticlesHeroSliver(context),
-              if (tagList.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 8, bottom: 4),
-                    child: ArticleTagFilterBar(
-                      tags: tagList,
-                      selected: _tagFilter,
-                      onChanged: (t) => setState(() => _tagFilter = t),
-                    ),
-                  ),
-                ),
-              SliverToBoxAdapter(
-                child: DVCRReveal(
-                  duration: const Duration(milliseconds: 480),
-                  offsetY: 22,
-                  child: _isAdmin
-                      ? GestureDetector(
-                          onLongPress: () =>
-                              _showMenu(context, featured, _isStrictAdmin),
-                          child: ArticlesFeaturedCard(
-                            article: featured,
-                            unread: !ArticleReadStore.isOpened(featured.id),
-                            onTap: () => _openDetail(context, featured),
-                          ),
-                        )
-                      : ArticlesFeaturedCard(
-                          article: featured,
-                          unread: !ArticleReadStore.isOpened(featured.id),
-                          onTap: () => _openDetail(context, featured),
-                        ),
-                ),
-              ),
-              const SliverToBoxAdapter(
-                child: DonationBanner(
-                  slot: SoutenezDvcrBannerSlot.articles,
-                ),
-              ),
-              if (rest.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 22,
-                          height: 1,
-                          color: kArticlesGreen,
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          cat == 'TOUT' ? 'À lire aussi' : cat,
-                          style: GoogleFonts.barlowCondensed(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            color: kArticlesText,
-                            letterSpacing: 0.2,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              if (wide)
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-                  sliver: SliverGrid(
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      mainAxisSpacing: 10,
-                      crossAxisSpacing: 10,
-                      childAspectRatio: 0.92,
-                    ),
-                    delegate: SliverChildBuilderDelegate((context, i) {
-                      final article = rest[i];
-                      final card = ArticleCompactCard(
-                        article: article,
-                        grid: true,
-                        unread: !ArticleReadStore.isOpened(article.id),
-                        onTap: () => _openDetail(context, article),
-                      );
-                      return _isAdmin
-                          ? GestureDetector(
-                              onLongPress: () => _showMenu(
-                                context,
-                                article,
-                                _isStrictAdmin,
-                              ),
-                              child: card,
-                            )
-                          : card;
-                    }, childCount: rest.length),
-                  ),
-                )
-              else
-                SliverList(
-                  delegate: SliverChildBuilderDelegate((context, i) {
-                    final article = rest[i];
-                    final card = ArticleCompactCard(
-                      article: article,
-                      isLast: i == rest.length - 1,
-                      unread: !ArticleReadStore.isOpened(article.id),
-                      onTap: () => _openDetail(context, article),
-                    );
-                    return _isAdmin
-                        ? GestureDetector(
-                            onLongPress: () =>
-                                _showMenu(context, article, _isStrictAdmin),
-                            child: card,
-                          )
-                        : card;
-                  }, childCount: rest.length),
-                ),
-              const SliverToBoxAdapter(child: SizedBox(height: 16)),
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: MainShellInsets.tabScrollTail(context, extra: 8),
-                ),
-              ),
-            ],
+          final articles = snap.data;
+          return ArticlesFeedView(
+            articles: articles,
+            hasError: snap.hasError && articles == null,
+            canLoadMore: articles != null && articles.length >= _limit,
+            onLoadMore: _loadMore,
+            onRefresh: _refresh,
+            onOpen: (a) => _openDetail(context, a),
+            onEdit:
+                _isAdmin ? (a) => _showMenu(context, a, _isStrictAdmin) : null,
+            isUnread: (id) => !ArticleReadStore.isOpened(id),
+            favoriteIds: _showFavorites ? _favoriteIds : null,
+            favoritesLoaded: _favoritesLoaded,
+            onToggleFavorite: _showFavorites ? _toggleFavorite : null,
+            afterHeadline: const DonationBanner(
+              slot: SoutenezDvcrBannerSlot.articles,
+            ),
+            onOpenSite: () => launchUrl(
+              _siteUri,
+              mode: LaunchMode.externalApplication,
+            ),
+            onGuestAccount: widget.guestMode
+                ? () => showGuestAuthOptionsSheet(
+                      context,
+                      onCreateAccount: () => widget.onRequestSignIn?.call(),
+                      onLogin: _openLogin,
+                    )
+                : null,
+            bottomInset: bottom,
           );
         },
       ),
-    ), // NotificationListener
     );
   }
 
   void _showMenu(BuildContext context, ArticleModel article, bool canDelete) {
     showModalBottomSheet(
       useRootNavigator: true,
-    context: context,
+      context: context,
       backgroundColor: kArticlesIvory,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -540,16 +346,11 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
 
   WebViewController? _wixWebController;
   String? _wixLoadedUrl;
+  bool _canEdit = false;
 
-  /// Titre dans la barre lorsque l’utilisateur a défilé — ValueNotifier, pas de setState.
   final ScrollController _articleScrollController = ScrollController();
-  final ValueNotifier<bool> _showCollapsedArticleTitle = ValueNotifier<bool>(
-    false,
-  );
   final ValueNotifier<double> _readProgress = ValueNotifier<double>(0);
   DateTime? _lastProgressPersist;
-  static const _kShowTitleScrollOn = 96.0;
-  static const _kShowTitleScrollOff = 56.0;
 
   @override
   void initState() {
@@ -558,6 +359,11 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
     unawaited(_bumpView());
     _loadFontSize();
     _articleScrollController.addListener(_onArticleDetailScroll);
+    if (!widget.guestMode) {
+      UserService.canEditArticles().then((v) {
+        if (mounted) setState(() => _canEdit = v);
+      }).catchError((_) {});
+    }
   }
 
   Future<void> _bumpView() async {
@@ -569,16 +375,6 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
   void _onArticleDetailScroll() {
     if (!_articleScrollController.hasClients || !mounted) return;
     final o = _articleScrollController.offset;
-    var next = _showCollapsedArticleTitle.value;
-    if (o >= _kShowTitleScrollOn) {
-      next = true;
-    } else if (o <= _kShowTitleScrollOff) {
-      next = false;
-    }
-    if (next != _showCollapsedArticleTitle.value) {
-      _showCollapsedArticleTitle.value = next;
-    }
-
     final max = _articleScrollController.position.maxScrollExtent;
     final p = max <= 0 ? 0.0 : (o / max).clamp(0.0, 1.0);
     if ((p - _readProgress.value).abs() <= 0.008) return;
@@ -586,7 +382,8 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
 
     final now = DateTime.now();
     if (_lastProgressPersist != null &&
-        now.difference(_lastProgressPersist!) < const Duration(milliseconds: 450)) {
+        now.difference(_lastProgressPersist!) <
+            const Duration(milliseconds: 450)) {
       return;
     }
     _lastProgressPersist = now;
@@ -607,7 +404,7 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
   void _showReadingOptions(BuildContext context) {
     showModalBottomSheet(
       useRootNavigator: true,
-    context: context,
+      context: context,
       backgroundColor: kArticlesIvory,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -701,7 +498,6 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
     unawaited(
       ArticleReadStore.saveProgress(widget.article.id, _readProgress.value),
     );
-    _showCollapsedArticleTitle.dispose();
     _readProgress.dispose();
     _commentCtrl.dispose();
     super.dispose();
@@ -744,157 +540,6 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
     }
   }
 
-  Map<String, Style> _wixArticleHtmlStyles(double fontSize) {
-    return {
-      'html': Style(
-        margin: Margins.zero,
-        padding: HtmlPaddings.zero,
-        backgroundColor: Colors.transparent,
-      ),
-      'body': Style(
-        margin: Margins.zero,
-        padding: HtmlPaddings.zero,
-        fontSize: FontSize(fontSize),
-        fontFamily: GoogleFonts.inter().fontFamily,
-        color: kArticlesText,
-        lineHeight: const LineHeight(1.5),
-        backgroundColor: Colors.transparent,
-      ),
-      'article': Style(backgroundColor: Colors.transparent),
-      'div': Style(backgroundColor: Colors.transparent),
-      'section': Style(backgroundColor: Colors.transparent),
-      'main': Style(backgroundColor: Colors.transparent),
-      'header': Style(backgroundColor: Colors.transparent),
-      'footer': Style(backgroundColor: Colors.transparent),
-      'aside': Style(backgroundColor: Colors.transparent),
-      'figure': Style(
-        margin: Margins.only(bottom: 16),
-        backgroundColor: Colors.transparent,
-      ),
-      'p': Style(
-        margin: Margins.only(bottom: 16),
-        backgroundColor: Colors.transparent,
-      ),
-      'h1': Style(
-        fontSize: FontSize(fontSize + 8),
-        fontWeight: FontWeight.w800,
-        margin: Margins.only(bottom: 12, top: 8),
-        fontFamily: GoogleFonts.barlowCondensed().fontFamily,
-        color: kArticlesText,
-      ),
-      'h2': Style(
-        fontSize: FontSize(fontSize + 5),
-        fontWeight: FontWeight.w800,
-        margin: Margins.only(bottom: 10, top: 8),
-        fontFamily: GoogleFonts.barlowCondensed().fontFamily,
-        color: kArticlesText,
-      ),
-      'h3': Style(
-        fontSize: FontSize(fontSize + 3),
-        fontWeight: FontWeight.w700,
-        margin: Margins.only(bottom: 8, top: 6),
-        fontFamily: GoogleFonts.barlowCondensed().fontFamily,
-        color: kArticlesText,
-      ),
-      'strong,b': Style(fontWeight: FontWeight.w700),
-      'a': Style(
-        color: kArticlesGreenDeep,
-        textDecoration: TextDecoration.underline,
-      ),
-      'ul,ol': Style(margin: Margins.only(bottom: 14)),
-      'li': Style(margin: Margins.only(bottom: 6)),
-      'blockquote': Style(
-        border: const Border(
-          left: BorderSide(color: kArticlesGreenDeep, width: 2),
-        ),
-        padding: HtmlPaddings.only(left: 12),
-        margin: Margins.only(bottom: 16),
-        fontStyle: FontStyle.italic,
-        color: kArticlesMuted,
-      ),
-      'img': Style(
-        width: Width.auto(),
-        height: Height.auto(),
-        display: Display.block,
-        margin: Margins.only(bottom: 16),
-      ),
-    };
-  }
-
-  List<Widget> _buildContent(String content) {
-    final widgets = <Widget>[];
-    final imageRegex = RegExp(
-      r'\[PHOTO:(.*?)\]|!\[.*?\]\((\\?.*?)\)',
-      dotAll: true,
-    );
-
-    var start = 0;
-    for (final match in imageRegex.allMatches(content)) {
-      final textPart = content.substring(start, match.start).trim();
-      if (textPart.isNotEmpty) {
-        widgets.add(
-          Text(
-            textPart,
-            style: GoogleFonts.inter(
-              fontSize: _fontSize,
-              color: kArticlesText,
-              height: 1.5,
-            ),
-          ),
-        );
-        widgets.add(const SizedBox(height: 18));
-      }
-
-      final rawUrl = (match.group(1) ?? match.group(2) ?? '').trim();
-      final imageUrl = rawUrl.startsWith(r'\') ? rawUrl.substring(1) : rawUrl;
-      if (imageUrl.isNotEmpty) {
-        widgets.add(
-          ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: AspectRatio(
-              aspectRatio: 16 / 10,
-              child: ColoredBox(
-                color: kArticlesIvory,
-                child: Image.network(
-                  imageUrl,
-                  fit: BoxFit.contain,
-                  width: double.infinity,
-                  cacheWidth: articleImageCacheWidth(
-                    context,
-                    MediaQuery.sizeOf(context).width.clamp(0, 680),
-                  ),
-                  filterQuality: FilterQuality.low,
-                  errorBuilder: (_, __, ___) => const SizedBox(),
-                ),
-              ),
-            ),
-          ),
-        );
-        widgets.add(const SizedBox(height: 18));
-      }
-
-      start = match.end;
-    }
-
-    final trailingText = content.substring(start).trim();
-    if (trailingText.isNotEmpty) {
-      widgets.add(
-        Text(
-          trailingText,
-          style: GoogleFonts.inter(
-            fontSize: _fontSize,
-            color: kArticlesText,
-            height: 1.5,
-          ),
-        ),
-      );
-    }
-    if (widgets.isNotEmpty && widgets.last is SizedBox) {
-      widgets.removeLast();
-    }
-    return widgets;
-  }
-
   Future<void> _submitComment(ArticleModel article) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null || _sendingComment) return;
@@ -933,75 +578,6 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
     }
   }
 
-  Widget _readingShell({required Widget child}) {
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 680),
-        child: child,
-      ),
-    );
-  }
-
-  Widget _favoriteChip(ArticleModel article, Color color) {
-    return StreamBuilder<bool>(
-      stream: FavoritesService.watchIsFavorite(
-        FavoriteType.article,
-        article.id,
-      ),
-      builder: (context, snap) {
-        final isFavorite = snap.data ?? false;
-        return Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () => FavoritesService.toggle(
-              type: FavoriteType.article,
-              itemId: article.id,
-              title: article.title,
-              subtitle: article.categoryForShare,
-              imageUrl: article.imageUrl,
-              routeHint: 'article',
-              extra: {
-                'authorName': article.authorName,
-                'date': article.date.toIso8601String(),
-              },
-            ),
-            borderRadius: BorderRadius.circular(2),
-            child: Ink(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: kArticlesCard,
-                borderRadius: BorderRadius.circular(2),
-                border: Border.all(color: kArticlesBorder),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    isFavorite
-                        ? Icons.bookmark_rounded
-                        : Icons.bookmark_border_rounded,
-                    color: isFavorite ? color : kArticlesGreenDeep,
-                    size: 16,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Favori',
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: kArticlesText,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   Widget _relatedArticles(ArticleModel article) {
     return StreamBuilder<List<ArticleModel>>(
       stream: ArticleService.all(limit: 20),
@@ -1016,7 +592,8 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
         final sameCategory = allArticles
             .where((item) => item.category == article.category)
             .toList();
-        final newest = [...allArticles]..sort((a, b) => b.date.compareTo(a.date));
+        final newest = [...allArticles]
+          ..sort((a, b) => b.date.compareTo(a.date));
 
         final related = <ArticleModel>[];
         for (final bucket in [sameTags, sameCategory, newest]) {
@@ -1056,90 +633,86 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
     );
   }
 
-  Widget _backButton(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(8),
-      child: GestureDetector(
-        onTap: () => Navigator.pop(context),
-        child: Container(
-          decoration: BoxDecoration(
-            color: kArticlesCard,
-            shape: BoxShape.circle,
-            border: Border.all(color: kArticlesBorder),
-          ),
-          child: const Icon(
-            Icons.arrow_back_ios_new_rounded,
-            color: kArticlesText,
-            size: 18,
-          ),
-        ),
+  void _toggleFavorite(ArticleModel article) {
+    FavoritesService.toggle(
+      type: FavoriteType.article,
+      itemId: article.id,
+      title: article.title,
+      subtitle: article.categoryForShare,
+      imageUrl: article.imageUrl,
+      routeHint: 'article',
+      extra: {
+        'authorName': article.authorName,
+        'date': article.date.toIso8601String(),
+      },
+    );
+  }
+
+  void _openEditor(ArticleModel article) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ArticleEditorScreen(article: article),
       ),
     );
   }
 
-  /// Fallback Wix sans HTML : WebView hors sliver (plus de guerre de gestures).
+  /// Fallback Wix sans HTML : photo réelle + WebView, pas de rectangle noir.
   Widget _buildWixWebFallbackScaffold(ArticleModel article) {
     final top = MediaQuery.paddingOf(context).top;
-    const coverBody = 188.0;
+    final heroH = top + 200;
     return Scaffold(
       backgroundColor: kArticlesSheet,
       body: Column(
         children: [
           SizedBox(
-            height: top + coverBody,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                const ColoredBox(color: Color(0xFF151515)),
-                if ((article.imageUrl ?? '').isNotEmpty)
-                  Image.network(
-                    article.imageUrl!,
-                    fit: BoxFit.cover,
-                    alignment: const Alignment(0, -0.18),
-                    cacheWidth: articleImageCacheWidth(
-                      context,
-                      MediaQuery.sizeOf(context).width,
+            height: heroH,
+            child: StreamBuilder<bool>(
+              stream: widget.guestMode
+                  ? null
+                  : FavoritesService.watchIsFavorite(
+                      FavoriteType.article,
+                      article.id,
                     ),
-                    filterQuality: FilterQuality.medium,
-                    errorBuilder: (_, __, ___) =>
-                        const ColoredBox(color: Color(0xFF151515)),
-                  ),
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color(0x88000000),
-                        Color(0x14000000),
-                        Color(0x99000000),
-                      ],
+              builder: (context, favSnap) {
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ArticleDetailHero(
+                      imageUrl: article.imageUrl,
+                      height: heroH,
                     ),
-                  ),
-                ),
-                Positioned(left: 0, top: top, child: _backButton(context)),
-                Positioned(
-                  left: 20,
-                  right: 20,
-                  bottom: 16,
-                  child: Text(
-                    article.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.barlowCondensed(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 22,
-                      height: 1.1,
+                    ArticleDetailOverlayBar(
+                      title: article.title,
+                      isFavorite: favSnap.data ?? false,
+                      showFavorite: !widget.guestMode,
+                      onBack: () => Navigator.pop(context),
+                      onShare: () => _shareArticle(article),
+                      onFavorite: widget.guestMode
+                          ? null
+                          : () => _toggleFavorite(article),
                     ),
-                  ),
-                ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
-          const SizedBox(
-            height: 4,
-            child: ColoredBox(color: kArticlesProgress),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                article.title.toUpperCase(),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.barlowCondensed(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w900,
+                  height: 0.98,
+                  color: const Color(0xFF0A1C18),
+                ),
+              ),
+            ),
           ),
           Expanded(
             child: _wixWebController == null
@@ -1149,7 +722,11 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
                       strokeWidth: 2,
                     ),
                   )
-                : WebViewWidget(controller: _wixWebController!),
+                : WebViewBlankGuard(
+                    controller: _wixWebController!,
+                    externalUri: Uri.tryParse(article.wixUrl ?? ''),
+                    child: WebViewWidget(controller: _wixWebController!),
+                  ),
           ),
           SafeArea(
             top: false,
@@ -1176,7 +753,6 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
       stream: ArticleService.streamById(widget.article.id),
       builder: (context, snap) {
         final article = snap.data ?? widget.article;
-        final color = articleCategoryColor(article.category);
         final liked =
             currentUid.isNotEmpty && article.likedBy.contains(currentUid);
 
@@ -1193,248 +769,61 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
           return _buildWixWebFallbackScaffold(article);
         }
 
-        final coverH =
-            (MediaQuery.sizeOf(context).width * 0.78).clamp(280.0, 360.0);
-        final progressTop =
-            MediaQuery.paddingOf(context).top + kToolbarHeight;
-
         return Scaffold(
           backgroundColor: kArticlesSheet,
-          body: Stack(
-            children: [
-              CustomScrollView(
-                controller: _articleScrollController,
-                physics: const ClampingScrollPhysics(),
-                slivers: [
-                  SliverAppBar(
-                    expandedHeight: coverH,
-                    toolbarHeight: kToolbarHeight,
-                    pinned: true,
-                    stretch: false,
-                    backgroundColor: Colors.transparent,
-                    surfaceTintColor: Colors.transparent,
-                    elevation: 0,
-                    scrolledUnderElevation: 0,
-                    centerTitle: false,
-                    titleSpacing: 0,
-                    title: ValueListenableBuilder<bool>(
-                      valueListenable: _showCollapsedArticleTitle,
-                      builder: (context, show, child) {
-                        return AnimatedOpacity(
-                          opacity: show ? 1 : 0,
-                          duration: const Duration(milliseconds: 160),
-                          child: child,
-                        );
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: Text(
-                          article.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.barlowCondensed(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 17,
-                            height: 1.15,
-                            letterSpacing: 0.2,
-                          ),
-                        ),
-                      ),
-                    ),
-                    clipBehavior: Clip.hardEdge,
-                    leading: _backButton(context),
-                    flexibleSpace: _ArticleCoverFlexibleSpace(
-                      imageUrl: article.imageUrl,
-                    ),
+          body: StreamBuilder<bool>(
+            stream: widget.guestMode
+                ? null
+                : FavoritesService.watchIsFavorite(
+                    FavoriteType.article,
+                    article.id,
                   ),
-                  SliverToBoxAdapter(
-                    child: _readingShell(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
-                        child: ArticleDetailMetaCard(
-                          article: article,
-                          categoryColor: color,
-                          liked: liked,
-                          readingMinutes: article.estimatedReadingMinutes,
-                          onReadingOptions: () => _showReadingOptions(context),
-                          onLike: widget.guestMode
-                              ? _promptGuestSignIn
-                              : () => ArticleService.toggleLike(article.id),
-                          favoriteButton: widget.guestMode
-                              ? const SizedBox.shrink()
-                              : _favoriteChip(article, color),
-                        ),
-                      ),
-                    ),
-                  ),
-                  SliverToBoxAdapter(
-                    child: _readingShell(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          20,
-                          22,
-                          20,
-                          28 + MediaQuery.paddingOf(context).bottom,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if ((article.videoUrl ?? '').isNotEmpty)
-                              ArticleVideoLink(
-                                url: article.videoUrl!,
-                                onOpen: (url) async {
-                                  final u = Uri.tryParse(url);
-                                  if (u != null && await canLaunchUrl(u)) {
-                                    await launchUrl(
-                                      u,
-                                      mode: LaunchMode.externalApplication,
-                                    );
-                                  }
-                                },
-                              ),
-                            if (article.hasDisplayableContentHtml &&
-                                article.contentHtml != null)
-                              ArticleContentCard(
-                                children: [
-                                  RepaintBoundary(
-                                    child: Html(
-                                      data: wixArticleHtmlForDisplay(
-                                        article.contentHtml!,
-                                      ),
-                                      shrinkWrap: true,
-                                      extensions: wixArticleHtmlExtensions(),
-                                      onLinkTap: (url, attributes, element) async {
-                                        if (url == null || url.isEmpty) return;
-                                        final u = Uri.tryParse(url);
-                                        if (u != null && await canLaunchUrl(u)) {
-                                          await launchUrl(
-                                            u,
-                                            mode: LaunchMode.externalApplication,
-                                          );
-                                        }
-                                      },
-                                      style: _wixArticleHtmlStyles(_fontSize),
-                                    ),
-                                  ),
-                                ],
-                              )
-                            else
-                              ArticleContentCard(
-                                children: _buildContent(article.content),
-                              ),
-                            if (article.galleryImages.isNotEmpty)
-                              ArticleGalleryStrip(urls: article.galleryImages),
-                            const SizedBox(height: 28),
-                            ArticleDetailShareBar(
-                              onShare: () => _shareArticle(article),
-                              onOpenSite: article.hasOpenableWixArticleUrl
-                                  ? () => _openWixSite(article.wixUrl!)
-                                  : null,
-                            ),
-                            const SizedBox(height: 28),
-                            const ArticleDetailSectionTitle(
-                              title: 'À lire aussi',
-                            ),
-                            const SizedBox(height: 14),
-                            _relatedArticles(article),
-                            const SizedBox(height: 32),
-                            _ArticleCommentsSection(
-                              article: article,
-                              commentCtrl: _commentCtrl,
-                              sending: _sendingComment,
-                              onSubmit: () => _submitComment(article),
-                              guestMode: widget.guestMode,
-                              onRequestSignIn: widget.onRequestSignIn,
-                              onGuestAuthOptions: widget.guestMode
-                                  ? _promptGuestSignIn
-                                  : null,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              Positioned(
-                top: progressTop,
-                left: 0,
-                right: 0,
-                child: ArticleReadingProgressBar(progress: _readProgress),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// Cover de fiche : la photo reste au repli, pas d’aplat vert.
-class _ArticleCoverFlexibleSpace extends StatelessWidget {
-  final String? imageUrl;
-
-  const _ArticleCoverFlexibleSpace({
-    required this.imageUrl,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final settings = context
-            .dependOnInheritedWidgetOfExactType<FlexibleSpaceBarSettings>();
-        final maxExtent = settings?.maxExtent ?? constraints.maxHeight;
-        final minExtent = settings?.minExtent ?? constraints.maxHeight;
-        final current = settings?.currentExtent ?? constraints.maxHeight;
-        final delta = maxExtent - minExtent;
-        final t = delta <= 0
-            ? 0.0
-            : (1 - (current - minExtent) / delta).clamp(0.0, 1.0);
-        final alignment = Alignment.lerp(
-          const Alignment(0, -0.18),
-          const Alignment(0, -1),
-          t,
-        )!;
-        final veil = 0.22 + 0.42 * t;
-
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            const ColoredBox(color: Color(0xFF151515)),
-            if (imageUrl != null && imageUrl!.isNotEmpty)
-              Image.network(
-                imageUrl!,
-                fit: BoxFit.cover,
-                alignment: alignment,
-                gaplessPlayback: true,
-                cacheWidth: articleImageCacheWidth(
-                  context,
-                  MediaQuery.sizeOf(context).width,
+            builder: (context, favSnap) {
+              return ArticleDetailView(
+                article: article,
+                scrollController: _articleScrollController,
+                readProgress: _readProgress,
+                fontSize: _fontSize,
+                liked: liked,
+                isFavorite: favSnap.data ?? false,
+                showFavorite: !widget.guestMode,
+                onBack: () => Navigator.pop(context),
+                onShare: () => _shareArticle(article),
+                onLike: widget.guestMode
+                    ? _promptGuestSignIn
+                    : () => ArticleService.toggleLike(article.id),
+                onFavorite:
+                    widget.guestMode ? null : () => _toggleFavorite(article),
+                onReadingOptions: () => _showReadingOptions(context),
+                onEdit: _canEdit ? () => _openEditor(article) : null,
+                onOpenSite: article.hasOpenableWixArticleUrl
+                    ? () => _openWixSite(article.wixUrl!)
+                    : null,
+                partnerBanner: const DonationBanner(
+                  slot: SoutenezDvcrBannerSlot.articles,
                 ),
-                filterQuality: FilterQuality.medium,
-                errorBuilder: (_, __, ___) => const ColoredBox(
-                  color: Color(0xFF151515),
-                ),
-              )
-            else
-              const ColoredBox(color: Color(0xFF151515)),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: veil),
-                    Colors.black.withValues(alpha: 0.08 + 0.35 * t),
-                    Colors.black.withValues(alpha: 0.55 + 0.25 * t),
+                footer: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const ArticleDetailSectionTitle(title: 'À lire aussi'),
+                    const SizedBox(height: 14),
+                    _relatedArticles(article),
+                    const SizedBox(height: 32),
+                    _ArticleCommentsSection(
+                      article: article,
+                      commentCtrl: _commentCtrl,
+                      sending: _sendingComment,
+                      onSubmit: () => _submitComment(article),
+                      guestMode: widget.guestMode,
+                      onRequestSignIn: widget.onRequestSignIn,
+                      onGuestAuthOptions:
+                          widget.guestMode ? _promptGuestSignIn : null,
+                    ),
                   ],
-                  stops: const [0.0, 0.45, 1.0],
                 ),
-              ),
-            ),
-          ],
+              );
+            },
+          ),
         );
       },
     );
@@ -1593,9 +982,9 @@ class _ArticleCommentsSection extends StatelessWidget {
           stream: user == null
               ? null
               : FirebaseFirestore.instance
-                    .collection('users')
-                    .doc(user.uid)
-                    .snapshots(),
+                  .collection('users')
+                  .doc(user.uid)
+                  .snapshots(),
           builder: (context, userSnap) {
             final roles = UserService.parseRolesFromData(userSnap.data?.data());
             final canModerate = UserService.canModerateArticleComments(roles);
@@ -1627,8 +1016,7 @@ class _ArticleCommentsSection extends StatelessWidget {
                 return Column(
                   children: comments.map((comment) {
                     final uid = (comment['uid'] as String? ?? '').trim();
-                    final canDelete =
-                        canModerate ||
+                    final canDelete = canModerate ||
                         (currentUid.isNotEmpty && uid == currentUid);
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 10),
@@ -1688,8 +1076,8 @@ class _ArticleCommentTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      (comment['displayName'] as String?
-                          ?? UserRole.teamDvcr.displayName)
+                      (comment['displayName'] as String? ??
+                              UserRole.teamDvcr.displayName)
                           .trim(),
                       style: GoogleFonts.inter(
                         fontSize: 12,
@@ -1750,4 +1138,3 @@ class _ArticleCommentTile extends StatelessWidget {
     );
   }
 }
-

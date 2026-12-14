@@ -11,14 +11,16 @@ class _HomeResultCard extends StatelessWidget {
     this.onReplay,
   });
 
+  /// Photo 178 + barre ~37 + filets ; marge pour l’ombre du papier.
+  static const double railHeight = 236;
+
   @override
   Widget build(BuildContext context) {
     final resultAccent = _cssaResultAccent(match);
     final resultLabel = _cssaResultLabel(match);
 
     return Container(
-      margin: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-      decoration: HomeTheme.paper(),
+      decoration: HomeTheme.paper(radius: HomeShelfStyle.radius),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,

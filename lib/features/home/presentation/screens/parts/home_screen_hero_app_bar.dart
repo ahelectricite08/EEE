@@ -8,12 +8,10 @@ int _homeHeroCacheWidth(BuildContext context) {
 }
 
 mixin _HomeScreenHeroAppBarMixin on _HomeScreenController {
-  double _homeHeroBodyHeight(List<Map<String, dynamic>> heroEvents) {
-    if (_isLive) {
-      return heroEvents.isNotEmpty ? 248 : 212;
-    }
-    if (_isEmissionLive) return 192;
-    return 176;
+  /// Bandeau DVCR court, y compris en direct : le match vit dans « À l’affiche ».
+  double _homeHeroBodyHeight() {
+    if (_isEmissionLive && !_isLive) return 192;
+    return 136;
   }
 
   Future<void> _onHeroBackgroundTap() async {
@@ -82,7 +80,7 @@ mixin _HomeScreenHeroAppBarMixin on _HomeScreenController {
     );
   }
 
-  Widget _buildHeroFlexibleSpace(List<Map<String, dynamic>> heroEvents) {
+  Widget _buildHeroFlexibleSpace() {
     return LayoutBuilder(
       builder: (context, constraints) {
         final settings = context
@@ -102,14 +100,11 @@ mixin _HomeScreenHeroAppBarMixin on _HomeScreenController {
         )!;
 
         final veilTop = 0.30 + 0.32 * t;
-        final veilMid = _isLive ? 0.08 + 0.40 * t : 0.06 + 0.42 * t;
-        final veilLow = _isLive ? 0.58 + 0.20 * t : 0.52 + 0.22 * t;
-        final veilBottom = _isLive ? 0.80 : 0.70;
-
-        // Live : le score / buteurs restent plus longtemps. Default : fade type TV.
-        final lockupOpacity = _isLive
-            ? (1 - t * 1.05).clamp(0.0, 1.0)
-            : (1 - t * 1.7).clamp(0.0, 1.0);
+        final veilMid = 0.06 + 0.42 * t;
+        final veilLow = 0.52 + 0.22 * t;
+        const veilBottom = 0.70;
+        final lockupOpacity = (1 - t * 1.7).clamp(0.0, 1.0);
+        final emissionOnly = _isEmissionLive && !_isLive;
 
         return GestureDetector(
           onTap: _onHeroBackgroundTap,
@@ -137,7 +132,7 @@ mixin _HomeScreenHeroAppBarMixin on _HomeScreenController {
                   ),
                 ),
               ),
-              if (!_isLive && !_isEmissionLive)
+              if (!emissionOnly)
                 Positioned(
                   top: -8,
                   right: -24,
@@ -160,11 +155,9 @@ mixin _HomeScreenHeroAppBarMixin on _HomeScreenController {
                   right: HomeTheme.gutter - 4,
                   child: Opacity(
                     opacity: lockupOpacity,
-                    child: _isLive
-                        ? _buildLiveHeroContent(heroEvents)
-                        : _isEmissionLive
-                            ? _buildEmissionHeroContent()
-                            : _buildDefaultHeroContent(),
+                    child: emissionOnly
+                        ? _buildEmissionHeroContent()
+                        : _buildDefaultHeroContent(),
                   ),
                 ),
             ],
@@ -178,14 +171,13 @@ mixin _HomeScreenHeroAppBarMixin on _HomeScreenController {
   SliverAppBar _buildAppBarWithHero() {
     final session = ref.watch(authSessionProvider).asData?.value;
     final signedIn = session != null;
-    final heroEvents = _heroPreviewEvents();
     final topPad = MediaQuery.paddingOf(context).top;
     const toolbarH = 48.0;
     const stripeH = HomeTheme.stripeHeight;
 
     return SliverAppBar(
       pinned: true,
-      expandedHeight: topPad + toolbarH + _homeHeroBodyHeight(heroEvents) + stripeH,
+      expandedHeight: topPad + toolbarH + _homeHeroBodyHeight() + stripeH,
       stretch: false,
       automaticallyImplyLeading: false,
       leadingWidth: 0,
@@ -225,15 +217,6 @@ mixin _HomeScreenHeroAppBarMixin on _HomeScreenController {
                 ),
               ),
             ],
-            if (_isLive &&
-                _liveTeam1.isNotEmpty &&
-                _liveTeam2.isNotEmpty) ...[
-              const SizedBox(width: 8),
-              _HomeCollapsedLiveScore(
-                scoreHome: _scoreHome,
-                scoreAway: _scoreAway,
-              ),
-            ],
           ],
         ),
       ),
@@ -270,9 +253,17 @@ mixin _HomeScreenHeroAppBarMixin on _HomeScreenController {
                   : Icons.person_rounded,
               onTap: () async {
                 if (!signedIn) {
-                  await Navigator.push(
+                  await showGuestConnectSheet(
                     context,
-                    MaterialPageRoute(builder: (_) => const AuthLockScreen()),
+                    kicker: 'PROFIL',
+                    title: 'Connecte-toi',
+                    body:
+                        'Ton profil, tes alertes, ton équipe favorite et l’adhésion au club.',
+                    primaryLabel: 'CRÉER UN COMPTE',
+                    onPrimary: () => Navigator.of(context).pushNamed('/register'),
+                    secondaryLabel: 'SE CONNECTER',
+                    onSecondary: () => Navigator.of(context).pushNamed('/login'),
+                    footnote: 'Les actus restent lisibles sans compte.',
                   );
                 } else {
                   await Navigator.push(
@@ -293,7 +284,7 @@ mixin _HomeScreenHeroAppBarMixin on _HomeScreenController {
       flexibleSpace: Stack(
         fit: StackFit.expand,
         children: [
-          _buildHeroFlexibleSpace(heroEvents),
+          _buildHeroFlexibleSpace(),
           const Positioned(
             bottom: 0,
             left: 0,

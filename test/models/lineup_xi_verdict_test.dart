@@ -41,10 +41,9 @@ MatchLineups _lineups({
 }
 
 void main() {
-  test('XI probable lock window stays 60 h', () {
-    expect(LineupPrediction.lockBeforeKickoff, const Duration(hours: 60));
-    expect(LineupPrediction.lockBeforeKickoff, const Duration(days: 2, hours: 12));
-    expect(LineupPrediction.lockWindowLabel, '2 j 12 h avant le match');
+  test('XI probable lock window is 24 h', () {
+    expect(LineupPrediction.lockBeforeKickoff, const Duration(hours: 24));
+    expect(LineupPrediction.lockWindowLabel, '24 h avant le match');
   });
 
   test('compte à rebours jusqu’au verrou, pas le libellé fixe 2 j 12 h', () {
@@ -191,7 +190,7 @@ void main() {
     expect(ten.scoreCaption, '10/11 joueurs · +2 pts');
   });
 
-  test('sans XI probable : copy 60 h Sedan-only, pas d’adversaire', () {
+  test('sans XI probable : copy Sedan-only, pas d’adversaire', () {
     final empty = LineupXiVerdict.resolve(
       prediction: null,
       officialSedanStarters: _names('Sedan'),

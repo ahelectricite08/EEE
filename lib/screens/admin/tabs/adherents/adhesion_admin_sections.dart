@@ -2,11 +2,14 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 
 import '../../../../firebase_options.dart';
 import '../../../../services/helloasso_adhesion_service.dart';
+import '../../../../utils/pick_image_bytes.dart';
 import '../../../../widgets/adhesion_banner.dart';
 import '../../../../widgets/adhesion_splash.dart';
+import '../../../../widgets/dvcr_network_image.dart';
 import '../../admin_form_widgets.dart';
 import '../../admin_palette.dart';
 import '../../admin_module_colors.dart';
@@ -406,10 +409,15 @@ class _AdhesionSplashAdminSectionState extends State<AdhesionSplashAdminSection>
   final _imageUrlCtrl = TextEditingController();
   final _countCtrl = TextEditingController();
   final _countLabelCtrl = TextEditingController();
+  final _partnerCtrl = TextEditingController();
+  final _fmt = DateFormat('dd/MM/yyyy HH:mm');
 
   bool _splashEnabled = false;
+  bool _photoOnly = false;
   bool _loading = true;
   bool _saving = false;
+  bool _uploading = false;
+  String? _error;
   HelloAssoAdhesionConfig _current = HelloAssoAdhesionConfig.defaults;
 
   @override
@@ -427,12 +435,14 @@ class _AdhesionSplashAdminSectionState extends State<AdhesionSplashAdminSection>
 
   void _applyConfig(HelloAssoAdhesionConfig cfg) {
     _splashEnabled = cfg.splashEnabled;
+    _photoOnly = cfg.splashPhotoOnly;
     _syncCtrl(_titleCtrl, cfg.splashTitle);
     _syncCtrl(_subtitleCtrl, cfg.splashSubtitle);
     _syncCtrl(_ctaCtrl, cfg.splashCtaLabel);
     _syncCtrl(_imageUrlCtrl, cfg.splashImageUrl);
     _syncCtrl(_countCtrl, cfg.memberCount.toString());
     _syncCtrl(_countLabelCtrl, cfg.memberCountLabel);
+    _syncCtrl(_partnerCtrl, cfg.splashPartnerName);
   }
 
   void _syncCtrl(TextEditingController c, String v) {
@@ -443,13 +453,123 @@ class _AdhesionSplashAdminSectionState extends State<AdhesionSplashAdminSection>
     final count = int.tryParse(_countCtrl.text.trim()) ?? 0;
     return _current.copyWith(
       splashEnabled: _splashEnabled,
+      splashPhotoOnly: _photoOnly,
       splashTitle: _titleCtrl.text.trim(),
       splashSubtitle: _subtitleCtrl.text.trim(),
       splashCtaLabel: _ctaCtrl.text.trim(),
       splashImageUrl: _imageUrlCtrl.text.trim(),
+      splashPartnerName: _partnerCtrl.text.trim(),
       memberCount: count < 0 ? 0 : count,
       memberCountLabel: _countLabelCtrl.text.trim(),
     );
+  }
+
+  String _errorLabel(Object e) {
+    if (e is StateError) {
+      return switch (e.message) {
+        'splash_too_large' => 'Fichier trop lourd (1,5 Mo max).',
+        'splash_format' => 'Format refusé — PNG, JPG ou WebP.',
+        'splash_empty' => 'Fichier vide — réessaie.',
+        'not_authenticated' => 'Connecte-toi pour uploader.',
+        _ => 'Erreur : $e',
+      };
+    }
+    return 'Erreur : $e';
+  }
+
+  Future<void> _persist(HelloAssoAdhesionConfig next) async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await HelloAssoAdhesionService.instance.saveConfig(next);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = _errorLabel(e));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _runDays(int days) async {
+    final now = DateTime.now();
+    await _persist(
+      _buildFromForm().copyWith(
+        splashPhotoOnly: true,
+        splashPartnerStartsAt: now,
+        splashPartnerEndsAt: now.add(Duration(days: days)),
+      ),
+    );
+  }
+
+  Future<void> _pickEnd() async {
+    final initial = _current.splashPartnerEndsAt?.toLocal() ??
+        DateTime.now().add(const Duration(days: 15));
+    final day = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime.now().subtract(const Duration(days: 1)),
+      lastDate: DateTime.now().add(const Duration(days: 400)),
+    );
+    if (day == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(initial),
+    );
+    if (!mounted) return;
+    final end = DateTime(
+      day.year,
+      day.month,
+      day.day,
+      time?.hour ?? 23,
+      time?.minute ?? 59,
+    );
+    await _persist(
+      _buildFromForm().copyWith(
+        splashPhotoOnly: true,
+        splashPartnerStartsAt:
+            _current.splashPartnerStartsAt ?? DateTime.now(),
+        splashPartnerEndsAt: end,
+      ),
+    );
+  }
+
+  Future<void> _upload() async {
+    if (_uploading) return;
+    late final PickedImageBytes picked;
+    try {
+      final result = await pickImageBytes(
+        allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp'],
+      );
+      if (result == null) return;
+      picked = result;
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = _errorLabel(e));
+      return;
+    }
+    if (picked.bytes.length > HelloAssoAdhesionConfig.splashMaxFileBytes) {
+      setState(() => _error = 'Fichier trop lourd (1,5 Mo max).');
+      return;
+    }
+    setState(() {
+      _uploading = true;
+      _error = null;
+    });
+    try {
+      await HelloAssoAdhesionService.instance.saveConfig(_buildFromForm());
+      await HelloAssoAdhesionService.instance.uploadSplashPhoto(
+        bytes: picked.bytes,
+        extension: picked.extension,
+        originalName: picked.name,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = _errorLabel(e));
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
   }
 
   Future<void> _save() async {
@@ -492,6 +612,7 @@ class _AdhesionSplashAdminSectionState extends State<AdhesionSplashAdminSection>
     _imageUrlCtrl.dispose();
     _countCtrl.dispose();
     _countLabelCtrl.dispose();
+    _partnerCtrl.dispose();
     super.dispose();
   }
 
@@ -532,10 +653,11 @@ class _AdhesionSplashAdminSectionState extends State<AdhesionSplashAdminSection>
               ),
               const SizedBox(height: 4),
               Text(
-                'Plein écran à chaque ouverture d’app. Indépendant du bandeau. '
-                'Les utilisateurs peuvent seulement « Plus tard » (jamais « ne plus afficher »). '
-                'Masqué automatiquement après la fin de campagne d’adhésion, '
-                'et jamais affiché aux adhérents actifs.',
+                'Plein écran après le camion DVCR. Indépendant du bandeau. '
+                'Par défaut : photo du camion + textes adhésion. '
+                'Tu peux remplacer par une photo partenaire, sans rien écrire, 7 / 15 / 30 jours. '
+                'Les utilisateurs ferment avec « Plus tard ». '
+                'L’adhésion HelloAsso est masquée aux adhérents actifs ; la pub photo s’affiche pour tout le monde.',
                 style: GoogleFonts.inter(fontSize: 11, color: adminGrey),
               ),
               const SizedBox(height: 10),
@@ -553,7 +675,9 @@ class _AdhesionSplashAdminSectionState extends State<AdhesionSplashAdminSection>
                 activeThumbColor: AdminModuleColors.communaute,
                 onChanged: (v) => setState(() => _splashEnabled = v),
               ),
-              if (_splashEnabled && !_current.isAdhesionCampaignOpen()) ...[
+              if (_splashEnabled &&
+                  !_photoOnly &&
+                  !_current.isAdhesionCampaignOpen()) ...[
                 const SizedBox(height: 6),
                 Text(
                   'La campagne d’adhésion est close : l’écran d’ouverture ne s’affichera pas, même avec le switch activé.',
@@ -564,7 +688,9 @@ class _AdhesionSplashAdminSectionState extends State<AdhesionSplashAdminSection>
                   ),
                 ),
               ],
-              if (_splashEnabled && _current.helloAssoUrl.trim().isEmpty) ...[
+              if (_splashEnabled &&
+                  !_photoOnly &&
+                  _current.helloAssoUrl.trim().isEmpty) ...[
                 const SizedBox(height: 6),
                 Text(
                   'Renseigne l’URL HelloAsso dans la section bandeau (lien partagé).',
@@ -591,12 +717,227 @@ class _AdhesionSplashAdminSectionState extends State<AdhesionSplashAdminSection>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Contenu de l’écran',
+                'Pub photo (partenaires)',
                 style: GoogleFonts.inter(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: adminTextPrimary,
                 ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Tu n’écris rien : la photo remplace le camion et tous les textes. '
+                'À la fin des 15 jours, le splash adhésion camion revient.',
+                style: GoogleFonts.inter(fontSize: 11, color: adminGrey),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  AdminStatusChip(
+                    label: preview.isPartnerPhotoSplashActive()
+                        ? 'EN COURS'
+                        : 'OFF',
+                    color: preview.isPartnerPhotoSplashActive()
+                        ? adminGreen
+                        : adminGrey,
+                  ),
+                  if (_current.splashPartnerEndsAt != null) ...[
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'jusqu’au ${_fmt.format(_current.splashPartnerEndsAt!.toLocal())}',
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          color: adminGrey,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  'Photo seule — tu n’écris rien',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: adminTextPrimary,
+                  ),
+                ),
+                subtitle: Text(
+                  _current.hasSplashPhoto
+                      ? 'Les gens voient uniquement cette photo.'
+                      : 'Importe une photo d’abord.',
+                  style: GoogleFonts.inter(fontSize: 11, color: adminGrey),
+                ),
+                value: _photoOnly,
+                activeThumbColor: AdminModuleColors.communaute,
+                onChanged: _saving
+                    ? null
+                    : (v) {
+                        setState(() => _photoOnly = v);
+                        _persist(_buildFromForm().copyWith(splashPhotoOnly: v));
+                      },
+              ),
+              AdminField(
+                ctrl: _partnerCtrl,
+                label: 'Partenaire (interne, pas affiché)',
+                hint: 'Ex. Boulangerie Dupont',
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Durée de la pub',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: adminTextPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  AdminFilterBtn(
+                    label: '7 jours',
+                    selected: false,
+                    onTap: _saving ? () {} : () => _runDays(7),
+                  ),
+                  AdminFilterBtn(
+                    label: '15 jours',
+                    selected: false,
+                    onTap: _saving ? () {} : () => _runDays(15),
+                  ),
+                  AdminFilterBtn(
+                    label: '30 jours',
+                    selected: false,
+                    onTap: _saving ? () {} : () => _runDays(30),
+                  ),
+                  AdminFilterBtn(
+                    label: 'Date de fin…',
+                    selected: false,
+                    onTap: _saving ? () {} : () => _pickEnd(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Photo — portrait 1080×1920, JPG, 1,5 Mo max. '
+                'Sans photo = le camion DVCR.',
+                style: GoogleFonts.inter(fontSize: 11, color: adminGrey),
+              ),
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: SizedBox(
+                  width: 180,
+                  child: AspectRatio(
+                    aspectRatio: 9 / 16,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: adminBg,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: adminBorder),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(9),
+                        child: _current.hasSplashPhoto
+                            ? DvcrNetworkImage(
+                                _current.splashImageUrl,
+                                fit: BoxFit.cover,
+                                cacheWidth: 360,
+                              )
+                            : Center(
+                                child: Text(
+                                  'Camion DVCR',
+                                  textAlign: TextAlign.center,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 12,
+                                    color: adminGrey,
+                                  ),
+                                ),
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  FilledButton.icon(
+                    onPressed: _uploading ? null : _upload,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AdminModuleColors.communaute,
+                      foregroundColor: Colors.black,
+                    ),
+                    icon: _uploading
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.black,
+                            ),
+                          )
+                        : const Icon(Icons.upload_rounded, size: 18),
+                    label: Text(
+                      _current.hasSplashPhoto
+                          ? 'Remplacer la photo'
+                          : 'Importer la photo',
+                      style: GoogleFonts.inter(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  if (_current.hasSplashPhoto) ...[
+                    const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: _saving
+                          ? null
+                          : () => HelloAssoAdhesionService.instance
+                              .clearSplashPhoto(),
+                      child: Text(
+                        'Remettre le camion',
+                        style: GoogleFonts.inter(color: adminRed),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  style: GoogleFonts.inter(fontSize: 12, color: adminRed),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: adminCard,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: adminBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Contenu de l’écran (camion)',
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: adminTextPrimary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Textes sur le camion DVCR. Invisibles pendant une pub photo partenaire.',
+                style: GoogleFonts.inter(fontSize: 11, color: adminGrey),
               ),
               const SizedBox(height: 10),
               AdminField(ctrl: _titleCtrl, label: 'Titre'),

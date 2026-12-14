@@ -4,7 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../models/user_role.dart';
 
 export '../models/user_role.dart'
-    show UserRole, UserRoleExtension, kUserRolePriority;
+    show UserRole, UserRoleExtension, kUserRolePriority, canManageBenevoleDesk;
 
 /// Service de gestion des utilisateurs et rôles
 class UserService {

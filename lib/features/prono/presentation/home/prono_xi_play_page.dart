@@ -30,7 +30,7 @@ class PronoXiPlayPage extends StatelessWidget {
             context: context,
             title: 'XI probable',
             subtitle: '${match.team1} · ${match.team2}',
-            kicker: 'Arène',
+            kicker: 'Équipe première',
             pageAccent: _pageAccent,
           ),
           body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(

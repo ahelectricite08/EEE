@@ -320,6 +320,7 @@ exports.tvApi = onRequest({ cors: true, region: 'europe-west1', memory: '512MiB'
   }
 
   res.set('Access-Control-Allow-Origin', '*');
+  res.set('Cache-Control', 'public, max-age=15, s-maxage=30, stale-while-revalidate=60');
   const db = getFirestore();
 
   try {
@@ -341,14 +342,17 @@ exports.tvApi = onRequest({ cors: true, region: 'europe-west1', memory: '512MiB'
       return;
     }
 
-    const [tvLoaded, liveSnap, nextSedan] = await Promise.all([
+    const [tvLoaded, liveSnap, tvBroadcastSnap, nextSedan] = await Promise.all([
       _loadTvConfig(db),
       db.collection('live').doc('current').get(),
+      db.collection('live').doc('tv_broadcast').get(),
       _loadNextSedanMatch(db),
     ]);
 
     const tv = tvLoaded.data;
     const live = liveSnap.exists ? liveSnap.data() : null;
+    const tvBroadcast = tvBroadcastSnap.exists ? (tvBroadcastSnap.data() || {}) : null;
+    const tvOnlyOn = !!(tvBroadcast && tvBroadcast.on !== false);
     const team1 = (live?.team1 ?? '').toString().trim();
     const team2 = (live?.team2 ?? '').toString().trim();
     // Priorité = calendrier Sedan (comme accueil mobile) ; secours = tv/config admin
@@ -357,11 +361,13 @@ exports.tvApi = onRequest({ cors: true, region: 'europe-west1', memory: '512MiB'
     const youtubeLiveTitle = (live?.youtubeLiveTitle ?? '').toString().trim();
     const youtubeLiveResolveStatus = (live?.youtubeLiveResolveStatus ?? '').toString().trim();
     const youtubeLiveResolveFailed = live?.youtubeLiveResolveFailed === true;
+    const tvTitle = String(tvBroadcast?.title || '').trim()
+      || [tvBroadcast?.team1, tvBroadcast?.team2].filter(Boolean).join(' — ');
     const liveTitle =
       youtubeLiveTitle ||
       (team1 && team2
         ? `${team1} — ${team2}`
-        : (nextLive?.matchup || '').trim() || (live?.url ?? 'En direct'));
+        : tvTitle || (nextLive?.matchup || '').trim() || (live?.url ?? 'En direct'));
 
     let catalogMode = 'skipped';
     let videos = [];
@@ -424,7 +430,7 @@ exports.tvApi = onRequest({ cors: true, region: 'europe-west1', memory: '512MiB'
       // Champs plats (app Android TV)
       streamPlaybackUrl,
       tvEnabled,
-      isLive: liveSnap.exists,
+      isLive: liveSnap.exists || tvOnlyOn,
       liveTitle,
       liveViewers,
       youtubeLiveVideoId,
@@ -444,7 +450,7 @@ exports.tvApi = onRequest({ cors: true, region: 'europe-west1', memory: '512MiB'
         configSource: tvLoaded.source,
       },
       live: {
-        isLive: liveSnap.exists,
+        isLive: liveSnap.exists || tvOnlyOn,
         title: liveTitle,
         matchId: (live?.matchId ?? '').toString(),
         viewers: liveViewers,

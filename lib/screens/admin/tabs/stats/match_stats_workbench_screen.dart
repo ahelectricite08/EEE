@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../models/match_stats_schema.dart';
 import '../../../../services/match_stats_sheet_service.dart';
+import '../../../../widgets/live_stats_sheet.dart';
 import '../../admin_annex_scaffold.dart';
 import '../../admin_module_colors.dart';
 import '../../admin_palette.dart';
@@ -164,7 +165,7 @@ class _MatchStatsWorkbenchScreenState extends State<MatchStatsWorkbenchScreen> {
                               ),
                               decoration: BoxDecoration(
                                 color: AdminModuleColors.apresMatch.withAlpha(22),
-                                borderRadius: BorderRadius.circular(4),
+                                borderRadius: BorderRadius.circular(20),
                                 border: Border.all(
                                   color: AdminModuleColors.apresMatch.withAlpha(80),
                                 ),
@@ -197,6 +198,24 @@ class _MatchStatsWorkbenchScreenState extends State<MatchStatsWorkbenchScreen> {
                     ),
                   ),
                   const SliverToBoxAdapter(child: SizedBox(height: 10)),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      child: FilledButton.icon(
+                        onPressed: () => showLiveStatsBottomSheet(context),
+                        icon: const Icon(Icons.sports_rounded, size: 18),
+                        label: const Text('Feuille en direct — stats et compo'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AdminModuleColors.live,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size.fromHeight(46),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),

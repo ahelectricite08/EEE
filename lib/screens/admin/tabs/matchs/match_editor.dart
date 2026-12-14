@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../models/match_model.dart';
 import '../../../../models/match_stats_schema.dart';
 import '../../../../models/benevole_posts.dart';
 import '../../../../services/match_stats_sheet_service.dart';
 import '../../../../services/season_config_service.dart';
 import '../../../../utils/match_competition.dart';
+import '../../../../utils/youtube_parser.dart';
 import '../../admin_palette.dart';
 import '../../admin_form_widgets.dart';
 import '../../admin_module_colors.dart';
@@ -17,6 +19,7 @@ import '../../admin_navigation.dart';
 import '../../admin_components.dart';
 import '../../widgets/match_admin_context_banner.dart';
 import 'first_scorer_override_editor.dart';
+import 'staff_match_score.dart';
 
 /// Ligne de stat personnalisée
 class _CustStat {
@@ -46,6 +49,7 @@ class MatchEditorScreen extends StatefulWidget {
 class _MatchEditorScreenState extends State<MatchEditorScreen> {
   late final TextEditingController _team1, _team2, _logo1, _logo2;
   late final TextEditingController _score1, _score2, _replay, _stadiumImage;
+  late final TextEditingController _youtubeUrl;
   late final TextEditingController _ville, _lieu, _adresse;
   late final TextEditingController _rank1, _rank2, _form1, _form2;
   late final TextEditingController _pos1, _pos2, _tirs1, _tirs2;
@@ -109,6 +113,9 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
     _score1 = TextEditingController(text: d?['score1']?.toString() ?? '');
     _score2 = TextEditingController(text: d?['score2']?.toString() ?? '');
     _replay = TextEditingController(text: d?['replayVideoId'] ?? '');
+    _youtubeUrl = TextEditingController(
+      text: (d?['youtubeUrl'] ?? '').toString(),
+    );
     _stadiumImage = TextEditingController(text: d?['stadiumImageUrl'] ?? '');
     _ville = TextEditingController(
       text: (d?['ville'] ?? d?['city'] ?? '').toString(),
@@ -318,11 +325,13 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
     _clearGoalsAndSubs();
     for (final e in parsedEvents) {
       final type = (e['type'] as String? ?? '').trim().toLowerCase();
-      if (type == 'goal') {
+      if (type == 'goal' || type == 'own_goal') {
         _goals.add({
           'player': TextEditingController(text: e['player']?.toString() ?? ''),
           'minute': TextEditingController(text: e['minute']?.toString() ?? ''),
           'team': TextEditingController(text: e['team']?.toString() ?? ''),
+          if (type == 'own_goal')
+            'type': TextEditingController(text: 'own_goal'),
         });
       } else if (type == 'yellow') {
         _yellowCards.add({
@@ -378,12 +387,23 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
   void _applyFactsFromMap(Map<String, dynamic> d) {
     _applyingRemoteFacts = true;
     try {
-      final resolved = MatchStatsSchema.resolveMatchScores(
-        d,
-        events: MatchStatsSchema.eventsFromMatchDoc(d),
+      final storedHome = MatchModel.parseScoreField(
+        d['score1'] ?? d['homeScore'] ?? d['scoreHome'],
       );
-      _score1.text = '${resolved.home}';
-      _score2.text = '${resolved.away}';
+      final storedAway = MatchModel.parseScoreField(
+        d['score2'] ?? d['awayScore'] ?? d['scoreAway'],
+      );
+      if (storedHome != null && storedAway != null) {
+        _score1.text = '$storedHome';
+        _score2.text = '$storedAway';
+      } else {
+        final resolved = MatchStatsSchema.resolveMatchScores(
+          d,
+          events: MatchStatsSchema.eventsFromMatchDoc(d),
+        );
+        _score1.text = '${resolved.home}';
+        _score2.text = '${resolved.away}';
+      }
       _loadEventsIntoForm(MatchStatsSchema.eventsFromMatchDoc(d));
     } finally {
       _applyingRemoteFacts = false;
@@ -393,7 +413,8 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
   @override
   void dispose() {
     for (final ctrl in [
-      _team1, _team2, _logo1, _logo2, _score1, _score2, _replay, _stadiumImage,
+      _team1, _team2, _logo1, _logo2, _score1, _score2, _replay, _youtubeUrl,
+      _stadiumImage,
       _ville, _lieu, _adresse,
       _rank1, _rank2, _form1, _form2,
       _pos1, _pos2, _tirs1, _tirs2, _tirsCadres1, _tirsCadres2,
@@ -874,9 +895,39 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
       }
       final s1 = int.tryParse(_score1.text.trim());
       final s2 = int.tryParse(_score2.text.trim());
-      if (s1 != null) payload['score1'] = s1;
-      if (s2 != null) payload['score2'] = s2;
+      final liveScoreLocked = widget.doc != null &&
+          await officialScoreIsInDirect(widget.doc!.id);
+      if (liveScoreLocked && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Score non enregistré ici : le match est en direct.',
+              style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+            ),
+            backgroundColor: adminOrange,
+          ),
+        );
+      }
+      if (!liveScoreLocked) {
+        if (s1 != null) {
+          payload['score1'] = s1;
+          payload['scoreHome'] = s1;
+        }
+        if (s2 != null) {
+          payload['score2'] = s2;
+          payload['scoreAway'] = s2;
+        }
+        if (s1 != null && s2 != null) {
+          payload.addAll(staffMatchScorePayload(s1, s2));
+        }
+      }
       if (_replay.text.trim().isNotEmpty) payload['replayVideoId'] = _replay.text.trim();
+      final youtubeUrl = YoutubeParser.canonicalUrl(_youtubeUrl.text);
+      if (youtubeUrl != null) {
+        payload['youtubeUrl'] = youtubeUrl;
+      } else if (widget.doc != null) {
+        payload['youtubeUrl'] = FieldValue.delete();
+      }
       if (_rank1.text.trim().isNotEmpty) payload['rank1'] = int.tryParse(_rank1.text.trim()) ?? _rank1.text.trim();
       if (_rank2.text.trim().isNotEmpty) payload['rank2'] = int.tryParse(_rank2.text.trim()) ?? _rank2.text.trim();
       if (_form1.text.trim().isNotEmpty) payload['form1'] = _form1.text.trim().toUpperCase();
@@ -905,7 +956,7 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
       final goalEvents = _goals
           .where((g) => g['player']!.text.trim().isNotEmpty)
           .map((g) => {
-            'type': 'goal',
+            'type': g['type']?.text.trim() == 'own_goal' ? 'own_goal' : 'goal',
             'player': g['player']!.text.trim(),
             'minute': int.tryParse(g['minute']!.text.trim()) ?? 0,
             'team': g['team']!.text.trim(),
@@ -985,7 +1036,9 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
         matchId = ref.id;
       } else {
         final existing = widget.doc!.data() as Map<String, dynamic>?;
-        if (existing?['manual'] == true || hasPostMatchContent) {
+        if (existing?['manual'] == true ||
+            hasPostMatchContent ||
+            (!liveScoreLocked && s1 != null && s2 != null)) {
           payload['manual'] = true;
         }
         await widget.doc!.reference.update(payload);
@@ -1236,6 +1289,23 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
                   ],
                 ),
               ),
+              const SizedBox(height: 12),
+              AdminField(
+                ctrl: _youtubeUrl,
+                label: 'Lien YouTube du direct',
+                hint: 'URL complète ou ID vidéo',
+                keyboardType: TextInputType.url,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Utilisé par le bouton « Regarder en direct » de l’Accueil '
+                '(carte À l’affiche) quand le live n’a pas son propre lien.',
+                style: GoogleFonts.inter(
+                  fontSize: 10,
+                  height: 1.35,
+                  color: adminGrey,
+                ),
+              ),
               ],
             ),
           ),
@@ -1243,7 +1313,7 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
           AdminModuleSection(
             eyebrow: 'Planning',
             title: 'Calendrier & statut',
-            subtitle: 'Date, compétition, statut du match.',
+            subtitle: 'Date, statut, score — corrigeable à tout moment.',
             accent: accent,
             wrapInCard: false,
             child: Column(
@@ -1307,6 +1377,66 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
                     _prepPostMatchExpanded = true;
                   }
                 }),
+              ),
+              const SizedBox(height: 12),
+              if (widget.doc != null)
+                StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                  stream: FirebaseFirestore.instance
+                      .collection('live')
+                      .doc('current')
+                      .snapshots(),
+                  builder: (context, liveSnap) {
+                    final liveId =
+                        (liveSnap.data?.data()?['matchId'] ?? '').toString().trim();
+                    final locked = liveSnap.data?.exists == true &&
+                        liveId == widget.doc!.id;
+                    if (!locked) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'Match en direct : le score se saisit dans Direct. '
+                        'Un enregistrement ici ne le modifie pas.',
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          color: adminOrange,
+                          height: 1.35,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              Row(children: [
+                Expanded(
+                  child: AdminField(
+                    ctrl: _score1,
+                    label: _team1.text.trim().isEmpty
+                        ? 'Score domicile'
+                        : 'Score ${_team1.text.trim()}',
+                    keyboardType: TextInputType.number,
+                    hint: '0',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: AdminField(
+                    ctrl: _score2,
+                    label: _team2.text.trim().isEmpty
+                        ? 'Score extérieur'
+                        : 'Score ${_team2.text.trim()}',
+                    keyboardType: TextInputType.number,
+                    hint: '0',
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 8),
+              Text(
+                'Le score se change ici à tout moment, même après le live. '
+                'Enregistrer fige le résultat : la synchro FFF ne l’écrase plus.',
+                style: GoogleFonts.inter(
+                  fontSize: 11,
+                  height: 1.35,
+                  color: adminGrey,
+                ),
               ),
               const SizedBox(height: 12),
               GestureDetector(
@@ -1389,15 +1519,6 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
                 ],
               ),
             ),
-          ],
-          if (_factsCorrectionMode &&
-              (_status == 'finished' || _status == 'live')) ...[
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(child: AdminField(ctrl: _score1, label: 'Score domicile')),
-              const SizedBox(width: 8),
-              Expanded(child: AdminField(ctrl: _score2, label: 'Score extérieur')),
-            ]),
           ],
           if (_status == 'finished') ...[
             const SizedBox(height: 12),
@@ -1905,9 +2026,47 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
                       GestureDetector(
                         onTap: () => setState(() {
                           _factsTouchedByUser = true;
-                          e.value['player']!.dispose();
-                          e.value['minute']!.dispose();
-                          e.value['team']!.dispose();
+                          if (e.value['type']?.text.trim() == 'own_goal') {
+                            e.value['type']?.dispose();
+                            e.value.remove('type');
+                          } else {
+                            e.value['type'] =
+                                TextEditingController(text: 'own_goal');
+                          }
+                        }),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: e.value['type']?.text.trim() == 'own_goal'
+                                ? adminGold.withAlpha(28)
+                                : adminSurface,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: e.value['type']?.text.trim() == 'own_goal'
+                                  ? adminGold
+                                  : adminBorder,
+                            ),
+                          ),
+                          child: Text(
+                            'CSC',
+                            style: GoogleFonts.inter(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                              color: e.value['type']?.text.trim() == 'own_goal'
+                                  ? adminGold
+                                  : adminGrey,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: () => setState(() {
+                          _factsTouchedByUser = true;
+                          _disposeCardRow(e.value);
                           _goals.removeAt(e.key);
                         }),
                         child: const Icon(

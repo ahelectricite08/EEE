@@ -10,6 +10,7 @@ import '../theme/prono_theme.dart';
 import '../theme/prono_tokens.dart';
 import '../theme/prono_type.dart';
 import '../widgets/league_emblem_picker.dart';
+import '../shell/prono_v2_chrome.dart';
 import '../widgets/prono_gamified_encart.dart';
 import '../widgets/prono_tab_hero_sliver.dart';
 import '../widgets/prono_ui.dart';
@@ -54,16 +55,36 @@ class PronoSocialHubPage extends StatelessWidget {
 
   final String uid;
   final String displayName;
+  final bool embedded;
 
   const PronoSocialHubPage({
     super.key,
     required this.uid,
     required this.displayName,
+    this.embedded = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final bottomInset = PronoTokens.bottomContentInset(context);
+    if (embedded) {
+      return ListView(
+        padding: EdgeInsets.fromLTRB(20, 8, 20, bottomInset),
+        children: [
+          Text(
+            'Ton vestiaire, tes duels, tes potes.',
+            style: PronoV2Type.meta,
+          ),
+          const SizedBox(height: 16),
+          PronoSocialHubBody(
+            uid: uid,
+            displayName: displayName,
+            showTip: false,
+            v2: true,
+          ),
+        ],
+      );
+    }
 
     return CustomScrollView(
       physics: const BouncingScrollPhysics(),
@@ -107,6 +128,7 @@ class PronoSocialHubBody extends StatelessWidget {
   final String displayName;
   final bool showTip;
   final bool compact;
+  final bool v2;
 
   const PronoSocialHubBody({
     super.key,
@@ -114,6 +136,7 @@ class PronoSocialHubBody extends StatelessWidget {
     required this.displayName,
     this.showTip = true,
     this.compact = false,
+    this.v2 = false,
   });
 
   void _push(BuildContext context, Widget page) {
@@ -132,58 +155,120 @@ class PronoSocialHubBody extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showTip && !compact) ...[
+        if (showTip && !compact && !v2) ...[
           PronoGamifiedTipCard.socialArena(),
           const SizedBox(height: 22),
+        ],
+        if (v2) ...[
+          const PronoV2InkBanner(
+            kicker: 'Vestiaire',
+            title: 'Entre potes',
+            subtitle: 'Ligues, duels, amis. Le classement est en dessous.',
+          ),
+          const SizedBox(height: 18),
         ],
         PronoMyLeaguesShortcut(
           uid: uid,
           pageAccent: pageAccent,
-          padding: const EdgeInsets.only(bottom: 26),
+          quietEmpty: v2,
+          padding: const EdgeInsets.only(bottom: 18),
           onOpenLeagues: () => _push(
             context,
             PronoLeaguesPage(currentUid: uid, displayName: displayName),
           ),
         ),
-        PronoSectionHeader(
-          title: compact ? 'Entre potes' : 'Multijoueur',
-          pageAccent: pageAccent,
-        ),
+        v2
+            ? const PronoV2SectionTitle(title: 'Entre potes')
+            : PronoSectionHeader(
+                title: compact ? 'Entre potes' : 'Multijoueur',
+                pageAccent: pageAccent,
+              ),
         const SizedBox(height: 2),
-        PronoNavTile(
-          icon: Icons.shield_outlined,
-          indexLabel: '01',
-          title: 'Ligues privées',
-          subtitle: 'Crée ou rejoins une ligue entre potes.',
-          pageAccent: pageAccent,
-          onTap: () => _push(
-            context,
-            PronoLeaguesPage(currentUid: uid, displayName: displayName),
+        if (v2) ...[
+          PronoV2LinkRow(
+            icon: Icons.shield_outlined,
+            title: 'Ligues privées',
+            subtitle: 'Crée ou rejoins une ligue entre potes.',
+            onTap: () => _push(
+              context,
+              PronoLeaguesPage(currentUid: uid, displayName: displayName),
+            ),
           ),
-        ),
-        PronoNavTile(
-          icon: Icons.sports_martial_arts_rounded,
-          indexLabel: '02',
-          title: 'Duels',
-          subtitle: 'Voir tes défis. Pour en créer : Amis → Défier.',
-          pageAccent: pageAccent,
-          onTap: () => _push(
-            context,
-            PronoDuelsPage(currentUid: uid, displayName: displayName),
+          PronoV2LinkRow(
+            icon: Icons.sports_martial_arts_rounded,
+            title: 'Duels',
+            subtitle: 'Tes défis. Pour en lancer un : Amis.',
+            onTap: () => _push(
+              context,
+              PronoDuelsPage(currentUid: uid, displayName: displayName),
+            ),
           ),
-        ),
-        PronoNavTile(
-          icon: Icons.people_rounded,
-          indexLabel: '03',
-          title: 'Amis',
-          subtitle: 'Réseau pour inviter en ligue ou en duel.',
-          pageAccent: pageAccent,
-          onTap: () => _push(
-            context,
-            PronoFriendsPage(currentUid: uid, displayName: displayName),
+          PronoV2LinkRow(
+            icon: Icons.people_rounded,
+            title: 'Amis',
+            subtitle: 'Pour inviter en ligue ou en duel.',
+            onTap: () => _push(
+              context,
+              PronoFriendsPage(currentUid: uid, displayName: displayName),
+            ),
           ),
-        ),
-        if (compact) ...[
+        ] else ...[
+          PronoNavTile(
+            icon: Icons.shield_outlined,
+            indexLabel: '01',
+            title: 'Ligues privées',
+            subtitle: 'Crée ou rejoins une ligue entre potes.',
+            pageAccent: pageAccent,
+            onTap: () => _push(
+              context,
+              PronoLeaguesPage(currentUid: uid, displayName: displayName),
+            ),
+          ),
+          PronoNavTile(
+            icon: Icons.sports_martial_arts_rounded,
+            indexLabel: '02',
+            title: 'Duels',
+            subtitle: 'Voir tes défis. Pour en créer : Amis → Défier.',
+            pageAccent: pageAccent,
+            onTap: () => _push(
+              context,
+              PronoDuelsPage(currentUid: uid, displayName: displayName),
+            ),
+          ),
+          PronoNavTile(
+            icon: Icons.people_rounded,
+            indexLabel: '03',
+            title: 'Amis',
+            subtitle: 'Réseau pour inviter en ligue ou en duel.',
+            pageAccent: pageAccent,
+            onTap: () => _push(
+              context,
+              PronoFriendsPage(currentUid: uid, displayName: displayName),
+            ),
+          ),
+        ],
+        if (v2) ...[
+          const SizedBox(height: 22),
+          const PronoV2SectionTitle(title: 'Classements'),
+          PronoV2LinkRow(
+            icon: Icons.leaderboard_rounded,
+            title: 'Le peloton',
+            subtitle: 'Le classement de la saison.',
+            onTap: () => _push(
+              context,
+              PronoLeaderboardPage(currentUid: uid),
+            ),
+          ),
+          PronoV2LinkRow(
+            icon: Icons.flag_outlined,
+            title: 'Top ligues',
+            subtitle: 'Les vestiaires les plus forts.',
+            onTap: () => _push(
+              context,
+              PronoTopLeaguesPage(currentUid: uid),
+            ),
+          ),
+        ] else if (compact) ...[
           PronoNavTile(
             icon: Icons.leaderboard_rounded,
             indexLabel: '04',
@@ -261,6 +346,7 @@ class PronoMyLeaguesShortcut extends StatelessWidget {
   final PronoPageAccent pageAccent;
   final EdgeInsetsGeometry padding;
   final VoidCallback onOpenLeagues;
+  final bool quietEmpty;
 
   const PronoMyLeaguesShortcut({
     super.key,
@@ -268,6 +354,7 @@ class PronoMyLeaguesShortcut extends StatelessWidget {
     required this.pageAccent,
     required this.onOpenLeagues,
     this.padding = EdgeInsets.zero,
+    this.quietEmpty = false,
   });
 
   @override
@@ -292,6 +379,7 @@ class PronoMyLeaguesShortcut extends StatelessWidget {
         }
 
         final leagues = snap.data?.docs ?? const [];
+        if (leagues.isEmpty && quietEmpty) return const SizedBox.shrink();
         final several = leagues.length > 1;
         return Padding(
           padding: padding,

@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>DVCR · Bureau des dispos</title>
+  <base href="/benevoles/">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #f4f0e6;
+      --paper: #fffdf8;
+      --muted: #ede7d9;
+      --line: #e6e0d1;
+      --ink: #14181a;
+      --soft: #5e6662;
+      --green: #0a4438;
+      --green-2: #167a5f;
+      --gold: #c8a436;
+      --red: #ba203c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: Inter, "Segoe UI", sans-serif;
+    }
+    header {
+      background: var(--green);
+      color: #f4f0e6;
+      padding: 22px 18px 18px;
+    }
+    header .mark {
+      font-size: 11px;
+      letter-spacing: 0.18em;
+      font-weight: 800;
+      opacity: 0.8;
+    }
+    header h1 { margin: 6px 0 4px; font-size: 26px; font-weight: 800; }
+    header p { margin: 0; max-width: 640px; color: #d7ebe4; font-size: 14px; line-height: 1.45; }
+    main { max-width: 980px; margin: 0 auto; padding: 18px 14px 48px; }
+    .card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    h2 { margin: 0 0 10px; font-size: 16px; }
+    label { display: block; font-size: 12px; font-weight: 700; margin: 10px 0 4px; }
+    input[type="text"], input[type="email"], input[type="password"], input[type="datetime-local"], input[type="number"], textarea, select {
+      width: 100%;
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 6px;
+      padding: 10px 12px;
+      font: inherit;
+      color: var(--ink);
+    }
+    textarea { min-height: 72px; resize: vertical; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .checks { display: flex; flex-wrap: wrap; gap: 12px 18px; margin-top: 8px; }
+    .checks label { font-weight: 600; margin: 0; }
+    button, .btn {
+      border: 0;
+      border-radius: 6px;
+      background: var(--green);
+      color: #fffdf8;
+      font: inherit;
+      font-weight: 800;
+      padding: 10px 14px;
+      cursor: pointer;
+    }
+    button.ghost { background: transparent; color: var(--green); border: 1px solid var(--green); }
+    button.warn { background: var(--red); }
+    button:disabled { opacity: 0.55; cursor: default; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .event {
+      width: 100%;
+      text-align: left;
+      background: var(--paper);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      margin-bottom: 8px;
+    }
+    .event strong { display: block; }
+    .event small { color: var(--soft); font-weight: 600; }
+    .event.on { border-color: var(--green); box-shadow: inset 3px 0 0 var(--green); }
+    .badge {
+      display: inline-block;
+      margin-right: 6px;
+      padding: 2px 6px;
+      border-radius: 99px;
+      background: var(--muted);
+      font-size: 11px;
+      font-weight: 800;
+    }
+    .badge.live { background: #d9efe6; color: var(--green); }
+    .badge.shut { background: #f8d7de; color: var(--red); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { font-size: 11px; letter-spacing: 0.04em; color: var(--soft); }
+    .slot { display: grid; grid-template-columns: 1.2fr 1.4fr; gap: 8px; align-items: center; margin-bottom: 8px; }
+    .cat { margin-top: 12px; }
+    .cat h3 { margin: 0 0 6px; font-size: 13px; color: var(--green); }
+    .post {
+      display: grid;
+      grid-template-columns: 1fr 72px;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+    .post label { margin: 0; font-weight: 600; }
+    .msg { font-size: 13px; color: var(--green-2); min-height: 1.2em; }
+    .msg.bad { color: var(--red); }
+    .who { color: var(--soft); font-size: 13px; }
+    @media (max-width: 720px) {
+      .row, .slot, .post { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="mark">DRAPEAU VERT CARTON ROUGE</div>
+    <h1>Bureau des dispos</h1>
+    <p>Tu publies les événements. Les bénévoles répondent dans l’app : Profil → Bénévoles → Disponibilités. Réservé au Community Manager et aux admins.</p>
+  </header>
+  <main>
+    <section id="login" class="card">
+      <h2>Connexion</h2>
+      <p class="who">Le même compte que l’application DVCR.</p>
+      <form id="login-form">
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="username" required>
+        <label for="password">Mot de passe</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <div class="actions"><button type="submit">Entrer</button></div>
+      </form>
+      <p id="login-msg" class="msg"></p>
+    </section>
+
+    <section id="forbidden" class="card" hidden>
+      <h2>Accès refusé</h2>
+      <p>Ce compte n’a ni le statut Community Manager, ni le statut admin. Un admin peut l’ajouter dans les rôles du profil.</p>
+      <div class="actions"><button id="forbidden-out" type="button" class="ghost">Se déconnecter</button></div>
+    </section>
+
+    <section id="desk" hidden>
+      <div class="card">
+        <div class="who" id="who"></div>
+        <div class="actions">
+          <button id="new-event" type="button">Nouvel événement</button>
+          <button id="logout" type="button" class="ghost">Se déconnecter</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Événements</h2>
+        <div id="event-list"></div>
+      </div>
+      <form id="editor" class="card" hidden>
+        <h2 id="editor-title">Événement</h2>
+        <div class="row">
+          <div>
+            <label for="home">Équipe domicile</label>
+            <input id="home" type="text" maxlength="120" required>
+          </div>
+          <div>
+            <label for="away">Équipe extérieur</label>
+            <input id="away" type="text" maxlength="120" required>
+          </div>
+        </div>
+        <label for="title">Titre affiché (optionnel)</label>
+        <input id="title" type="text" maxlength="140" placeholder="Ex. Coupe de France">
+        <div class="row">
+          <div>
+            <label for="when">Coup d’envoi</label>
+            <input id="when" type="datetime-local">
+          </div>
+          <div>
+            <label for="competition">Compétition</label>
+            <input id="competition" type="text" maxlength="80">
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="round">Journée</label>
+            <input id="round" type="text" maxlength="40">
+          </div>
+          <div>
+            <label for="sport">Sport</label>
+            <select id="sport">
+              <option value="FOOTBALL">Football</option>
+              <option value="BASKETBALL">Basket</option>
+              <option value="AUTRE">Autre</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="venue">Stade</label>
+            <input id="venue" type="text" maxlength="140">
+          </div>
+          <div>
+            <label for="city">Ville</label>
+            <input id="city" type="text" maxlength="80">
+          </div>
+        </div>
+        <label for="extra">Consignes (covoiturage, accès…)</label>
+        <textarea id="extra" maxlength="2000"></textarea>
+        <div class="checks">
+          <label><input id="published" type="checkbox" checked> Publié dans l’app</label>
+          <label><input id="open" type="checkbox" checked> Dispos ouvertes</label>
+          <label><input id="planning" type="checkbox"> Montrer le poste aux bénévoles</label>
+        </div>
+        <div id="posts"></div>
+        <div class="actions">
+          <button type="submit">Enregistrer l’événement</button>
+          <button id="delete-event" type="button" class="warn" hidden>Supprimer</button>
+        </div>
+        <p id="editor-msg" class="msg"></p>
+      </form>
+      <section id="people" class="card" hidden>
+        <h2>Qui est disponible</h2>
+        <p id="people-count" class="who"></p>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr><th>Bénévole</th><th>Statut</th><th>Vœux</th><th>Postes</th></tr>
+            </thead>
+            <tbody id="people-rows"></tbody>
+          </table>
+        </div>
+        <details>
+          <summary>Sans réponse</summary>
+          <ul id="silent"></ul>
+        </details>
+      </section>
+      <section id="plan" class="card" hidden>
+        <h2>Affectation des postes</h2>
+        <p class="who">Une personne, un poste. La proposition suit les vœux et les postes cochés dans l’app.</p>
+        <div id="slots"></div>
+        <div class="actions">
+          <button id="propose" type="button" class="ghost">Proposer une répartition</button>
+          <button id="save-plan" type="button">Enregistrer le planning</button>
+        </div>
+        <p id="plan-msg" class="msg"></p>
+      </section>
+    </section>
+  </main>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="catalog.js"></script>
+  <script src="assign.js"></script>
+  <script>
+    firebase.initializeApp({
+      apiKey: 'AIzaSyB7XEZ4FfJPu_burHWDuaat-j_9mPNfmKE',
+      authDomain: 'drapeau-vert-app.firebaseapp.com',
+      projectId: 'drapeau-vert-app',
+      storageBucket: 'drapeau-vert-app.firebasestorage.app',
+      messagingSenderId: '214232059358',
+      appId: '1:214232059358:web:35b506687b814d20cfe14f'
+    });
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+
+    const loginEl = document.getElementById('login');
+    const forbiddenEl = document.getElementById('forbidden');
+    const deskEl = document.getElementById('desk');
+    const editorEl = document.getElementById('editor');
+    const peopleEl = document.getElementById('people');
+    const planEl = document.getElementById('plan');
+
+    let events = [];
+    let selectedId = null;
+    let createdAt = null;
+    let createdBy = null;
+    let replies = [];
+    let affectations = [];
+    let team = new Map();
+    let profils = new Map();
+    let unsubEvents = null;
+    let unsubReplies = null;
+    let unsubAffect = null;
+    let me = null;
+    let planDirty = false;
+
+    function esc(value) {
+      return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[ch]));
+    }
+    function setMsg(id, text, bad) {
+      const el = document.getElementById(id);
+      el.textContent = text || '';
+      el.classList.toggle('bad', !!bad);
+    }
+    function nameOf(data, fallback) {
+      const direct = String((data && data.displayName) || '').trim();
+      if (direct) return direct;
+      const both = `${(data && data.firstName) || ''} ${(data && data.lastName) || ''}`.trim();
+      if (both) return both;
+      return fallback || 'Bénévole';
+    }
+    function whenLabel(ts) {
+      if (!ts || typeof ts.toDate !== 'function') return 'Date à confirmer';
+      return ts.toDate().toLocaleString('fr-FR', {
+        weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+      });
+    }
+    function toLocalInput(ts) {
+      if (!ts || typeof ts.toDate !== 'function') return '';
+      const d = ts.toDate();
+      const p = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+    }
+    function slotDocId(name, index) {
+      const slug = String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+      return `${slug || 'poste'}_${index}`;
+    }
+    function selectedPosts() {
+      const out = [];
+      document.querySelectorAll('[data-post]').forEach((box) => {
+        if (!box.checked) return;
+        const name = box.getAttribute('data-post');
+        const slots = Number(document.querySelector(`[data-slots="${CSS.escape(name)}"]`).value) || 1;
+        const skill = (window.BenevoleCatalog.BENEVOLE_CATALOG || [])
+          .flatMap((cat) => cat.skills)
+          .find((sk) => sk.name === name);
+        const category = skill
+          ? (window.BenevoleCatalog.BENEVOLE_CATALOG.find((cat) => cat.skills.some((sk) => sk.name === name)) || {}).name || ''
+          : '';
+        out.push({
+          name,
+          category,
+          slots: Math.max(1, Math.min(6, slots))
+        });
+      });
+      return out;
+    }
+    function renderPostPicker(chosen) {
+      const host = document.getElementById('posts');
+      host.replaceChildren();
+      const map = new Map((chosen || []).map((post) => [post.name, post.slots || 1]));
+      const useDefaults = !chosen;
+      window.BenevoleCatalog.BENEVOLE_CATALOG.forEach((cat) => {
+        const block = document.createElement('div');
+        block.className = 'cat';
+        const title = document.createElement('h3');
+        title.textContent = cat.name;
+        block.appendChild(title);
+        cat.skills.forEach((skill) => {
+          const line = document.createElement('div');
+          line.className = 'post';
+          const label = document.createElement('label');
+          const box = document.createElement('input');
+          box.type = 'checkbox';
+          box.setAttribute('data-post', skill.name);
+          box.checked = useDefaults || map.has(skill.name);
+          label.appendChild(box);
+          label.appendChild(document.createTextNode(' ' + skill.name));
+          const num = document.createElement('input');
+          num.type = 'number';
+          num.min = '1';
+          num.max = '6';
+          num.value = String(map.get(skill.name) || skill.slots || 1);
+          num.setAttribute('data-slots', skill.name);
+          line.appendChild(label);
+          line.appendChild(num);
+          block.appendChild(line);
+        });
+        host.appendChild(block);
+      });
+    }
+    function slotsOf(posts) {
+      const slots = [];
+      (posts || []).forEach((post) => {
+        const count = Math.max(1, Math.min(6, Number(post.slots) || 1));
+        const priority = count > 1 ? 0 : 1;
+        for (let i = 0; i < count; i += 1) {
+          slots.push({ postName: post.name, slotIndex: i, priority });
+        }
+      });
+      return slots;
+    }
+    function presentPeople() {
+      return replies
+        .filter((row) => row.status === 'PRESENT')
+        .map((row) => ({
+          userId: row.uid,
+          displayName: row.displayName || row.email || 'Bénévole',
+          status: 'PRESENT',
+          postes: (profils.get(row.uid) && profils.get(row.uid).postes) || [],
+          wishes: row.wishes || [],
+          pastAssignments: 0
+        }));
+    }
+    function renderEvents() {
+      const host = document.getElementById('event-list');
+      host.replaceChildren();
+      if (!events.length) {
+        const p = document.createElement('p');
+        p.className = 'who';
+        p.textContent = 'Aucun événement. Crée le premier match ou la première sortie.';
+        host.appendChild(p);
+        return;
+      }
+      events.forEach((event) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'event' + (event.id === selectedId ? ' on' : '');
+        const title = (event.title || '').trim() || `${event.homeTeam} – ${event.awayTeam}`;
+        const flags = [
+          event.published ? '<span class="badge live">Publié</span>' : '<span class="badge">Brouillon</span>',
+          event.open ? '<span class="badge live">Dispos ouvertes</span>' : '<span class="badge shut">Dispos closes</span>'
+        ].join('');
+        btn.innerHTML = `<strong>${esc(title)}</strong><small>${esc(whenLabel(event.kickoffAt))} · ${flags}</small>`;
+        btn.addEventListener('click', () => openEvent(event.id));
+        host.appendChild(btn);
+      });
+    }
+    function fillForm(event) {
+      document.getElementById('home').value = event ? (event.homeTeam || '') : '';
+      document.getElementById('away').value = event ? (event.awayTeam || '') : '';
+      document.getElementById('title').value = event ? (event.title || '') : '';
+      document.getElementById('when').value = event ? toLocalInput(event.kickoffAt) : '';
+      document.getElementById('competition').value = event ? (event.competition || '') : '';
+      document.getElementById('round').value = event ? (event.round || '') : '';
+      document.getElementById('sport').value = event && event.sport ? event.sport : 'FOOTBALL';
+      document.getElementById('venue').value = event ? (event.venue || '') : '';
+      document.getElementById('city').value = event ? (event.city || '') : '';
+      document.getElementById('extra').value = event ? (event.extraInfo || '') : '';
+      document.getElementById('published').checked = event ? event.published === true : true;
+      document.getElementById('open').checked = event ? event.open === true : true;
+      document.getElementById('planning').checked = event ? event.planningVisible === true : false;
+      renderPostPicker(event ? (event.posts || []) : null);
+      document.getElementById('delete-event').hidden = !event;
+      document.getElementById('editor-title').textContent = event ? 'Modifier l’événement' : 'Nouvel événement';
+      createdAt = event ? event.createdAt : null;
+      createdBy = event ? event.createdBy : (me && me.uid);
+    }
+    function renderPeople() {
+      const body = document.getElementById('people-rows');
+      body.replaceChildren();
+      const present = replies.filter((row) => row.status === 'PRESENT').length;
+      const absent = replies.filter((row) => row.status === 'ABSENT').length;
+      document.getElementById('people-count').textContent =
+        `${present} présent${present > 1 ? 's' : ''} · ${absent} absent${absent > 1 ? 's' : ''}`;
+      const answered = new Set(replies.map((row) => row.uid));
+      replies.slice().sort((a, b) => String(a.displayName).localeCompare(String(b.displayName), 'fr'))
+        .forEach((row) => {
+          const tr = document.createElement('tr');
+          const profil = profils.get(row.uid);
+          const postes = profil && Array.isArray(profil.postes) ? profil.postes.join(', ') : '—';
+          tr.innerHTML = `<td>${esc(row.displayName || row.email || 'Bénévole')}<br><span class="who">${esc(row.email || '')}</span></td><td>${row.status === 'PRESENT' ? 'Présent' : 'Absent'}</td><td>${esc((row.wishes || []).join(' · ') || '—')}</td><td>${esc(postes)}</td>`;
+          body.appendChild(tr);
+        });
+      const silent = document.getElementById('silent');
+      silent.replaceChildren();
+      let missing = 0;
+      team.forEach((data, uid) => {
+        if (answered.has(uid)) return;
+        missing += 1;
+        const li = document.createElement('li');
+        li.textContent = `${nameOf(data)} · ${data.email || data.emailLower || ''}`.trim();
+        silent.appendChild(li);
+      });
+      if (!missing) {
+        const li = document.createElement('li');
+        li.textContent = 'Tout le monde a répondu, ou la liste Team DVCR est vide.';
+        silent.appendChild(li);
+      }
+    }
+    function renderPlan() {
+      if (planDirty) return;
+      const host = document.getElementById('slots');
+      host.replaceChildren();
+      const event = events.find((item) => item.id === selectedId);
+      const slots = slotsOf(event ? event.posts : selectedPosts());
+      const byId = new Map(affectations.map((row) => [row.id, row]));
+      const people = presentPeople();
+      if (!slots.length) {
+        const p = document.createElement('p');
+        p.className = 'who';
+        p.textContent = 'Aucun poste coché pour cet événement.';
+        host.appendChild(p);
+        return;
+      }
+      slots.forEach((slot) => {
+        const id = slotDocId(slot.postName, slot.slotIndex);
+        const line = document.createElement('div');
+        line.className = 'slot';
+        const label = document.createElement('div');
+        label.textContent = slot.slotIndex > 0 ? `${slot.postName} (${slot.slotIndex + 1})` : slot.postName;
+        const select = document.createElement('select');
+        select.setAttribute('data-slot-id', id);
+        select.setAttribute('data-post-name', slot.postName);
+        select.setAttribute('data-slot-index', String(slot.slotIndex));
+        const empty = document.createElement('option');
+        empty.value = '';
+        empty.textContent = 'À pourvoir';
+        select.appendChild(empty);
+        people.forEach((person) => {
+          const opt = document.createElement('option');
+          opt.value = person.userId;
+          opt.textContent = person.displayName;
+          select.appendChild(opt);
+        });
+        const current = byId.get(id);
+        if (current && current.userId && ![...select.options].some((opt) => opt.value === current.userId)) {
+          const opt = document.createElement('option');
+          opt.value = current.userId;
+          opt.textContent = current.displayName || current.userId;
+          select.appendChild(opt);
+        }
+        select.value = current && current.userId ? current.userId : '';
+        select.addEventListener('change', () => { planDirty = true; });
+        line.appendChild(label);
+        line.appendChild(select);
+        host.appendChild(line);
+      });
+    }
+    function stopDetail() {
+      if (unsubReplies) unsubReplies();
+      if (unsubAffect) unsubAffect();
+      unsubReplies = null;
+      unsubAffect = null;
+    }
+    function openEvent(id) {
+      selectedId = id;
+      planDirty = false;
+      const event = events.find((item) => item.id === id) || null;
+      editorEl.hidden = false;
+      peopleEl.hidden = !id;
+      planEl.hidden = !id;
+      if (event) fillForm(event);
+      setMsg('editor-msg', '');
+      setMsg('plan-msg', '');
+      renderEvents();
+      stopDetail();
+      if (!id) return;
+      unsubReplies = db.collection('benevole_events').doc(id).collection('reponses')
+        .onSnapshot((snap) => {
+          replies = snap.docs.map((doc) => Object.assign({ uid: doc.id }, doc.data()));
+          renderPeople();
+          renderPlan();
+        }, (err) => setMsg('editor-msg', err.message || 'Réponses illisibles', true));
+      unsubAffect = db.collection('benevole_events').doc(id).collection('affectations')
+        .onSnapshot((snap) => {
+          affectations = snap.docs.map((doc) => Object.assign({ id: doc.id }, doc.data()));
+          renderPlan();
+        }, (err) => setMsg('plan-msg', err.message || 'Planning illisible', true));
+    }
+    function startNew() {
+      selectedId = null;
+      planDirty = false;
+      replies = [];
+      affectations = [];
+      stopDetail();
+      editorEl.hidden = false;
+      peopleEl.hidden = true;
+      planEl.hidden = true;
+      fillForm(null);
+      setMsg('editor-msg', '');
+      renderEvents();
+    }
+    async function loadDirectories() {
+      team = new Map();
+      profils = new Map();
+      const [byRoles, byRole, profilSnap] = await Promise.all([
+        db.collection('users').where('roles', 'array-contains', 'team_dvcr').get(),
+        db.collection('users').where('role', '==', 'team_dvcr').get(),
+        db.collection('benevole_profils').get()
+      ]);
+      byRoles.forEach((doc) => team.set(doc.id, doc.data() || {}));
+      byRole.forEach((doc) => team.set(doc.id, doc.data() || {}));
+      profilSnap.forEach((doc) => profils.set(doc.id, doc.data() || {}));
+    }
+    function canManage(data, token) {
+      const roles = Array.isArray(data.roles) ? data.roles.map((r) => String(r)) : [];
+      if (roles.includes('admin') || roles.includes('community_manager')) return true;
+      const role = String(data.role || '');
+      if (role === 'admin' || role === 'community_manager') return true;
+      return !!(token && token.claims && token.claims.dvcr_admin === true);
+    }
+    function watchEvents() {
+      if (unsubEvents) unsubEvents();
+      unsubEvents = db.collection('benevole_events').onSnapshot((snap) => {
+        events = snap.docs.map((doc) => Object.assign({ id: doc.id }, doc.data()));
+        events.sort((a, b) => {
+          const am = a.kickoffAt && a.kickoffAt.toMillis ? a.kickoffAt.toMillis() : Number.MAX_SAFE_INTEGER;
+          const bm = b.kickoffAt && b.kickoffAt.toMillis ? b.kickoffAt.toMillis() : Number.MAX_SAFE_INTEGER;
+          return am - bm;
+        });
+        const current = selectedId && events.find((item) => item.id === selectedId);
+        if (current) {
+          if (!createdAt && current.createdAt) createdAt = current.createdAt;
+          if (!createdBy && current.createdBy) createdBy = current.createdBy;
+        }
+        renderEvents();
+      }, (err) => setMsg('login-msg', err.message || 'Liste indisponible', true));
+    }
+    async function enter(user) {
+      const [userSnap, token] = await Promise.all([
+        db.collection('users').doc(user.uid).get(),
+        user.getIdTokenResult()
+      ]);
+      const data = userSnap.data() || {};
+      if (!canManage(data, token)) {
+        loginEl.hidden = true;
+        deskEl.hidden = true;
+        forbiddenEl.hidden = false;
+        return;
+      }
+      me = { uid: user.uid, name: nameOf(data, user.email), email: user.email || '' };
+      loginEl.hidden = true;
+      forbiddenEl.hidden = true;
+      deskEl.hidden = false;
+      document.getElementById('who').textContent = `${me.name} · ${me.email}`;
+      await loadDirectories();
+      watchEvents();
+    }
+
+    document.getElementById('login-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      setMsg('login-msg', 'Connexion…');
+      try {
+        await auth.signInWithEmailAndPassword(
+          document.getElementById('email').value.trim(),
+          document.getElementById('password').value
+        );
+        setMsg('login-msg', '');
+      } catch (err) {
+        const code = err && err.code;
+        const text = code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found'
+          ? 'Email ou mot de passe incorrect.'
+          : code === 'auth/too-many-requests'
+            ? 'Trop d’essais. Réessaie dans quelques minutes.'
+            : (err && err.message) || 'Connexion impossible.';
+        setMsg('login-msg', text, true);
+      }
+    });
+    async function signOut() {
+      stopDetail();
+      if (unsubEvents) unsubEvents();
+      await auth.signOut();
+    }
+    document.getElementById('logout').addEventListener('click', signOut);
+    document.getElementById('forbidden-out').addEventListener('click', signOut);
+    document.getElementById('new-event').addEventListener('click', startNew);
+
+    editorEl.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const posts = selectedPosts();
+      if (!posts.length) {
+        setMsg('editor-msg', 'Coche au moins un poste.', true);
+        return;
+      }
+      const whenRaw = document.getElementById('when').value;
+      const payload = {
+        homeTeam: document.getElementById('home').value.trim(),
+        awayTeam: document.getElementById('away').value.trim(),
+        title: document.getElementById('title').value.trim(),
+        kickoffAt: whenRaw ? firebase.firestore.Timestamp.fromDate(new Date(whenRaw)) : null,
+        competition: document.getElementById('competition').value.trim(),
+        round: document.getElementById('round').value.trim(),
+        sport: document.getElementById('sport').value,
+        venue: document.getElementById('venue').value.trim(),
+        city: document.getElementById('city').value.trim(),
+        extraInfo: document.getElementById('extra').value.trim(),
+        published: document.getElementById('published').checked,
+        open: document.getElementById('open').checked,
+        planningVisible: document.getElementById('planning').checked,
+        posts,
+        createdBy: createdBy || me.uid,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      };
+      if (!payload.homeTeam || !payload.awayTeam) {
+        setMsg('editor-msg', 'Les deux équipes sont obligatoires.', true);
+        return;
+      }
+      setMsg('editor-msg', 'Enregistrement…');
+      try {
+        if (!selectedId) {
+          payload.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+          payload.createdBy = me.uid;
+          const ref = await db.collection('benevole_events').add(payload);
+          const saved = await ref.get();
+          createdAt = (saved.data() || {}).createdAt || null;
+          createdBy = me.uid;
+          setMsg('editor-msg', 'Événement publié.');
+          openEvent(ref.id);
+        } else {
+          payload.createdAt = createdAt || firebase.firestore.FieldValue.serverTimestamp();
+          await db.collection('benevole_events').doc(selectedId).set(payload);
+          setMsg('editor-msg', 'Événement mis à jour.');
+        }
+      } catch (err) {
+        setMsg('editor-msg', (err && err.message) || 'Enregistrement refusé.', true);
+      }
+    });
+
+    document.getElementById('delete-event').addEventListener('click', async () => {
+      if (!selectedId) return;
+      const event = events.find((item) => item.id === selectedId);
+      const label = event ? `${event.homeTeam} – ${event.awayTeam}` : 'cet événement';
+      if (!window.confirm(`Supprimer ${label} et toutes les dispos ?`)) return;
+      setMsg('editor-msg', 'Suppression…');
+      try {
+        const id = selectedId;
+        const repliesSnap = await db.collection('benevole_events').doc(id).collection('reponses').get();
+        const planSnap = await db.collection('benevole_events').doc(id).collection('affectations').get();
+        const batch = db.batch();
+        repliesSnap.forEach((doc) => batch.delete(doc.ref));
+        planSnap.forEach((doc) => batch.delete(doc.ref));
+        batch.delete(db.collection('benevole_events').doc(id));
+        await batch.commit();
+        startNew();
+        setMsg('editor-msg', 'Événement supprimé.');
+      } catch (err) {
+        setMsg('editor-msg', (err && err.message) || 'Suppression refusée.', true);
+      }
+    });
+
+    document.getElementById('propose').addEventListener('click', () => {
+      const event = events.find((item) => item.id === selectedId);
+      const slots = slotsOf(event ? event.posts : []);
+      const proposal = window.BenevoleAssign.proposeAffectations(slots, presentPeople());
+      planDirty = true;
+      proposal.forEach((slot) => {
+        const select = document.querySelector(`[data-slot-id="${CSS.escape(slotDocId(slot.postName, slot.slotIndex))}"]`);
+        if (select) select.value = slot.userId || '';
+      });
+      setMsg('plan-msg', 'Proposition prête. Enregistre pour garder.');
+    });
+
+    document.getElementById('save-plan').addEventListener('click', async () => {
+      if (!selectedId) return;
+      setMsg('plan-msg', 'Enregistrement du planning…');
+      try {
+        const existing = await db.collection('benevole_events').doc(selectedId).collection('affectations').get();
+        const batch = db.batch();
+        const keep = new Set();
+        document.querySelectorAll('[data-slot-id]').forEach((select) => {
+          const id = select.getAttribute('data-slot-id');
+          keep.add(id);
+          const userId = select.value || '';
+          const option = select.selectedOptions[0];
+          batch.set(
+            db.collection('benevole_events').doc(selectedId).collection('affectations').doc(id),
+            {
+              postName: select.getAttribute('data-post-name'),
+              slotIndex: Number(select.getAttribute('data-slot-index')) || 0,
+              userId,
+              displayName: userId ? (option ? option.textContent : '') : '',
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            }
+          );
+        });
+        existing.forEach((doc) => {
+          if (!keep.has(doc.id)) batch.delete(doc.ref);
+        });
+        await batch.commit();
+        planDirty = false;
+        setMsg('plan-msg', 'Planning enregistré.');
+      } catch (err) {
+        setMsg('plan-msg', (err && err.message) || 'Planning refusé.', true);
+      }
+    });
+
+    auth.onAuthStateChanged(async (user) => {
+      if (!user) {
+        loginEl.hidden = false;
+        forbiddenEl.hidden = true;
+        deskEl.hidden = true;
+        stopDetail();
+        return;
+      }
+      try {
+        await enter(user);
+      } catch (err) {
+        setMsg('login-msg', (err && err.message) || 'Ouverture impossible.', true);
+      }
+    });
+  </script>
+</body>
+</html>

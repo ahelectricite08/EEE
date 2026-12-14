@@ -7,6 +7,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../models/video_model.dart';
 import '../services/favorites_service.dart';
 import '../utils/share_helper.dart';
+import '../widgets/webview_blank_guard.dart';
 import 'native_video_screen.dart';
 
 const _kBg     = Color(0xFF0A0A0A);
@@ -107,7 +108,13 @@ class _LiveWebScreenState extends State<_LiveWebScreen> {
           preferredSize: const Size.fromHeight(1),
           child: Container(height: 1, color: _kBorder)),
       ),
-      body: WebViewWidget(controller: _ctrl),
+      body: WebViewBlankGuard(
+        controller: _ctrl,
+        externalUri: Uri.parse(
+          'https://www.youtube.com/watch?v=${widget.video.cleanId}',
+        ),
+        child: WebViewWidget(controller: _ctrl),
+      ),
     );
   }
 }

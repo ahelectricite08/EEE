@@ -19,6 +19,9 @@ Future<void> openPronoForMatch(
   required String matchId,
   bool openSheet = true,
   String? competition,
+  String? team1,
+  String? team2,
+  bool fromR2Collection = false,
 }) async {
   final u = FirebaseAuth.instance.currentUser;
   if (u == null) {
@@ -30,11 +33,24 @@ Future<void> openPronoForMatch(
     return;
   }
 
-  if (!MatchCompetition.isPronoEligible(competition, matchId: matchId)) {
+  final reserve = fromR2Collection ||
+      MatchCompetition.isReserveOrR2(competition, matchId: matchId);
+  if (reserve ||
+      !MatchCompetition.isPronoEligible(
+        competition,
+        matchId: matchId,
+        team1: team1,
+        team2: team2,
+        fromR2Collection: fromR2Collection,
+      )) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Pas de prono sur les matchs de la réserve (R2).'),
+        SnackBar(
+          content: Text(
+            reserve
+                ? 'Pas de prono sur les matchs de la réserve (R2).'
+                : 'Les pronos concernent uniquement l’équipe première.',
+          ),
         ),
       );
     }

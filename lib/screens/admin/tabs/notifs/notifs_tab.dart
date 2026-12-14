@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../admin_controller.dart';
 import '../../admin_module_shell.dart';
 import '../../admin_module_colors.dart';
 import '../../admin_palette.dart';
@@ -23,46 +24,32 @@ class _NotifsTabState extends State<NotifsTab> {
   final _articleIdCtrl = TextEditingController();
   final _matchIdCtrl = TextEditingController();
 
-  String _topic = 'dvcr_alerts';
-  /// all | ios | android
+  /// club | reminder | article | adherent | team
+  String _intent = 'club';
+  /// all | ios | android — seulement Adhérents et Équipe (envoi par téléphone).
   String _targetPlatform = 'all';
-  /// none | article | match | live | actus | prono
-  String _actionType = 'none';
+  String _adherentSeason = '';
+  List<String> _targetUserIds = const [];
+  bool _sendToAllNamed = true;
   /// Envoi uniquement sur les appareils du compte admin connecté (bypass maintenance).
   bool _testOnlyMyDevices = false;
   bool _sending = false;
   String? _lastQueueDocId;
+  AdminController? _adminCtrl;
 
   static const _maxTitle = 100;
   static const _maxBody = 360;
 
-  static const _topics = [
-    ('dvcr_alerts', 'Alertes générales', Icons.notifications_active_rounded),
-    ('dvcr_live', 'Live', Icons.videocam_rounded),
-    ('dvcr_articles', 'Actus', Icons.newspaper_rounded),
+  static const _intents = [
+    ('club', 'Message club', Icons.campaign_rounded),
+    ('reminder', 'Rappel match', Icons.alarm_rounded),
+    ('article', 'Renvoyer une actu', Icons.newspaper_rounded),
+    ('adherent', 'Adhérents', Icons.handshake_rounded),
+    ('team', 'Équipe DVCR', Icons.volunteer_activism_rounded),
   ];
 
-  static const _templates = <(String label, String title, String body, String topic)>[
-    ('Vierge', '', '', 'dvcr_alerts'),
-    (
-      'Live',
-      'En direct',
-      'Le live du CS Sedan Ardennes commence — ouvre l’app pour suivre le match.',
-      'dvcr_live',
-    ),
-    (
-      'Actu',
-      'Nouvel article',
-      'Un nouvel article est disponible sur DVCR.',
-      'dvcr_articles',
-    ),
-    (
-      'Rappel',
-      'Rappel',
-      'Pense à ouvrir l’app pour ne rien manquer.',
-      'dvcr_alerts',
-    ),
-  ];
+  bool get _platformFilter =>
+      !_testOnlyMyDevices && (_intent == 'adherent' || _intent == 'team');
 
   @override
   void initState() {
@@ -72,7 +59,20 @@ class _NotifsTabState extends State<NotifsTab> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = AdminController.maybeOf(context);
+    if (!identical(next, _adminCtrl)) {
+      _adminCtrl?.removeListener(_consumePendingNotif);
+      _adminCtrl = next;
+      _adminCtrl?.addListener(_consumePendingNotif);
+    }
+    _consumePendingNotif();
+  }
+
+  @override
   void dispose() {
+    _adminCtrl?.removeListener(_consumePendingNotif);
     _titleCtrl.dispose();
     _bodyCtrl.dispose();
     _articleIdCtrl.dispose();
@@ -80,30 +80,63 @@ class _NotifsTabState extends State<NotifsTab> {
     super.dispose();
   }
 
-  void _applyTemplate((String, String, String, String) t) {
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          message,
+          style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+        ),
+        backgroundColor: adminRed,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  void _consumePendingNotif() {
+    final draft = _adminCtrl?.takePendingNotif();
+    if (draft == null || !mounted) return;
     setState(() {
-      _titleCtrl.text = t.$2;
-      _bodyCtrl.text = t.$3;
-      _topic = t.$4;
-      if (t.$4 == 'dvcr_live') {
-        _actionType = 'live';
-      } else if (t.$4 == 'dvcr_articles') {
-        _actionType = 'actus';
-      } else {
-        _actionType = 'none';
-      }
+      _intent = _knownIntent(draft.intent);
+      if (draft.title.isNotEmpty) _titleCtrl.text = draft.title;
+      if (draft.body.isNotEmpty) _bodyCtrl.text = draft.body;
+      if (draft.matchId.isNotEmpty) _matchIdCtrl.text = draft.matchId;
+      if (draft.articleId.isNotEmpty) _articleIdCtrl.text = draft.articleId;
+      _adherentSeason = draft.season;
+      _targetUserIds = List<String>.of(draft.userIds);
+      _sendToAllNamed = draft.sendToAll || draft.userIds.isEmpty;
     });
+  }
+
+  static String _knownIntent(String raw) {
+    switch (raw) {
+      case 'reminder':
+      case 'article':
+      case 'adherent':
+      case 'team':
+        return raw;
+      default:
+        return 'club';
+    }
   }
 
   void _fillFromQueueDoc(Map<String, dynamic> d) {
     setState(() {
       _titleCtrl.text = (d['title'] ?? '').toString();
       _bodyCtrl.text = (d['body'] ?? '').toString();
-      _topic = (d['topic'] ?? 'dvcr_alerts').toString();
-      _actionType = (d['actionType'] ?? 'none').toString();
-      if (!['none', 'article', 'match', 'live', 'actus', 'prono']
-          .contains(_actionType)) {
-        _actionType = 'none';
+      final audience = (d['targetAudience'] ?? 'all').toString();
+      final action = (d['actionType'] ?? 'none').toString();
+      if (audience == 'adherent') {
+        _intent = 'adherent';
+      } else if (audience == 'team_dvcr') {
+        _intent = 'team';
+      } else if (action == 'match_reminder' || action == 'match') {
+        _intent = 'reminder';
+      } else if (action == 'article') {
+        _intent = 'article';
+      } else {
+        _intent = 'club';
       }
       final tp = (d['targetPlatform'] ?? 'all').toString();
       if (['all', 'ios', 'android'].contains(tp)) {
@@ -111,6 +144,12 @@ class _NotifsTabState extends State<NotifsTab> {
       }
       _articleIdCtrl.text = (d['articleId'] ?? '').toString();
       _matchIdCtrl.text = (d['matchId'] ?? '').toString();
+      _adherentSeason = (d['targetAdherentSeason'] ?? '').toString();
+      final ids = d['targetUserIds'];
+      _targetUserIds = ids is List
+          ? ids.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+          : const [];
+      _sendToAllNamed = _targetUserIds.isEmpty;
       _testOnlyMyDevices = (d['testOnlyUid'] ?? '').toString().isNotEmpty;
     });
   }
@@ -120,9 +159,77 @@ class _NotifsTabState extends State<NotifsTab> {
       case 'dvcr_live':
         return 'Live';
       case 'dvcr_articles':
-        return 'Actus';
+        return 'Actu';
+      case 'dvcr_notifications':
+        return 'Message club';
+      case 'dvcr_alerts':
+        return 'Mi-temps / fin';
       default:
-        return 'Alertes';
+        return 'Message club';
+    }
+  }
+
+  static String historyIntentLabel(Map data) {
+    final audience = (data['targetAudience'] ?? '').toString();
+    final action = (data['actionType'] ?? '').toString();
+    if (audience == 'adherent') return 'Adhérents';
+    if (audience == 'team_dvcr') return 'Équipe DVCR';
+    if (action == 'match_reminder') return 'Rappel match';
+    if (action == 'article') return 'Actu';
+    return _topicShortLabel((data['topic'] ?? '').toString());
+  }
+
+  String _intentWho() {
+    switch (_intent) {
+      case 'reminder':
+        return 'Les gens qui ont « Messages DVCR et rappels de match ». Ouvre ce match.';
+      case 'article':
+        return 'Les gens qui ont « Nouvelles actus ». L’actu part déjà toute seule à la publication.';
+      case 'adherent':
+        return _sendToAllNamed
+            ? 'Tous les adhérents${_adherentSeason.isEmpty ? ' actifs' : ' $_adherentSeason'}.'
+            : '${_targetUserIds.length} adhérent(s) choisi(s).';
+      case 'team':
+        return _sendToAllNamed
+            ? 'Toute l’équipe DVCR.'
+            : '${_targetUserIds.length} personne(s) de l’équipe.';
+      default:
+        return 'Les gens qui ont « Messages DVCR et rappels de match ».';
+    }
+  }
+
+  ({String topic, String audience, String action}) _deliveryForIntent() {
+    switch (_intent) {
+      case 'reminder':
+        return (
+          topic: 'dvcr_notifications',
+          audience: 'all',
+          action: 'match_reminder',
+        );
+      case 'article':
+        return (
+          topic: 'dvcr_articles',
+          audience: 'all',
+          action: 'article',
+        );
+      case 'adherent':
+        return (
+          topic: 'dvcr_notifications',
+          audience: 'adherent',
+          action: 'none',
+        );
+      case 'team':
+        return (
+          topic: 'dvcr_notifications',
+          audience: 'team_dvcr',
+          action: 'none',
+        );
+      default:
+        return (
+          topic: 'dvcr_notifications',
+          audience: 'all',
+          action: 'none',
+        );
     }
   }
 
@@ -355,23 +462,94 @@ class _NotifsTabState extends State<NotifsTab> {
       return;
     }
 
+    final delivery = _deliveryForIntent();
+    final articleId = _articleIdCtrl.text.trim();
+    final matchId = _matchIdCtrl.text.trim();
+    if (_intent == 'reminder' && matchId.isEmpty) {
+      _snack('Choisis le match (colle son id).');
+      return;
+    }
+    if (_intent == 'article' && articleId.isEmpty) {
+      _snack('Colle l’id de l’article.');
+      return;
+    }
+    if (_intent == 'article') {
+      try {
+        final snap = await FirebaseFirestore.instance
+            .collection('articles')
+            .doc(articleId)
+            .get();
+        if (snap.data()?['notifSent'] == true) {
+          if (!mounted) return;
+          final ok = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              backgroundColor: adminCard,
+              title: Text(
+                'Déjà envoyée',
+                style: GoogleFonts.barlowCondensed(
+                  fontWeight: FontWeight.w800,
+                  color: adminTextPrimary,
+                ),
+              ),
+              content: Text(
+                'Cette actu a déjà prévenu les abonnés. Renvoyer quand même ?',
+                style: GoogleFonts.inter(fontSize: 13, color: adminGrey, height: 1.4),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: Text('Annuler', style: GoogleFonts.inter(color: adminGrey)),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(
+                    'Renvoyer',
+                    style: GoogleFonts.inter(
+                      color: adminRed,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+          if (ok != true) return;
+        }
+      } catch (_) {}
+    }
+    if ((_intent == 'adherent' || _intent == 'team') &&
+        !_sendToAllNamed &&
+        _targetUserIds.isEmpty) {
+      _snack('Personne de sélectionné.');
+      return;
+    }
+
     setState(() => _sending = true);
     try {
       final payload = <String, dynamic>{
         'title': title,
         'body': body,
-        'topic': _topic,
+        'topic': delivery.topic,
         'createdAt': FieldValue.serverTimestamp(),
-        // sentAt sert aussi de clé de tri historique (legacy) = heure de mise en file.
         'sentAt': FieldValue.serverTimestamp(),
         'status': 'pending',
-        'actionType': _actionType,
-        'articleId': _articleIdCtrl.text.trim(),
-        'matchId': _matchIdCtrl.text.trim(),
-        'targetPlatform': _testOnlyMyDevices ? 'all' : _targetPlatform,
-        'targetAudience': 'all',
+        'actionType': delivery.action,
+        'articleId': articleId,
+        'matchId': matchId,
+        'targetPlatform': _platformFilter ? _targetPlatform : 'all',
+        'targetAudience': delivery.audience,
+        'source': 'admin_envoyer',
         'createdBy': uid,
       };
+      if (_intent == 'adherent' && _adherentSeason.isNotEmpty) {
+        payload['targetAdherentSeason'] = _adherentSeason;
+      }
+      if ((_intent == 'adherent' || _intent == 'team') &&
+          !_sendToAllNamed &&
+          _targetUserIds.isNotEmpty) {
+        payload['targetUserIds'] = _targetUserIds;
+      }
       if (_testOnlyMyDevices && uid != null) {
         payload['testOnlyUid'] = uid;
       }
@@ -379,10 +557,7 @@ class _NotifsTabState extends State<NotifsTab> {
           .collection('notifications_queue')
           .add(payload);
       if (!mounted) return;
-      setState(() {
-        _lastQueueDocId = docRef.id;
-        _actionType = 'none';
-      });
+      setState(() => _lastQueueDocId = docRef.id);
       _titleCtrl.clear();
       _bodyCtrl.clear();
       _articleIdCtrl.clear();
@@ -531,27 +706,17 @@ class _NotifsTabState extends State<NotifsTab> {
   }
 
   Widget _channelStrip() {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: adminSurface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: adminBorder),
-      ),
-      child: Row(
-        children: [
-          for (var i = 0; i < _topics.length; i++) ...[
-            if (i > 0) const SizedBox(width: 4),
-            Expanded(
-              child: _channelSegment(
-                topicValue: _topics[i].$1,
-                label: _topics[i].$2,
-                icon: _topics[i].$3,
-              ),
-            ),
-          ],
-        ],
-      ),
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final intent in _intents)
+          _channelSegment(
+            topicValue: intent.$1,
+            label: intent.$2,
+            icon: intent.$3,
+          ),
+      ],
     );
   }
 
@@ -560,11 +725,11 @@ class _NotifsTabState extends State<NotifsTab> {
     required String label,
     required IconData icon,
   }) {
-    final sel = _topic == topicValue;
+    final sel = _intent == topicValue;
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () => setState(() => _topic = topicValue),
+        onTap: () => setState(() => _intent = topicValue),
         borderRadius: BorderRadius.circular(12),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
@@ -595,46 +760,6 @@ class _NotifsTabState extends State<NotifsTab> {
                 ),
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _actionChip(String value, String label, IconData icon) {
-    final sel = _actionType == value;
-    return Padding(
-      padding: const EdgeInsets.only(right: 6, bottom: 6),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => setState(() => _actionType = value),
-          borderRadius: BorderRadius.circular(20),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: sel ? AdminModuleColors.preparation.withAlpha(28) : adminSurface,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: sel ? AdminModuleColors.preparation.withAlpha(160) : adminBorder,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 15, color: sel ? AdminModuleColors.preparation : adminGrey),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: GoogleFonts.inter(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: sel ? AdminModuleColors.preparation : adminTextPrimary,
-                  ),
-                ),
-              ],
-            ),
           ),
         ),
       ),
@@ -674,11 +799,16 @@ class _NotifsTabState extends State<NotifsTab> {
                 ),
               ),
               const Spacer(),
-              if (!_testOnlyMyDevices)
+              if (_platformFilter)
                 _PlatformTargetBadge(platform: _targetPlatform),
               const SizedBox(width: 6),
               Text(
-                _topicShortLabel(_topic),
+                _intents
+                    .firstWhere(
+                      (e) => e.$1 == _intent,
+                      orElse: () => _intents.first,
+                    )
+                    .$2,
                 style: GoogleFonts.inter(
                   fontSize: 10,
                   fontWeight: FontWeight.w600,
@@ -994,7 +1124,7 @@ class _NotifsTabState extends State<NotifsTab> {
           AdminModuleHeader(
             title: 'Notifications',
             subtitle:
-                'Push générales avec ciblage iOS / Android et suivi d’envoi par appareil.',
+                'Un envoi : message club, rappel, actu, adhérents ou équipe.',
             icon: Icons.notifications_active_rounded,
             accent: AdminModuleColors.preparation,
           ),
@@ -1006,7 +1136,7 @@ class _NotifsTabState extends State<NotifsTab> {
           title: 'Nouvelle notification',
           subtitle: _testOnlyMyDevices
               ? 'Test sur ton compte — exempté de la maintenance push.'
-              : 'Choisis la plateforme, rédige le message, puis envoie.',
+              : 'Choisis qui reçoit, rédige, envoie. L’historique est en dessous.',
           accent: AdminModuleColors.preparation,
           wrapInCard: false,
           child: Column(
@@ -1022,7 +1152,7 @@ class _NotifsTabState extends State<NotifsTab> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'CANAL',
+                      'QUI REÇOIT',
                       style: GoogleFonts.inter(
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
@@ -1032,18 +1162,29 @@ class _NotifsTabState extends State<NotifsTab> {
                     ),
                     const SizedBox(height: 8),
                     _channelStrip(),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 8),
                     Text(
-                      'AUDIENCE',
+                      _intentWho(),
                       style: GoogleFonts.inter(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
+                        fontSize: 11,
                         color: adminGrey,
-                        letterSpacing: 1,
+                        height: 1.35,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    _platformStrip(),
+                    if (_platformFilter) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        'TÉLÉPHONE',
+                        style: GoogleFonts.inter(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: adminGrey,
+                          letterSpacing: 1,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _platformStrip(),
+                    ],
                     const SizedBox(height: 10),
                     SwitchListTile.adaptive(
                       contentPadding: EdgeInsets.zero,
@@ -1081,37 +1222,6 @@ class _NotifsTabState extends State<NotifsTab> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'MODÈLES RAPIDES',
-                      style: GoogleFonts.inter(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: adminGrey,
-                        letterSpacing: 1,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: _templates
-                          .map(
-                            (t) => ActionChip(
-                              label: Text(
-                                t.$1,
-                                style: GoogleFonts.inter(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 12,
-                                ),
-                              ),
-                              backgroundColor: adminSurface,
-                              side: const BorderSide(color: adminBorder),
-                              onPressed: () => _applyTemplate(t),
-                            ),
-                          )
-                          .toList(),
-                    ),
-                    const SizedBox(height: 16),
                     AdminField(
                       ctrl: _titleCtrl,
                       label: 'Titre',
@@ -1152,41 +1262,20 @@ class _NotifsTabState extends State<NotifsTab> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'OUVERTURE AU TAP (OPTIONNEL)',
-                      style: GoogleFonts.inter(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: adminGrey,
-                        letterSpacing: 1,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      children: [
-                        _actionChip('none', 'Centre notifs', Icons.notifications_none_rounded),
-                        _actionChip('actus', 'Liste actus', Icons.article_outlined),
-                        _actionChip('article', 'Article (id)', Icons.link_rounded),
-                        _actionChip('match', 'Fiche match', Icons.sports_soccer_rounded),
-                        _actionChip('live', 'Écran Live', Icons.live_tv_rounded),
-                        _actionChip('prono', 'Prono', Icons.leaderboard_rounded),
-                      ],
-                    ),
-                    if (_actionType == 'article') ...[
+                    if (_intent == 'article') ...[
                       const SizedBox(height: 8),
                       AdminField(
                         ctrl: _articleIdCtrl,
-                        label: 'ID document article (Firestore)',
-                        hint: 'ex. abc123…',
+                        label: 'Id de l’article',
+                        hint: 'Document Firestore articles/…',
                       ),
                     ],
-                    if (_actionType == 'match') ...[
+                    if (_intent == 'reminder') ...[
                       const SizedBox(height: 8),
                       AdminField(
                         ctrl: _matchIdCtrl,
-                        label: 'ID match (Firestore)',
-                        hint: 'ex. match_…',
+                        label: 'Id du match',
+                        hint: 'Prérempli depuis le menu du match',
                       ),
                     ],
                     const SizedBox(height: 14),
@@ -1539,7 +1628,6 @@ class _HistoryTile extends StatelessWidget {
           '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} '
           '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
     }
-    final topic = (data['topic'] ?? '').toString();
     final err = (data['error'] ?? '').toString();
     final targetPlatform = (data['targetPlatform'] ?? 'all').toString();
     final stats = _NotifsTabState._parsePlatformStats(data);
@@ -1638,7 +1726,7 @@ class _HistoryTile extends StatelessWidget {
                         runSpacing: 6,
                         children: [
                           AdminStatusChip(
-                            label: _NotifsTabState._topicShortLabel(topic),
+                            label: _NotifsTabState.historyIntentLabel(data),
                             color: AdminModuleColors.preparation,
                           ),
                           AdminStatusChip(

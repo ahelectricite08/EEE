@@ -131,6 +131,29 @@ public struct LiveActivitiesAppAttributes: ActivityAttributes, Identifiable {
       }
       return def
     }
+
+    public func encode(to encoder: Encoder) throws {
+      var c = encoder.container(keyedBy: CodingKeys.self)
+      try c.encode(appGroupId, forKey: .appGroupId)
+      try c.encode(teamAName, forKey: .teamAName)
+      try c.encode(teamBName, forKey: .teamBName)
+      try c.encode(teamAScore, forKey: .teamAScore)
+      try c.encode(teamBScore, forKey: .teamBScore)
+      try c.encode(matchMinute, forKey: .matchMinute)
+      try c.encode(lastEventLine, forKey: .lastEventLine)
+      try c.encode(lastEventIsHome, forKey: .lastEventIsHome)
+      try c.encode(contentTick, forKey: .contentTick)
+      try c.encode(chronoRunning, forKey: .chronoRunning)
+      try c.encode(chronoBaseSeconds, forKey: .chronoBaseSeconds)
+      try c.encode(chronoStartedAtMs, forKey: .chronoStartedAtMs)
+      try c.encode(liveMinute, forKey: .liveMinute)
+      try c.encode(isHalftime, forKey: .isHalftime)
+      try c.encode(isExtraHalftime, forKey: .isExtraHalftime)
+      try c.encode(isFulltime, forKey: .isFulltime)
+      try c.encode(isExtraFulltime, forKey: .isExtraFulltime)
+      try c.encode(isExtraTimePlaying, forKey: .isExtraTimePlaying)
+      try c.encode(lastEvent, forKey: .lastEvent)
+    }
   }
 
   public var id = UUID()

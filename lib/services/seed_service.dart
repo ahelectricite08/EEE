@@ -367,7 +367,11 @@ class SeedService {
 
   static Future<void> _persistLiveEndSnapshot(Map<String, dynamic> data) async {
     final matchId = (data['matchId'] as String? ?? '').trim();
-    if (matchId.isEmpty || matchId.startsWith('live_')) return;
+    if (matchId.isEmpty ||
+        matchId.startsWith('live_') ||
+        matchId.startsWith('tv_')) {
+      return;
+    }
 
     final stats = data['stats'] as Map<String, dynamic>?;
     final events = data['events'];
@@ -388,6 +392,8 @@ class SeedService {
       'redHome': redHome,
       'redAway': redAway,
       'status': 'finished',
+      // Score du direct = score officiel. La FFF n’écrase plus que ces buts.
+      'manual': true,
     };
     if (events is List && events.isNotEmpty) {
       saveData['events'] = events;

@@ -69,6 +69,12 @@ bool canEditLiveStatsFromApp(Set<UserRole> roles) {
       roles.contains(UserRole.statisticien);
 }
 
+/// Bureau web des dispos bénévoles : admin + Community Manager.
+bool canManageBenevoleDesk(Set<UserRole> roles) {
+  return roles.contains(UserRole.admin) ||
+      roles.contains(UserRole.communityManager);
+}
+
 /// Raccourci back-office depuis le profil.
 ///
 /// Commentateur et statisticien travaillent le live **depuis le profil**,

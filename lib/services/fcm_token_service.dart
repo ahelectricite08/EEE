@@ -26,20 +26,46 @@ class FcmTokenService {
 
   static bool get isIos => !kIsWeb && Platform.isIOS;
 
+  /// Popup Apple seulement si l’OS n’a encore jamais demandé.
+  static bool shouldPromptIos(AuthorizationStatus status) =>
+      status == AuthorizationStatus.notDetermined;
+
+  static bool _isAuthorized(AuthorizationStatus status) =>
+      status == AuthorizationStatus.authorized ||
+      status == AuthorizationStatus.provisional;
+
+  static Future<void> configureIosPresentation() async {
+    if (!isIos) return;
+    await FirebaseMessaging.instance.setForegroundNotificationPresentationOptions(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
+  }
+
   static Future<NotificationSettings> requestPermission() async {
     final messaging = FirebaseMessaging.instance;
-    if (isIos) {
-      await messaging.setForegroundNotificationPresentationOptions(
-        alert: true,
-        badge: true,
-        sound: true,
-      );
-    }
+    await configureIosPresentation();
     return messaging.requestPermission(
       alert: true,
       badge: true,
       sound: true,
     );
+  }
+
+  /// iOS : demande l’OS seulement si `.notDetermined`. Jamais au cold start.
+  static Future<void> requestPermissionIfNotDetermined() async {
+    if (!isIos) return;
+    final current =
+        await FirebaseMessaging.instance.getNotificationSettings();
+    if (!shouldPromptIos(current.authorizationStatus)) {
+      if (_isAuthorized(current.authorizationStatus)) {
+        await syncToken();
+      }
+      return;
+    }
+    await requestPermission();
+    await syncToken();
   }
 
   static Future<void> waitForIosApnsToken() async {
@@ -60,10 +86,17 @@ class FcmTokenService {
   static Future<void> syncToken() async {
     if (kIsWeb) return;
 
-    final settings = await requestPermission();
-    if (isIos &&
-        settings.authorizationStatus == AuthorizationStatus.denied) {
-      debugPrint('DVCR: iOS notifications denied — token sync skipped');
+    final settings =
+        await FirebaseMessaging.instance.getNotificationSettings();
+    if (isIos && !shouldPromptIos(settings.authorizationStatus)) {
+      if (!_isAuthorized(settings.authorizationStatus)) {
+        debugPrint(
+          'DVCR: iOS notifications ${settings.authorizationStatus} — token skipped',
+        );
+        return;
+      }
+    } else if (isIos && shouldPromptIos(settings.authorizationStatus)) {
+      debugPrint('DVCR: iOS notifications not determined — no popup at sync');
       return;
     }
 

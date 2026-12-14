@@ -18,12 +18,16 @@ class FirstScorerBetEncart extends StatelessWidget {
   final String displayName;
   final Map<String, dynamic> match;
 
+  /// Direct déjà lancé : ferme le pari même avant l’heure du coup d’envoi.
+  final bool forceLocked;
+
   const FirstScorerBetEncart({
     super.key,
     required this.matchId,
     required this.uid,
     required this.displayName,
     required this.match,
+    this.forceLocked = false,
   });
 
   @override
@@ -40,7 +44,9 @@ class FirstScorerBetEncart extends StatelessWidget {
 
         final dateRaw = match['date'];
         final kickoff = dateRaw is Timestamp ? dateRaw.toDate() : null;
-        final locked = kickoff == null || isMatchPronoLocked(kickoff);
+        final locked = forceLocked ||
+            kickoff == null ||
+            isMatchPronoLocked(kickoff);
 
         return StreamBuilder<FirstScorerBetPick?>(
           stream: FirstScorerBetService.instance.watchPick(matchId, uid),

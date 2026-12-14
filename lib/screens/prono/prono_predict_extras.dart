@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../features/prono/presentation/theme/prono_theme.dart';
 import '../../features/prono/presentation/theme/prono_type.dart';
+import '../../features/prono/presentation/widgets/prono_predict_stage.dart';
 import '../../services/match_prono_stats_service.dart';
 
 /// Pourcentages entiers qui somment à 100 (méthode des plus grands restes).
@@ -25,8 +26,6 @@ List<int> _pctsSum100(List<int> counts, int total) {
   return floors;
 }
 
-const Color _drawTone = Color(0xFFC4BDAE);
-
 /// Barre 1 / N / 2 — `homeWin` → équipe 1, `awayWin` → équipe 2.
 ///
 /// Lecture éditoriale : un filet en trois segments, les pourcentages en
@@ -43,13 +42,6 @@ class PronoOutcomeCommunityBar extends StatelessWidget {
     required this.team1,
     required this.team2,
   });
-
-  String _short(String name) {
-    final t = name.trim();
-    if (t.isEmpty) return '—';
-    if (t.length <= 12) return t;
-    return '${t.substring(0, 11)}…';
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -68,131 +60,15 @@ class PronoOutcomeCommunityBar extends StatelessWidget {
         final pn = pcts[1];
         final p2 = pcts[2];
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(width: 16, height: 3, color: PronoArenaTheme.gold),
-                const SizedBox(width: 10),
-                Text(
-                  'TENDANCE DU VESTIAIRE',
-                  style: PronoType.kicker.copyWith(color: PronoArenaTheme.text),
-                ),
-                const Spacer(),
-                if (!empty)
-                  Text(
-                    t > 1 ? '$t pronos' : '$t prono',
-                    style: PronoType.meta,
-                  ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              height: 10,
-              child: empty
-                  ? const ColoredBox(color: PronoArenaTheme.surfaceMuted)
-                  : LayoutBuilder(
-                      builder: (context, c) {
-                        final w = c.maxWidth;
-                        Widget seg(int pct, Color color) {
-                          if (pct <= 0) return const SizedBox.shrink();
-                          return SizedBox(
-                            width: (w * pct / 100).clamp(0, w),
-                            child: ColoredBox(color: color),
-                          );
-                        }
-
-                        return Row(
-                          children: [
-                            seg(p1, PronoArenaTheme.greenBright),
-                            seg(pn, _drawTone),
-                            seg(p2, PronoArenaTheme.red),
-                          ],
-                        );
-                      },
-                    ),
-            ),
-            const SizedBox(height: 12),
-            if (empty)
-              Text(
-                'Personne n’a encore parlé. Sois le premier à poser ton score.',
-                style: PronoType.caption,
-              )
-            else
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: _TendencyReading(
-                      pct: p1,
-                      label: _short(team1),
-                      color: PronoArenaTheme.greenBright,
-                      align: TextAlign.left,
-                    ),
-                  ),
-                  Expanded(
-                    child: _TendencyReading(
-                      pct: pn,
-                      label: 'Nul',
-                      color: PronoArenaTheme.textMuted,
-                      align: TextAlign.center,
-                    ),
-                  ),
-                  Expanded(
-                    child: _TendencyReading(
-                      pct: p2,
-                      label: _short(team2),
-                      color: PronoArenaTheme.red,
-                      align: TextAlign.right,
-                    ),
-                  ),
-                ],
-              ),
-          ],
+        return PronoTendencyBars(
+          team1: team1,
+          team2: team2,
+          homePct: p1,
+          drawPct: pn,
+          awayPct: p2,
+          total: empty ? 0 : t,
         );
       },
-    );
-  }
-}
-
-class _TendencyReading extends StatelessWidget {
-  final int pct;
-  final String label;
-  final Color color;
-  final TextAlign align;
-
-  const _TendencyReading({
-    required this.pct,
-    required this.label,
-    required this.color,
-    required this.align,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cross = switch (align) {
-      TextAlign.right => CrossAxisAlignment.end,
-      TextAlign.center => CrossAxisAlignment.center,
-      _ => CrossAxisAlignment.start,
-    };
-    return Column(
-      crossAxisAlignment: cross,
-      children: [
-        Text(
-          '$pct%',
-          textAlign: align,
-          style: PronoType.scoreCompact.copyWith(fontSize: 21, color: color),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: align,
-          style: PronoType.meta,
-        ),
-      ],
     );
   }
 }

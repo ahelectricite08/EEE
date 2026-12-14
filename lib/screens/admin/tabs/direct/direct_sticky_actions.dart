@@ -72,54 +72,56 @@ class DirectStickyActionsBar extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                if (_showMore(desk, isLive))
+                  PopupMenuButton<String>(
+                    tooltip: 'Autres',
+                    padding: EdgeInsets.zero,
+                    icon: const Icon(
+                      Icons.more_horiz_rounded,
+                      size: 22,
+                      color: adminGrey,
+                    ),
+                    onSelected: (value) => _onMore(context, value),
+                    itemBuilder: (ctx) => [
+                      if (desk.allows(DirectLivePart.stats))
+                        const PopupMenuItem(
+                          value: 'stats',
+                          child: Text('Stats du match'),
+                        ),
+                      if (desk.allows(DirectLivePart.push))
+                        const PopupMenuItem(
+                          value: 'push',
+                          child: Text('Notification'),
+                        ),
+                      if (desk.allows(DirectLivePart.modo))
+                        const PopupMenuItem(
+                          value: 'modo',
+                          child: Text('Modération chat'),
+                        ),
+                    ],
+                  ),
                 if (canStart)
-                  TextButton(
+                  FilledButton(
                     onPressed: loading ? null : onToggleLive,
-                    style: TextButton.styleFrom(
-                      foregroundColor: isLive ? adminRed : adminGreen,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: isLive ? adminRed : adminGreen,
+                      foregroundColor: Colors.white,
                       minimumSize: const Size(0, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
                     ),
                     child: Text(
                       isLive ? 'STOP' : 'START',
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
+                      style: GoogleFonts.barlowCondensed(
+                        fontSize: 16,
                         fontWeight: FontWeight.w800,
+                        letterSpacing: 0.6,
                       ),
                     ),
                   ),
               ],
             ),
-            if (isLive) ...[
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  if (desk.allows(DirectLivePart.stats)) ...[
-                    _QuickLink(
-                      label: 'Stats',
-                      onTap: () =>
-                          AdminNavigation.openLiveStatsWorkbench(context),
-                    ),
-                    const SizedBox(width: 4),
-                  ],
-                  if (desk.allows(DirectLivePart.push)) ...[
-                    _QuickLink(
-                      label: 'Push',
-                      onTap: () => AdminController.of(context)
-                          .navigateToDiffusion(subTab: 0),
-                    ),
-                    const SizedBox(width: 4),
-                  ],
-                  if (desk.allows(DirectLivePart.modo))
-                    _QuickLink(
-                      label: 'Modo',
-                      onTap: () => AdminController.of(context)
-                          .navigateTo(AdminTabIndex.communaute),
-                    ),
-                ],
-              ),
-            ],
           ],
         ),
       ),
@@ -127,29 +129,21 @@ class DirectStickyActionsBar extends StatelessWidget {
   }
 }
 
-class _QuickLink extends StatelessWidget {
-  final String label;
-  final VoidCallback onTap;
+bool _showMore(DirectPosteDesk desk, bool isLive) {
+  if (!isLive) return false;
+  return desk.allows(DirectLivePart.stats) ||
+      desk.allows(DirectLivePart.push) ||
+      desk.allows(DirectLivePart.modo);
+}
 
-  const _QuickLink({required this.label, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(4),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: adminGreen,
-          ),
-        ),
-      ),
-    );
+void _onMore(BuildContext context, String value) {
+  switch (value) {
+    case 'stats':
+      AdminNavigation.openLiveStatsWorkbench(context);
+    case 'push':
+      AdminController.of(context).navigateToDiffusion(subTab: 0);
+    case 'modo':
+      AdminController.of(context).navigateTo(AdminTabIndex.communaute);
   }
 }
 

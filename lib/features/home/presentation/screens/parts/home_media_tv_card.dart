@@ -1,186 +1,94 @@
 part of '../home_screen.dart';
 
-class _HomeTVCardPremium extends StatelessWidget {
-  final VideoModel video;
-  final String subLabel;
-  final VoidCallback onTap;
+/// « Nos vidéos » : dernières vidéos DVCR TV, une à la fois, points à droite.
+class _HomeVideoShelf extends StatefulWidget {
+  final VoidCallback onOpenTv;
 
-  const _HomeTVCardPremium({
-    required this.video,
-    required this.subLabel,
-    required this.onTap,
-  });
+  const _HomeVideoShelf({required this.onOpenTv});
+
+  @override
+  State<_HomeVideoShelf> createState() => _HomeVideoShelfState();
+}
+
+class _HomeVideoShelfState extends State<_HomeVideoShelf> {
+  late final Future<List<VideoModel>> _future = _loadHomeDvcrTvVideos();
+
+  static const _fallbackAsset = 'assets/images/JOURDEMATCH.jpg';
+
+  void _play(VideoModel v) => openHomeVideosPage(context, videoId: v.cleanId);
 
   @override
   Widget build(BuildContext context) {
-    final thumb = video.youtubeThumbnail;
-    final metaLabel = _homeVideoMetaLabel(video);
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        decoration: HomeTheme.paper(),
-        padding: const EdgeInsets.all(6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: AspectRatio(
-                aspectRatio: 16 / 9,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    DvcrNetworkImage(
-                      thumb,
-                      fit: BoxFit.cover,
-                      cacheWidth: _homeHeroCacheWidth(context),
-                      filterQuality: FilterQuality.low,
-                      errorBuilder: (_, __, ___) => Container(
-                        color: _kBg,
-                        child: Icon(Icons.play_circle_outline_rounded,
-                            color: _kGrey, size: 32),
-                      ),
-                    ),
-                    Positioned.fill(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.bottomCenter,
-                            end: Alignment.topCenter,
-                            colors: [Colors.black.withAlpha(155), Colors.transparent],
-                            stops: const [0.0, 0.55],
-                          ),
-                        ),
-                      ),
-                    ),
-                    Center(
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withAlpha(45),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white54, width: 1.5),
-                        ),
-                        child: const Icon(Icons.play_arrow_rounded,
-                            color: Colors.white, size: 22),
-                      ),
-                    ),
-                    if (video.duration.isNotEmpty)
-                      Positioned(
-                        bottom: 6,
-                        right: 6,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 5, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withAlpha(200),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(video.duration,
-                              style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white)),
-                        ),
-                      ),
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: MediaResumeThumbProgress.video(video.cleanId),
-                    ),
-                  ],
+    return FutureBuilder<List<VideoModel>>(
+      future: _future,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(HomeShelfStyle.radius),
+            child: const ColoredBox(color: HomeTheme.surfaceMuted),
+          );
+        }
+        final videos = homeShelfVideos(snap.data ?? const <VideoModel>[]);
+        if (videos.isEmpty) {
+          // Catalogue indisponible : la tuile mène quand même à DVCR TV.
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(HomeShelfStyle.radius),
+            child: LayoutBuilder(
+              builder: (context, c) => HomeUniversTile(
+                image: HomeShelfAssetImage(_fallbackAsset, size: c.biggest),
+                kicker: 'DVCR TV',
+                title: 'Toutes nos vidéos',
+                onTap: widget.onOpenTv,
+              ),
+            ),
+          );
+        }
+        return HomeShelfPager(
+          itemCount: videos.length,
+          // Bascule à mi-chemin de l’univers voisin (5 s chacun).
+          phase: const Duration(milliseconds: 2500),
+          // Cache disque seulement pour la suivante : rien de décodé en plus.
+          onPageShown: (i) => unawaited(
+            DvcrNetworkImage.warm(
+              videos[(i + 1) % videos.length].youtubeThumbnail,
+            ),
+          ),
+          itemBuilder: (context, i) => LayoutBuilder(
+            builder: (context, c) {
+              final v = videos[i];
+              final size = c.biggest;
+              return HomeVideoShelfCard(
+                image: DvcrNetworkImage(
+                  v.youtubeThumbnail,
+                  fit: BoxFit.cover,
+                  cacheWidth: dvcrImageCacheWidth(
+                    context,
+                    size.height * 16 / 9,
+                    max: 1280,
+                  ),
+                  errorBuilder: (_, __, ___) =>
+                      HomeShelfAssetImage(_fallbackAsset, size: size),
                 ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(top: 8, left: 4, right: 4, bottom: 2),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (subLabel.isNotEmpty) ...[
-                    Text(
-                      subLabel.toUpperCase(),
-                      style: HomeType.kicker.copyWith(
-                        color: HomeTheme.greenBright,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 4),
-                  ],
-                  SizedBox(
-                    height: 36,
-                    child: Text(
-                      video.title,
-                      style: HomeType.title.copyWith(fontSize: 16),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    metaLabel,
-                    style: HomeType.meta,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+                tag: homeVideoTag(category: v.category, title: v.title),
+                title: v.title,
+                duration: v.duration,
+                progress: MediaResumeThumbProgress.video(v.cleanId),
+                onTap: () => _play(v),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }
 
-String _homeVideoCategoryLabel(String category) {
-  switch (category) {
-    case 'resume':
-      return 'Resume des matchs';
-    case 'podcast':
-      return 'Emission DVCR';
-    case 'matchday':
-      return 'Jour de match';
-    case 'all':
-    case 'ALL':
-    case '':
-      return '';
-    default:
-      return '';
-  }
-}
-
+/// Catalogue déjà en cache (un seul fetch partagé avec l’onglet TV).
 Future<List<VideoModel>> _loadHomeDvcrTvVideos() async {
   final results = await Future.wait([
     YoutubePlaylistService.getMatchday(),
     YoutubePlaylistService.getResumes(),
+    YoutubePlaylistService.getEmissions(),
   ]);
-  final all = results.expand((videos) => videos).toList();
-  final seen = <String>{};
-  final unique = all.where((video) => seen.add(video.youtubeId)).toList();
-  unique.sort((a, b) => b.date.compareTo(a.date));
-  return unique;
-}
-
-String _homeVideoMetaLabel(VideoModel video) {
-  final d = video.date;
-  final months = [
-    'janv.',
-    'févr.',
-    'mars',
-    'avr.',
-    'mai',
-    'juin',
-    'juil.',
-    'août',
-    'sept.',
-    'oct.',
-    'nov.',
-    'déc.',
-  ];
-  return '${d.day} ${months[d.month - 1]} ${d.year}';
+  return [for (final list in results) ...list];
 }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../features/home/presentation/widgets/home_shelf_widgets.dart';
 import '../features/home/presentation/widgets/home_theme.dart';
 import '../features/home/presentation/widgets/home_type.dart';
 import '../models/media_resume.dart';
@@ -42,17 +43,20 @@ class _MediaResumeRailState extends State<MediaResumeRail> {
         if (items.isEmpty) return const SizedBox.shrink();
         final tv = widget.tone == MediaResumeRailTone.tv;
         return Padding(
-          padding: EdgeInsets.only(top: tv ? 22 : 0, bottom: tv ? 0 : 4),
+          padding: EdgeInsets.only(
+            top: tv ? 22 : HomeShelfStyle.sectionGap,
+            bottom: tv ? 0 : 4,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (!tv)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 8),
-                  child: _HomeRule(),
-                ),
-              tv ? const _TvHeader() : const _HomeHeader(),
+              tv
+                  ? const _TvHeader()
+                  : const HomeShelfHeader(
+                      title: 'Reprendre',
+                      subtitle: 'Là où tu t’étais arrêté',
+                    ),
               SizedBox(
                 height: 188,
                 child: ListView.builder(
@@ -101,56 +105,6 @@ void openMediaResume(BuildContext context, MediaResumeItem item) {
       ),
     ),
   );
-}
-
-class _HomeRule extends StatelessWidget {
-  const _HomeRule();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.fromLTRB(20, 8, 20, 16),
-      child: SizedBox(
-        height: 1,
-        child: ColoredBox(color: HomeTheme.hairline),
-      ),
-    );
-  }
-}
-
-class _HomeHeader extends StatelessWidget {
-  const _HomeHeader();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        HomeTheme.gutter,
-        0,
-        HomeTheme.gutter,
-        HomeTheme.headerToBody,
-      ),
-      child: Row(
-        children: [
-          Container(width: 3, height: 18, color: HomeTheme.accent),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('REPRENDRE', style: HomeType.section),
-                const SizedBox(height: 4),
-                Text(
-                  'Là où tu t’étais arrêté',
-                  style: HomeType.caption,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _TvHeader extends StatelessWidget {

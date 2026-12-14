@@ -2,18 +2,19 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../../models/match_model.dart';
 import '../../services/app_settings_service.dart';
 import '../../services/live_banner_format.dart';
 import '../../services/live_match_phase.dart';
 import '../../services/live_radio_service.dart';
+import '../../models/match_model.dart';
 import '../../widgets/hub_hero_photo.dart';
 import '../../widgets/dvcr_network_image.dart';
 import '../../utils/remote_image_url.dart';
 import 'match_detail_theme.dart';
 import 'match_detail_type.dart';
 import 'match_detail_ui.dart';
-import 'matches_helpers.dart';
+import 'match_fiche_chrome.dart';
+import 'match_fiche_logic.dart';
 
 /// Photo hero de la fiche. Pas de [FlexibleSpaceBar] : il tue l’opacité
 /// au repli et laisse un rectangle vert. Ici la photo reste peinte.
@@ -164,7 +165,6 @@ class _MatchHeroLockup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isLive = match.status == MatchStatus.live;
-    final isUpcoming = match.status == MatchStatus.upcoming && !match.earlyPublish;
 
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: FirebaseFirestore.instance.collection('live').doc('current').snapshots(),
@@ -176,200 +176,68 @@ class _MatchHeroLockup extends StatelessWidget {
             snap.data?.exists == true;
         final showAsLive = isLive || linked;
 
-        int s1 = match.score1 ?? 0;
-        int s2 = match.score2 ?? 0;
-        String minute = '';
+        final now = DateTime.now();
+        final liveHome =
+            linked ? MatchModel.parseScoreField(liveData?['scoreHome']) : null;
+        final liveAway =
+            linked ? MatchModel.parseScoreField(liveData?['scoreAway']) : null;
         var liveEnded = false;
         var liveHalftime = false;
+        var minute = '';
         if (linked && liveData != null) {
-          s1 = (liveData['scoreHome'] as num? ?? s1).toInt();
-          s2 = (liveData['scoreAway'] as num? ?? s2).toInt();
-          final phase = LiveMatchPhase((liveData['lastEvent'] ?? '').toString());
-          liveEnded = phase.isMatchEnded;
-          liveHalftime = phase.isHalftime || phase.isExtraHalftime;
+          final livePhase =
+              LiveMatchPhase((liveData['lastEvent'] ?? '').toString());
+          liveEnded = livePhase.isMatchEnded;
+          liveHalftime = livePhase.isHalftime || livePhase.isExtraHalftime;
           minute = LiveBannerFormat.minuteLabelFromMap(liveData);
         }
+        final phase = fichePhase(
+          status: match.status,
+          kickoff: match.date,
+          now: now,
+          liveLinked: showAsLive,
+          liveEnded: liveEnded,
+        );
+        final score = ficheScoreLabel(
+          status: match.status,
+          score1: liveHome ?? match.score1,
+          score2: liveAway ?? match.score2,
+          earlyPublish: match.earlyPublish,
+          kickoff: match.date,
+          now: now,
+          liveLinked: showAsLive,
+        );
 
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: _HeroClub(
-                    name: match.team1,
-                    logo: match.logo1,
-                    alignEnd: false,
-                  ),
-                ),
-                Flexible(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: isUpcoming && !linked
-                          ? _HeroKickoff(date: match.date)
-                          : _HeroScore(
-                              s1: s1,
-                              s2: s2,
-                              isLive: showAsLive,
-                              minute: minute,
-                              finished: match.status == MatchStatus.finished,
-                              liveEnded: liveEnded,
-                              liveHalftime: liveHalftime,
-                            ),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: _HeroClub(
-                    name: match.team2,
-                    logo: match.logo2,
-                    alignEnd: true,
-                  ),
-                ),
-              ],
+            FicheHeroLockup(
+              team1: match.team1,
+              team2: match.team2,
+              logo1: match.logo1,
+              logo2: match.logo2,
+              hour: ficheKickoffLabel(match.date),
+              score: score,
+              chip: ficheStatusChip(
+                phase: phase,
+                kickoff: match.date,
+                now: now,
+                minute: showAsLive && !liveEnded ? minute : '',
+                halftime: liveHalftime,
+              ),
+              phase: phase,
+              caption: phase == FichePhase.live
+                  ? null
+                  : ficheDateCaption(match.date),
+              scoreGapNote: ficheScoreGapNote(phase: phase, score: score),
             ),
             if (linked && liveData != null && liveData['radioLive'] == true) ...[
               const SizedBox(height: 12),
               const _HeroRadioButton(),
             ],
-            if (!showAsLive) ...[
-              const SizedBox(height: 10),
-              Text(
-                longDateLabel(match.date),
-                style: MatchDetailType.meta.copyWith(
-                  color: MatchDetailTheme.heroTextMuted,
-                ),
-              ),
-            ],
           ],
         );
       },
-    );
-  }
-}
-
-class _HeroClub extends StatelessWidget {
-  final String name;
-  final String? logo;
-  final bool alignEnd;
-
-  const _HeroClub({
-    required this.name,
-    this.logo,
-    required this.alignEnd,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final sedan = isSedanTeam(name);
-    return Column(
-      crossAxisAlignment:
-          alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Align(
-          alignment: alignEnd ? Alignment.centerRight : Alignment.centerLeft,
-          child: MatchDetailCrest(
-            url: logo,
-            teamName: name,
-            size: MatchDetailTheme.crestHero,
-            onPhoto: true,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          name.toUpperCase(),
-          textAlign: alignEnd ? TextAlign.right : TextAlign.left,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: MatchDetailType.clubName.copyWith(
-            color: sedan ? Colors.white : Colors.white.withValues(alpha: 0.92),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _HeroScore extends StatelessWidget {
-  final int s1;
-  final int s2;
-  final bool isLive;
-  final String minute;
-  final bool finished;
-  final bool liveEnded;
-  final bool liveHalftime;
-
-  const _HeroScore({
-    required this.s1,
-    required this.s2,
-    required this.isLive,
-    required this.minute,
-    required this.finished,
-    this.liveEnded = false,
-    this.liveHalftime = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text('$s1  –  $s2', style: MatchDetailType.score),
-        const SizedBox(height: 8),
-        if (isLive && (liveEnded || liveHalftime) && minute.isNotEmpty)
-          MatchDetailStamp(
-            label: minute,
-            live: liveEnded,
-            background: liveHalftime ? const Color(0xFFFFE8D0) : null,
-            foreground: liveHalftime ? const Color(0xFFB45309) : null,
-          )
-        else if (isLive)
-          MatchDetailStamp(
-            label: minute.isNotEmpty && minute.endsWith("'")
-                ? 'EN DIRECT · $minute'
-                : 'EN DIRECT',
-            live: true,
-          )
-        else if (finished)
-          const MatchDetailStamp(label: 'TERMINÉ', ink: true)
-        else
-          const MatchDetailStamp(label: 'SCORE'),
-      ],
-    );
-  }
-}
-
-class _HeroKickoff extends StatelessWidget {
-  final DateTime date;
-
-  const _HeroKickoff({required this.date});
-
-  @override
-  Widget build(BuildContext context) {
-    final diff = date.difference(DateTime.now());
-    final days = diff.inDays;
-    final countdown = diff.isNegative
-        ? ''
-        : days == 0
-            ? '${diff.inHours}h'
-            : '${days}j';
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          '${date.hour.toString().padLeft(2, '0')}h${date.minute.toString().padLeft(2, '0')}',
-          style: MatchDetailType.kickoff,
-        ),
-        if (countdown.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          MatchDetailStamp(label: 'DANS $countdown', ink: true),
-        ],
-      ],
     );
   }
 }

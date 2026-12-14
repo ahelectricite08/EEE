@@ -293,7 +293,7 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
                     'Liste des joueurs CSSA pour le Direct (compo & buteurs), '
                     'et pour le jeu « XI probable » des fans. Une photo par '
                     'joueur s’affiche sur le onze une fois les 11 posés. '
-                    'Le XI se verrouille 2 j 12 h avant le match (compos '
+                    'Le XI se verrouille 24 h avant le match (compos '
                     'souvent la veille), puis à la publication de la compo '
                     'officielle.',
                     style: GoogleFonts.inter(

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../screens/admin_web_screen.dart';
 import '../screens/articles_screen.dart';
@@ -152,6 +153,19 @@ Future<void> pushScreenForNotificationData(Map<String, dynamic> data) async {
         return;
       }
       AppShellNavigation.goToTab(AppShellTab.chat);
+      return;
+
+    case 'calendar_event':
+      final eventUrl = (data['url'] ?? '').toString().trim();
+      final eventUri = Uri.tryParse(eventUrl);
+      if (eventUri != null &&
+          (eventUri.scheme == 'https' || eventUri.scheme == 'http') &&
+          eventUri.host.isNotEmpty) {
+        unawaited(
+          launchUrl(eventUri, mode: LaunchMode.externalApplication),
+        );
+      }
+      AppShellNavigation.goToTab(AppShellTab.home);
       return;
 
     case 'emission':

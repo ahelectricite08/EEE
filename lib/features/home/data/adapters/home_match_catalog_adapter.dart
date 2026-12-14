@@ -11,5 +11,6 @@ class HomeMatchCatalogAdapter {
   Listenable get listenable => _ctrl;
   List<MatchModel> get upcoming => _ctrl.upcoming;
   List<MatchModel> get results => _ctrl.results;
-  Future<void> forceRefresh() => _ctrl.forceRefresh();
+  Future<void> forceRefresh({bool force = false}) =>
+      _ctrl.forceRefresh(force: force);
 }

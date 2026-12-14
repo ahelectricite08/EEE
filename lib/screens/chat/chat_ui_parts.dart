@@ -93,9 +93,10 @@ class _ChatMasthead extends StatelessWidget {
   final List<Map<String, dynamic>> xpLevels;
   final double topPad;
   final bool compact;
-  final String currentSalonId;
+  final String salonName;
+  final Color accentColor;
+  final VoidCallback? onBack;
   final bool canCreateSalon;
-  final void Function(String id, String name) onSwitchSalon;
   final VoidCallback onAddSalon;
 
   const _ChatMasthead({
@@ -108,52 +109,30 @@ class _ChatMasthead extends StatelessWidget {
     this.xpLevels = const [],
     this.topPad = 0,
     this.compact = false,
-    required this.currentSalonId,
+    required this.salonName,
+    required this.accentColor,
+    required this.onBack,
     required this.canCreateSalon,
-    required this.onSwitchSalon,
     required this.onAddSalon,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _ChatHeroBand(
-          role: role,
-          roles: roles,
-          roleBadges: roleBadges,
-          roleBadgeLabels: roleBadgeLabels,
-          xp: xp,
-          isAdherentActive: isAdherentActive,
-          xpLevels: xpLevels,
-          topPad: topPad,
-          compact: compact,
-        ),
-        const ColoredBox(
-          color: ChatDesign.accent,
-          child: SizedBox(height: ChatDesign.stripe, width: double.infinity),
-        ),
-        if (!compact)
-          ColoredBox(
-            color: ChatDesign.chrome,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _SalonTabs(
-                  currentId: currentSalonId,
-                  canCreateSalon: canCreateSalon,
-                  onSwitch: onSwitchSalon,
-                  onAdd: onAddSalon,
-                ),
-                const ColoredBox(
-                  color: ChatDesign.hairline,
-                  child: SizedBox(height: 1, width: double.infinity),
-                ),
-              ],
-            ),
-          ),
-      ],
+    return _ChatHeroBand(
+      role: role,
+      roles: roles,
+      roleBadges: roleBadges,
+      roleBadgeLabels: roleBadgeLabels,
+      xp: xp,
+      isAdherentActive: isAdherentActive,
+      xpLevels: xpLevels,
+      topPad: topPad,
+      compact: compact,
+      salonName: salonName,
+      accentColor: accentColor,
+      onBack: onBack,
+      canCreateSalon: canCreateSalon,
+      onAddSalon: onAddSalon,
     );
   }
 }
@@ -169,6 +148,11 @@ class _ChatHeroBand extends StatelessWidget {
   final List<Map<String, dynamic>> xpLevels;
   final double topPad;
   final bool compact;
+  final String salonName;
+  final Color accentColor;
+  final VoidCallback? onBack;
+  final bool canCreateSalon;
+  final VoidCallback onAddSalon;
 
   const _ChatHeroBand({
     this.role,
@@ -180,25 +164,20 @@ class _ChatHeroBand extends StatelessWidget {
     this.xpLevels = const [],
     this.topPad = 0,
     this.compact = false,
+    required this.salonName,
+    required this.accentColor,
+    required this.onBack,
+    required this.canCreateSalon,
+    required this.onAddSalon,
   });
-
-  static double _photoHeight(double screenH, {required bool compact}) {
-    if (compact) return screenH < 400 ? 56 : 64;
-    if (screenH < 560) return 108;
-    return 128;
-  }
 
   @override
   Widget build(BuildContext context) {
     final stampRoles = roles.isNotEmpty
         ? roles
         : (role != null ? {role!} : const <UserRole>{});
-    final photoH = _photoHeight(
-      MediaQuery.sizeOf(context).height,
-      compact: compact,
-    );
     final badge = stampRoles.isEmpty
-        ? const SizedBox.shrink()
+        ? null
         : ProfileMembershipStampRow(
             roles: stampRoles,
             isAdherentActive: isAdherentActive,
@@ -210,300 +189,36 @@ class _ChatHeroBand extends StatelessWidget {
             adminLabel: _badgeLabelFor(UserRole.admin, roleBadgeLabels),
           );
 
-    return SizedBox(
-      height: topPad + photoH,
-      width: double.infinity,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          const ColoredBox(color: ChatDesign.heroUnder),
-          const _ChatCommunityPhoto(
-            alignment: Alignment(0, -0.22),
-          ),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color(0x4A000000),
-                  Color(0x14000000),
-                  Color(0xB3000000),
-                ],
-                stops: [0.0, 0.42, 1.0],
-              ),
-            ),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  maxWidth: _kChatMaxContentWidth,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    ChatDesign.gutter,
-                    10,
-                    ChatDesign.gutter,
-                    12,
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: ChatDesign.fillet,
-                        height: compact ? 28 : 36,
-                        color: ChatDesign.accent,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (!compact)
-                              Text(
-                                'COMMUNAUTÉ',
-                                style: ChatDesign.kickerOnPhoto,
-                              ),
-                            if (!compact) const SizedBox(height: 5),
-                            Text(
-                              'La commu DVCR',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: ChatDesign.heroTitle.copyWith(
-                                fontSize: compact ? 20 : 28,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(child: badge),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Salon tabs ────────────────────────────────────────────────────────────────
-class _SalonTabs extends StatelessWidget {
-  final String currentId;
-
-  /// Création d’un salon : réservé aux admins (pas aux CM).
-  final bool canCreateSalon;
-  final void Function(String id, String name) onSwitch;
-  final VoidCallback onAdd;
-  const _SalonTabs({
-    required this.currentId,
-    required this.canCreateSalon,
-    required this.onSwitch,
-    required this.onAdd,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('chat_salons')
-          .orderBy('order')
-          .snapshots(),
-      builder: (_, snap) {
-        final allDocs = snap.data?.docs ?? [];
-
-        // Permanents seulement : plus de salon `live_*`, rien n’est masqué après le match.
-        bool isVisible(QueryDocumentSnapshot d) {
-          if (ChatLiveSalon.isTemporaryId(d.id)) return false;
-          final data = d.data() as Map<String, dynamic>;
-          if (data['archived'] == true) return false;
-          return true;
-        }
-
-        final liveDocs = allDocs
-            .where((d) =>
-                (d.data() as Map<String, dynamic>)['isLive'] == true &&
-                isVisible(d))
-            .toList();
-        final isLiveMode = liveDocs.isNotEmpty;
-        final docs = isLiveMode ? liveDocs : allDocs.where(isVisible).toList();
-
-        // Auto-switch to live salon when live mode activates
-        if (isLiveMode && liveDocs.isNotEmpty) {
-          final liveId = liveDocs.first.id;
-          if (currentId != liveId) {
-            final liveName = (liveDocs.first.data()
-                    as Map<String, dynamic>)['name'] as String? ??
-                'Live';
-            WidgetsBinding.instance
-                .addPostFrameCallback((_) => onSwitch(liveId, liveName));
-          }
-        }
-
-        return Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: _kChatMaxContentWidth,
-            ),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(
-                ChatDesign.gutter,
-                8,
-                ChatDesign.gutter,
-                8,
-              ),
-              child: Row(
-                children: [
-                if (isLiveMode)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: ChatDesign.paper,
-                          borderRadius:
-                              BorderRadius.circular(ChatDesign.radius),
-                          border: Border.all(color: ChatDesign.red.withAlpha(70)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 6,
-                              height: 6,
-                              decoration: const BoxDecoration(
-                                  color: _kRed, shape: BoxShape.circle),
-                            ),
-                            const SizedBox(width: 5),
-                            Text('LIVE',
-                                style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                    color: _kRed,
-                                    letterSpacing: 1)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                if (docs.isEmpty && !isLiveMode)
-                  _SalonTab(
-                    id: 'general',
-                    name: 'général',
-                    isSelected: currentId == 'general',
-                    onTap: () => onSwitch('general', 'Général'),
-                  ),
-                ...docs.map((d) {
-                  final data = d.data() as Map<String, dynamic>;
-                  final name = data['name'] as String? ?? d.id;
-                  return _SalonTab(
-                    id: d.id,
-                    name: name,
-                    isSelected: currentId == d.id,
-                    onTap: () => onSwitch(d.id, name),
-                  );
-                }),
-                if (canCreateSalon && !isLiveMode)
-                  Center(
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: onAdd,
-                        borderRadius: BorderRadius.circular(ChatDesign.radius),
-                        child: Container(
-                          width: 30,
-                          height: 30,
-                          margin: const EdgeInsets.only(left: 2),
-                          decoration: BoxDecoration(
-                            color: ChatDesign.paper,
-                            borderRadius:
-                                BorderRadius.circular(ChatDesign.radius),
-                            border: Border.all(color: ChatDesign.hairline),
-                          ),
-                          child: const Icon(
-                            Icons.add_rounded,
-                            size: 17,
-                            color: ChatDesign.green,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _SalonTab extends StatelessWidget {
-  final String id;
-  final String name;
-  final bool isSelected;
-  final VoidCallback onTap;
-  const _SalonTab({
-    required this.id,
-    required this.name,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(ChatDesign.radius),
-          splashColor: _kGold.withValues(alpha: 0.18),
-          highlightColor: _kGreen.withValues(alpha: 0.06),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOut,
-            padding: const EdgeInsets.fromLTRB(2, 8, 10, 0),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 160),
-                  child: Text(
-                    name.toUpperCase(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: ChatDesign.tab.copyWith(
-                      color: isSelected ? ChatDesign.green : _kMuted,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 7),
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  height: ChatDesign.fillet,
-                  width: isSelected ? 28 : 0,
-                  color: isSelected ? ChatDesign.green : Colors.transparent,
-                ),
-              ],
-            ),
+    final pieces = <Widget>[
+      if (canCreateSalon)
+        IconButton(
+          tooltip: 'Nouveau salon',
+          onPressed: onAddSalon,
+          visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          icon: const Icon(Icons.add_rounded, size: 20, color: ChatDesign.green),
+        ),
+      if (badge != null)
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 92),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: badge,
           ),
         ),
-      ),
+    ];
+
+    return TribuneRoomBar(
+      roomName: salonName,
+      topPad: topPad,
+      compact: compact,
+      onBack: onBack,
+      trailing: pieces.isEmpty
+          ? null
+          : Row(mainAxisSize: MainAxisSize.min, children: pieces),
+      lineColor: accentColor,
     );
   }
 }
@@ -788,31 +503,6 @@ class _JumpToLatestButton extends StatelessWidget {
   }
 }
 
-// ── Photo tribune (masthead uniquement) ───────────────────────────────────────
-/// Photo Communauté du bandeau. Le fil est sur papier, pas sur la photo.
-class _ChatCommunityPhoto extends StatelessWidget {
-  final Alignment alignment;
-  const _ChatCommunityPhoto({
-    this.alignment = const Alignment(0, -0.35),
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cacheW = (MediaQuery.sizeOf(context).width *
-            MediaQuery.devicePixelRatioOf(context))
-        .round()
-        .clamp(320, 1440);
-    return HubHeroPhoto(
-      slot: HubHeroSlot.community,
-      fallbackNetworkUrl: _kChatHeroBg,
-      alignment: alignment,
-      cacheWidth: cacheW,
-      filterQuality: FilterQuality.medium,
-      fallback: const ColoredBox(color: ChatDesign.heroUnder),
-    );
-  }
-}
-
 // ── Séparateur de jour ────────────────────────────────────────────────────────
 class _ChatDateSeparator extends StatelessWidget {
   final String label;
@@ -829,11 +519,12 @@ class _ChatDateSeparator extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Text(
               label.toUpperCase(),
-              style: GoogleFonts.inter(
-                fontSize: 10,
+              style: GoogleFonts.barlowCondensed(
+                fontSize: 13,
                 fontWeight: FontWeight.w800,
                 color: ChatDesign.muted,
-                letterSpacing: 1.2,
+                letterSpacing: 1.6,
+                height: 1,
               ),
             ),
           ),
@@ -1308,15 +999,11 @@ class _DotsAnimationState extends State<_DotsAnimation>
 // ── Avatar chat avec bordure rôle ─────────────────────────────────────────────
 class _ChatAvatar extends StatelessWidget {
   final String initials;
-  final Set<UserRole> roles;
-  final Map<String, String> roleBadges;
   final double size;
   final String? uid;
   final String? avatarUrl;
   const _ChatAvatar({
     required this.initials,
-    required this.roles,
-    required this.roleBadges,
     this.size = 34.0,
     this.uid,
     this.avatarUrl,
@@ -1326,9 +1013,6 @@ class _ChatAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final publicRoles = _publicChatRoles(roles);
-    final badgeUrl = resolvedRoleBadgeImageUrl(publicRoles, roleBadges) ?? '';
-
     return PublicUserCatalogFace(
       uid: uid,
       avatarUrl: avatarUrl,
@@ -1338,13 +1022,13 @@ class _ChatAvatar extends StatelessWidget {
           child: Text(
             initials,
             style: GoogleFonts.inter(
-              fontSize: _s >= 48 ? 15 : 12,
+              fontSize: _s >= 48 ? 16 : 11,
               fontWeight: FontWeight.w700,
               color: Colors.white,
             ),
           ),
         );
-        final core = Container(
+        return Container(
           width: _s,
           height: _s,
           decoration: const BoxDecoration(
@@ -1363,14 +1047,6 @@ class _ChatAvatar extends StatelessWidget {
                     errorBuilder: (_, __, ___) => fallback,
                   ),
           ),
-        );
-
-        return DvcrAvatarRoleFrame(
-          roles: publicRoles,
-          innerDiameter: _s,
-          frameThickness: _s >= 48 ? 5.8 : 4.2,
-          badgeImageUrl: badgeUrl.isEmpty ? null : badgeUrl,
-          child: core,
         );
       },
     );
@@ -1604,11 +1280,6 @@ class _MessageTile extends StatelessWidget {
             liveUser: liveUser,
           );
 
-    final accent = ChatDesign.plateAccent(
-      mine: isMine,
-      mention: mentionsMe,
-      moderation: isModNotice,
-    );
     final initials =
         '${firstName.isNotEmpty ? firstName[0] : "?"}${lastName.isNotEmpty ? lastName[0] : ""}'
             .toUpperCase();
@@ -1660,8 +1331,6 @@ class _MessageTile extends StatelessWidget {
                     : null,
                 child: _ChatAvatar(
                   initials: initials,
-                  roles: msgRoles,
-                  roleBadges: roleBadges,
                   size: 32,
                   uid: (data['uid'] ?? '').toString(),
                   avatarUrl: profileAvatarUrlFromData(liveUser) ??
@@ -1679,15 +1348,8 @@ class _MessageTile extends StatelessWidget {
         moderation: isModNotice,
       ),
       clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              isMine ? 11 : 12,
-              8,
-              isMine ? 12 : 11,
-              8,
-            ),
+      child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -1774,16 +1436,6 @@ class _MessageTile extends StatelessWidget {
                 ),
               ],
             ),
-          ),
-          Positioned(
-            left: isMine ? null : 0,
-            right: isMine ? 0 : null,
-            top: 0,
-            bottom: 0,
-            width: ChatDesign.fillet,
-            child: ColoredBox(color: accent),
-          ),
-        ],
       ),
     );
 
@@ -2567,13 +2219,12 @@ class _InputBarState extends State<_InputBar> {
                       ),
                     ),
                   if (!isLandscape && customEmojis.isNotEmpty)
-                    Container(
-                      width: double.infinity,
-                      color: ChatDesign.paper,
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                      child: SizedBox(
+                        height: 36,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
                           children: customEmojis.map((emoji) {
                             final value =
                                 (emoji['value'] ?? '').toString().trim();
@@ -2583,56 +2234,45 @@ class _InputBarState extends State<_InputBar> {
                             if (value.isEmpty) {
                               return const SizedBox.shrink();
                             }
-                            return GestureDetector(
-                              onTap: () {
-                                final separator = ctrl.text.isEmpty ? '' : ' ';
-                                final next = '${ctrl.text}$separator$value ';
-                                ctrl.value = TextEditingValue(
-                                  text: next,
-                                  selection: TextSelection.collapsed(
-                                    offset: next.length,
-                                  ),
-                                );
-                              },
-                              child: Container(
-                                margin:
-                                    const EdgeInsets.only(right: 8, bottom: 8),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: ChatDesign.paper,
-                                  borderRadius: BorderRadius.circular(
-                                    ChatDesign.radius,
-                                  ),
-                                  border: Border.all(color: ChatDesign.hairline),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (imageUrl.isNotEmpty)
-                                      ChatStickerImage(
-                                        imageUrl: imageUrl,
-                                        size: 22,
-                                        errorFallback: Text(
-                                          value,
-                                          style: const TextStyle(fontSize: 16),
-                                        ),
-                                      )
-                                    else
-                                      Text(value,
-                                          style: const TextStyle(fontSize: 16)),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      label,
-                                      style: GoogleFonts.inter(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: _kMuted,
-                                      ),
+                            return Tooltip(
+                              message: label,
+                              child: GestureDetector(
+                                onTap: () {
+                                  final separator =
+                                      ctrl.text.isEmpty ? '' : ' ';
+                                  final next = '${ctrl.text}$separator$value ';
+                                  ctrl.value = TextEditingValue(
+                                    text: next,
+                                    selection: TextSelection.collapsed(
+                                      offset: next.length,
                                     ),
-                                  ],
+                                  );
+                                },
+                                child: Container(
+                                  width: 36,
+                                  height: 36,
+                                  margin: const EdgeInsets.only(right: 8),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: ChatDesign.paper,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: ChatDesign.hairline,
+                                    ),
+                                  ),
+                                  child: imageUrl.isNotEmpty
+                                      ? ChatStickerImage(
+                                          imageUrl: imageUrl,
+                                          size: 22,
+                                          errorFallback: Text(
+                                            value,
+                                            style: const TextStyle(fontSize: 14),
+                                          ),
+                                        )
+                                      : Text(
+                                          value,
+                                          style: const TextStyle(fontSize: 14),
+                                        ),
                                 ),
                               ),
                             );
@@ -2724,9 +2364,7 @@ class _InputBarState extends State<_InputBar> {
                               color: focused
                                   ? ChatDesign.paper
                                   : ChatDesign.ivory,
-                              borderRadius: BorderRadius.circular(
-                                ChatDesign.radius,
-                              ),
+                              borderRadius: BorderRadius.circular(22),
                               border: Border.all(
                                 color: focused
                                     ? ChatDesign.green
@@ -2765,7 +2403,7 @@ class _InputBarState extends State<_InputBar> {
                                       height: 1.25,
                                     ),
                                     decoration: InputDecoration(
-                                      hintText: 'Ton message…',
+                                      hintText: 'Écrire… @',
                                       hintStyle: GoogleFonts.inter(
                                         fontSize: 14,
                                         color: _kMuted.withValues(alpha: 0.75),
@@ -2814,16 +2452,13 @@ class _InputBarState extends State<_InputBar> {
                           color: Colors.transparent,
                           child: InkWell(
                             onTap: canSend && !widget.sending ? onSend : null,
-                            borderRadius:
-                                BorderRadius.circular(ChatDesign.radius),
+                            borderRadius: BorderRadius.circular(22),
                             child: Ink(
                               decoration: BoxDecoration(
                                 color: ChatDesign.green.withValues(
                                   alpha: canSend ? 1.0 : 0.38,
                                 ),
-                                borderRadius: BorderRadius.circular(
-                                  ChatDesign.radius,
-                                ),
+                                shape: BoxShape.circle,
                               ),
                               child: SizedBox(
                                 width: 44,
@@ -3023,8 +2658,6 @@ class _UserProfileSheetState extends State<_UserProfileSheet> {
                 padding: const EdgeInsets.only(left: 20, top: 8, bottom: 12),
                 child: _ChatAvatar(
                   initials: initials,
-                  roles: roles,
-                  roleBadges: widget.roleBadges,
                   size: 64,
                   uid: (widget.msgData['uid'] ?? '').toString(),
                   avatarUrl: profileAvatarUrlFromData(_userData) ??

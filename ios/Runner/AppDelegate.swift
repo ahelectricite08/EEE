@@ -20,6 +20,9 @@ import UserNotifications
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "DvcrLiveActivityNativeSync") {
       LiveActivityFcmSync.registerChannel(registrar: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "DvcrDeviceProfile") {
+      DvcrDeviceProfile.register(registrar: registrar)
+    }
   }
 
   override func application(

@@ -19,3 +19,19 @@ jobs:
       # Legacy unused_* / dead_code warnings must not block TestFlight; keep errors fatal.
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
+
+  functions:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: functions
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: functions/package-lock.json
+      - run: npm ci
+      - run: node --check index.js
+      - run: npm test

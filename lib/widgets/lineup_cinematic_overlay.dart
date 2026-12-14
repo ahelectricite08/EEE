@@ -11,6 +11,7 @@ import '../navigation/lineup_cinematic_presence.dart';
 import '../navigation/lineup_cinematic_rollout.dart';
 import '../screens/home/home_palette.dart';
 import '../screens/matches/matches_helpers.dart';
+import '../services/app_settings_service.dart';
 import '../services/feature_flags_service.dart';
 import '../services/lineup_cinematic_service.dart';
 import '../services/sedan_squad_service.dart';
@@ -78,6 +79,12 @@ class _LineupCinematicHostState extends State<LineupCinematicHost>
   }
 
   Future<void> _boot() async {
+    for (var i = 0; i < 40 && !AppSettingsService.firebaseReady; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    if (!AppSettingsService.firebaseReady) return;
+    await Future<void>.delayed(const Duration(seconds: 4));
+    if (!mounted) return;
     _testSub =
         LineupCinematicService.instance.testRef.snapshots().listen((snap) {
       _testSnapSeen = true;
@@ -196,13 +203,14 @@ class _LineupCinematicHostState extends State<LineupCinematicHost>
         LineupCinematicWindow.playKey(show.matchId, show.savedAt!),
       );
     } finally {
-      if (!mounted || gen != _evalGen) return;
-      LineupCinematicPresence.instance.setOccupancy(
-        LineupCinematicSplashHold.afterEvaluate(
-          overlayPlaying: _playingKey != null,
-          launchInputsReady: _liveSnapSeen && _testSnapSeen,
-        ),
-      );
+      if (mounted && gen == _evalGen) {
+        LineupCinematicPresence.instance.setOccupancy(
+          LineupCinematicSplashHold.afterEvaluate(
+            overlayPlaying: _playingKey != null,
+            launchInputsReady: _liveSnapSeen && _testSnapSeen,
+          ),
+        );
+      }
     }
   }
 

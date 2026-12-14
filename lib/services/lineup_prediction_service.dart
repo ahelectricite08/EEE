@@ -5,6 +5,7 @@ import '../models/crowd_xi.dart';
 import '../models/lineup_prediction.dart';
 import '../models/match_lineup.dart';
 import '../models/match_model.dart';
+import '../utils/match_competition.dart';
 import '../models/match_stats_schema.dart';
 import '../models/sedan_squad.dart';
 import '../utils/player_name_normalize.dart';
@@ -55,7 +56,7 @@ class LineupPredictionService {
     await col.doc(id).set(data, SetOptions(merge: true));
   }
 
-  /// Message FR pour un `set()` rejeté (verrou 60 h, XI officiel, payload).
+  /// Message FR pour un `set()` rejeté (verrou 24 h, XI officiel, payload).
   static String userFacingWriteError(
     Object error, {
     required MatchModel match,
@@ -113,17 +114,34 @@ class LineupPredictionService {
   static bool showsXiProbableGame(MatchLineups lineups, MatchModel match) =>
       isSedanMatch(match) && !hasOfficialSedanLineup(lineups, match);
 
-  /// Verrouillage fan (voir doc [LineupPrediction]).
+  /// Raccourci « Faire ma compo » (carte calendrier, feuille Accueil).
+  /// Sedan / CSSA, championnat R1 seulement, avant le verrou (24 h).
+  /// Un direct sur ce match ne ferme pas le raccourci tant que la fenêtre
+  /// est ouverte. Pas la R2, pas les autres clubs, pas les coupes.
+  static bool showsCompoShortcut(MatchModel match, {DateTime? now}) {
+    if (!isSedanMatch(match)) return false;
+    if (match.status == MatchStatus.finished) return false;
+    if (MatchCompetition.canonicalLevel(match.competition) != 'Régional 1') {
+      return false;
+    }
+    if (MatchCompetition.isReserveOrR2(match.competition, matchId: match.id)) {
+      return false;
+    }
+    final t = now ?? DateTime.now();
+    return t.isBefore(LineupPrediction.lockAt(match.date));
+  }
+
+  /// Verrouillage fan : 24 h avant le coup d’envoi, ou compo officielle.
+  /// Le statut live ne ferme pas le XI avant cette fenêtre.
   static bool isPredictionLocked({
     required MatchModel match,
     required MatchLineups lineups,
     DateTime? now,
   }) {
     final t = now ?? DateTime.now();
-    if (match.status != MatchStatus.upcoming) return true;
+    if (match.status == MatchStatus.finished) return true;
     if (!t.isBefore(LineupPrediction.lockAt(match.date))) return true;
     if (hasOfficialSedanLineup(lineups, match)) return true;
-    // Flag posé par CF après scoring / lock explicite.
     return false;
   }
 
@@ -133,7 +151,9 @@ class LineupPredictionService {
     required MatchLineups lineups,
     DateTime? now,
   }) {
-    if (matchDoc['lineupPredictionsLocked'] == true) return true;
+    // `lineupPredictionsLocked` est posé sur CE match seulement.
+    // On ne s’en sert pas avant la fenêtre 24 h : un live anticipé
+    // (ou l’ancien verrou 60 h) ne doit pas fermer la compo.
     return isPredictionLocked(match: match, lineups: lineups, now: now);
   }
 

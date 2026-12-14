@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../../../../constants/club_branding.dart';
+import 'auth_canvas.dart';
 import 'auth_palette.dart';
 import 'auth_text_field.dart';
 
-/// Register form fields + submit (visual parity with legacy register screen).
+/// Champs d’inscription (e-mail Firebase) + parrainage optionnel.
 class AuthRegisterFormBody extends StatelessWidget {
   const AuthRegisterFormBody({
     super.key,
@@ -49,204 +49,178 @@ class AuthRegisterFormBody extends StatelessWidget {
     return Form(
       key: formKey,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Rejoins la communauté ${ClubBranding.shortName} / DVCR gratuitement.',
-            style: GoogleFonts.barlow(fontSize: 13, color: AuthPalette.muted),
-          ),
-          const SizedBox(height: 20),
           Row(
-            children: [
-              Expanded(
-                child: AuthTextField(
-                  controller: firstName,
-                  label: 'Prénom',
-                  validator: (v) =>
-                      (v?.trim().isEmpty ?? true) ? 'Requis' : null,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: AuthTextField(
-                  controller: lastName,
-                  label: 'Nom',
-                  validator: (v) =>
-                      (v?.trim().isEmpty ?? true) ? 'Requis' : null,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          AuthTextField(
-            controller: email,
-            label: 'Adresse e-mail',
-            keyboardType: TextInputType.emailAddress,
-            validator: (v) {
-              if (v?.trim().isEmpty ?? true) return 'Requis';
-              if (!v!.contains('@')) return 'Adresse e-mail invalide';
-              return null;
-            },
-          ),
-          const SizedBox(height: 14),
-          AuthTextField(
-            controller: password,
-            label: 'Mot de passe',
-            obscure: !showPassword,
-            suffixIcon: IconButton(
-              icon: Icon(
-                showPassword ? Icons.visibility_off : Icons.visibility,
-                color: AuthPalette.muted,
-                size: 20,
-              ),
-              onPressed: onTogglePassword,
-            ),
-            validator: (v) =>
-                (v?.length ?? 0) < 6 ? '6 caractères minimum' : null,
-          ),
-          const SizedBox(height: 14),
-          AuthTextField(
-            controller: confirm,
-            label: 'Confirmer le mot de passe',
-            obscure: !showConfirm,
-            suffixIcon: IconButton(
-              icon: Icon(
-                showConfirm ? Icons.visibility_off : Icons.visibility,
-                color: AuthPalette.muted,
-                size: 20,
-              ),
-              onPressed: onToggleConfirm,
-            ),
-            validator: (v) => v != password.text
-                ? 'Les mots de passe ne correspondent pas'
-                : null,
-          ),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              Container(
-                width: 1,
-                height: 16,
-                color: AuthPalette.border,
-                margin: const EdgeInsets.only(right: 10),
-              ),
-              Text(
-                'CODE DE PARRAINAGE',
-                style: GoogleFonts.inter(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  color: AuthPalette.muted,
-                  letterSpacing: 1.2,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                '(optionnel)',
-                style: GoogleFonts.inter(fontSize: 10, color: AuthPalette.muted),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          AuthTextField(
-            controller: referral,
-            label: 'Ex: DVCRXYZ123',
-            textCapitalization: TextCapitalization.characters,
-          ),
-          const SizedBox(height: 24),
+                    children: [
+                      Expanded(
+                        child: AuthTextField(
+                          controller: firstName,
+                          label: 'Prénom',
+                          textCapitalization: TextCapitalization.words,
+                          validator: (v) =>
+                              (v?.trim().isEmpty ?? true) ? 'Requis' : null,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: AuthTextField(
+                          controller: lastName,
+                          label: 'Nom',
+                          textCapitalization: TextCapitalization.words,
+                          validator: (v) =>
+                              (v?.trim().isEmpty ?? true) ? 'Requis' : null,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  AuthTextField(
+                    controller: email,
+                    label: 'Adresse e-mail',
+                    keyboardType: TextInputType.emailAddress,
+                    validator: (v) {
+                      if (v?.trim().isEmpty ?? true) return 'Requis';
+                      if (!v!.contains('@')) return 'Adresse e-mail invalide';
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  AuthTextField(
+                    controller: password,
+                    label: 'Mot de passe',
+                    obscure: !showPassword,
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        showPassword
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                        color: AuthPalette.muted,
+                        size: 20,
+                      ),
+                      onPressed: onTogglePassword,
+                    ),
+                    validator: (v) => (v?.length ?? 0) < 6
+                        ? '6 caractères minimum'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  AuthTextField(
+                    controller: confirm,
+                    label: 'Confirmer le mot de passe',
+                    obscure: !showConfirm,
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        showConfirm
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                        color: AuthPalette.muted,
+                        size: 20,
+                      ),
+                      onPressed: onToggleConfirm,
+                    ),
+                    validator: (v) => v != password.text
+                        ? 'Les mots de passe ne correspondent pas'
+                        : null,
+                  ),
+          _ReferralDisclosure(controller: referral),
           if (error != null)
             Padding(
-              padding: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.only(top: 12),
               child: Text(
                 error!,
-                style: GoogleFonts.barlow(fontSize: 13, color: AuthPalette.red),
-              ),
-            ),
-          SizedBox(
-            width: double.infinity,
-            height: 50,
-            child: ElevatedButton(
-              onPressed: loading ? null : onSubmit,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AuthPalette.red,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                elevation: 0,
-              ),
-              child: loading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        color: Colors.white,
-                        strokeWidth: 2,
-                      ),
-                    )
-                  : Text(
-                      'CRÉER MON COMPTE',
-                      style: GoogleFonts.barlowCondensed(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.2,
-                        color: Colors.white,
-                      ),
-                    ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Center(
-            child: GestureDetector(
-              onTap: onGoLogin,
-              child: RichText(
-                text: TextSpan(
-                  style: GoogleFonts.barlow(
-                    fontSize: 13,
-                    color: AuthPalette.muted,
-                  ),
-                  children: [
-                    const TextSpan(text: 'Déjà un compte ? '),
-                    TextSpan(
-                      text: 'Se connecter',
-                      style: const TextStyle(
-                        color: AuthPalette.gold,
-                        fontWeight: FontWeight.w700,
-                        decoration: TextDecoration.underline,
-                        decorationColor: AuthPalette.gold,
-                      ),
-                    ),
-                  ],
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: AuthPalette.red,
                 ),
               ),
             ),
+          const SizedBox(height: 16),
+          AuthPrimaryButton(
+            label: 'CRÉER MON COMPTE',
+            loading: loading,
+            onPressed: onSubmit,
           ),
-          if (onBrowseAsGuest != null) ...[
-            const SizedBox(height: 18),
+          const SizedBox(height: 8),
+          AuthInlineLink(
+            prefix: 'Déjà un compte ? ',
+            action: 'Se connecter',
+            onTap: loading ? null : onGoLogin,
+          ),
+          if (onBrowseAsGuest != null)
             Center(
               child: TextButton(
                 onPressed: loading ? null : onBrowseAsGuest,
-                style: TextButton.styleFrom(
-                  foregroundColor: AuthPalette.muted,
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
                 child: Text(
-                  'Continuer sans compte — lire les actus',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.barlow(
-                    fontSize: 11,
+                  'Continuer sans compte',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
+                    color: AuthPalette.muted,
                     decoration: TextDecoration.underline,
-                    decorationColor: AuthPalette.muted.withValues(alpha: 0.65),
+                    decorationColor: AuthPalette.muted.withValues(alpha: 0.45),
                   ),
                 ),
               ),
             ),
-          ],
-          const SizedBox(height: 8),
         ],
       ),
+    );
+  }
+}
+
+class _ReferralDisclosure extends StatefulWidget {
+  const _ReferralDisclosure({required this.controller});
+
+  final TextEditingController controller;
+
+  @override
+  State<_ReferralDisclosure> createState() => _ReferralDisclosureState();
+}
+
+class _ReferralDisclosureState extends State<_ReferralDisclosure> {
+  bool _open = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _open = widget.controller.text.trim().isNotEmpty;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () => setState(() => _open = !_open),
+            style: TextButton.styleFrom(
+              foregroundColor: AuthPalette.green,
+              padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(
+              _open ? 'Masquer le code' : 'Code de parrainage',
+              style: GoogleFonts.inter(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+        if (_open) ...[
+          AuthTextField(
+            controller: widget.controller,
+            label: 'Code (optionnel)',
+            textCapitalization: TextCapitalization.characters,
+          ),
+          const SizedBox(height: 8),
+        ],
+      ],
     );
   }
 }

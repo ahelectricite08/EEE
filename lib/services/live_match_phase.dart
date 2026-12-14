@@ -51,4 +51,31 @@ class LiveMatchPhase {
     if (chronoRunning) return "0'";
     return 'LIVE';
   }
+
+  /// Statut de la carte (écran verrouillé / notif Android).
+  /// Avant le coup d’envoi : DIRECT, sans minute inventée.
+  static String statusWord({required String lastEvent}) {
+    final phase = LiveMatchPhase(lastEvent);
+    if (phase.isRegularFulltime) return 'FIN';
+    if (phase.isExtraFulltime) return 'FIN PROL.';
+    if (phase.isHalftime) return 'MI-TEMPS';
+    if (phase.isExtraHalftime) return 'MT PROL.';
+    if (phase.isExtraTimePlaying) return 'PROL.';
+    return 'DIRECT';
+  }
+
+  /// Minute chiffrée, y compris pendant une phase figée (la puce de statut porte le mot).
+  /// Vide s’il n’y a pas encore de chrono — on n’affiche pas une minute fictive.
+  static String clockMinute({
+    required int elapsedSeconds,
+    required int storedMinute,
+    required bool extraTime,
+  }) {
+    if (elapsedSeconds > 0) {
+      final m = elapsedSeconds ~/ 60;
+      return extraTime ? "P$m'" : "$m'";
+    }
+    if (storedMinute > 0) return extraTime ? "P$storedMinute'" : "$storedMinute'";
+    return '';
+  }
 }

@@ -151,7 +151,9 @@ enum LiveActivityFcmSync {
     }
     guard !activities.isEmpty else { return false }
 
-    for activity in activities {
+    let preferred = pickPluginActivity(activities) ?? activities[0]
+    let sharedWrite = activities
+    for activity in sharedWrite {
       let prefix = activity.attributes.id
       for (key, value) in data {
         if value is NSNull {
@@ -165,38 +167,38 @@ enum LiveActivityFcmSync {
     }
     shared.synchronize()
 
-    for activity in activities {
-      // activity.content is iOS 16.2+; keep a nil previous on 16.1.
-      let previous: LiveActivitiesAppAttributes.ContentState?
-      if #available(iOS 16.2, *) {
-        previous = activity.content.state
-      } else {
-        previous = nil
-      }
-      let state = contentState(
-        from: data,
-        tick: Int(Date().timeIntervalSince1970 * 1000),
-        previous: previous
-      )
-      if #available(iOS 16.2, *) {
-        var alertConfig: AlertConfiguration?
-        let unlocked = await deviceIsUnlocked()
-        if unlocked && !alertTitle.isEmpty {
-          alertConfig = AlertConfiguration(
-            title: LocalizedStringResource(stringLiteral: alertTitle),
-            body: LocalizedStringResource(
-              stringLiteral: alertBody.isEmpty ? alertTitle : alertBody),
-            sound: .default
-          )
-        }
-        let content = ActivityContent(
-          state: state,
-          staleDate: Calendar.current.date(byAdding: .hour, value: 3, to: Date.now)
+    let previous: LiveActivitiesAppAttributes.ContentState?
+    if #available(iOS 16.2, *) {
+      previous = preferred.content.state
+    } else {
+      previous = nil
+    }
+    let state = contentState(
+      from: data,
+      tick: Int(Date().timeIntervalSince1970 * 1000),
+      previous: previous
+    )
+    if #available(iOS 16.2, *) {
+      var alertConfig: AlertConfiguration?
+      let unlocked = await deviceIsUnlocked()
+      if unlocked && !alertTitle.isEmpty {
+        alertConfig = AlertConfiguration(
+          title: LocalizedStringResource(stringLiteral: alertTitle),
+          body: LocalizedStringResource(
+            stringLiteral: alertBody.isEmpty ? alertTitle : alertBody),
+          sound: .default
         )
-        await activity.update(content, alertConfiguration: alertConfig)
-      } else {
-        await activity.update(using: state)
       }
+      let content = ActivityContent(
+        state: state,
+        staleDate: Calendar.current.date(byAdding: .hour, value: 3, to: Date.now)
+      )
+      await preferred.update(content, alertConfiguration: alertConfig)
+    } else {
+      await preferred.update(using: state)
+    }
+    for activity in activities where activity.id != preferred.id {
+      await activity.end(dismissalPolicy: .immediate)
     }
     return true
   }
@@ -309,10 +311,12 @@ enum LiveActivityFcmSync {
     }
 
     if !activities.isEmpty {
-      for activity in activities {
-        writePayload(payload, prefix: activity.attributes.id, shared: shared)
-        shared.set(activity.id, forKey: runningIdKey)
-        await updateActivity(activity, data: data, payload: payload)
+      let preferred = pickPluginActivity(activities) ?? activities[0]
+      writePayload(payload, prefix: preferred.attributes.id, shared: shared)
+      shared.set(preferred.id, forKey: runningIdKey)
+      await updateActivity(preferred, data: data, payload: payload)
+      for activity in activities where activity.id != preferred.id {
+        await activity.end(dismissalPolicy: .immediate)
       }
       return true
     }
@@ -418,7 +422,13 @@ enum LiveActivityFcmSync {
       if s == "0" || s == "false" || s == "no" || s == "away" { return false }
       return s == "1" || s == "true" || s == "yes" || s == "home"
     }
-    let lastEvent = has("lastEvent") ? str("lastEvent") : (previous?.lastEvent ?? "")
+    let phaseEvent = has("lastEvent") ? str("lastEvent") : (previous?.lastEvent ?? "")
+    func phaseOn(_ token: String, key: String, previousFlag: Bool) -> Bool {
+      if has("lastEvent") { return phaseEvent == token }
+      if has(key) { return bool(key) }
+      return previousFlag
+    }
+    let lastEvent = phaseEvent
     let eventLine: String
     if has("lastEventLine") || has("lastGoalLine") {
       eventLine = str("lastEventLine").isEmpty ? str("lastGoalLine") : str("lastEventLine")
@@ -459,18 +469,11 @@ enum LiveActivityFcmSync {
         ? int("chronoStartedAtMs")
         : (previous?.chronoStartedAtMs ?? 0),
       liveMinute: has("liveMinute") ? int("liveMinute") : (previous?.liveMinute ?? 0),
-      isHalftime: (has("isHalftime") ? bool("isHalftime") : (previous?.isHalftime ?? false))
-        || lastEvent == "halftime",
-      isExtraHalftime: (has("isExtraHalftime") ? bool("isExtraHalftime") : (previous?.isExtraHalftime ?? false))
-        || lastEvent == "extra_halftime",
-      isFulltime: (has("isFulltime") ? bool("isFulltime") : (previous?.isFulltime ?? false))
-        || lastEvent == "fulltime",
-      isExtraFulltime: (has("isExtraFulltime") ? bool("isExtraFulltime") : (previous?.isExtraFulltime ?? false))
-        || lastEvent == "extra_fulltime",
-      isExtraTimePlaying: (has("isExtraTimePlaying")
-        ? bool("isExtraTimePlaying")
-        : (previous?.isExtraTimePlaying ?? false))
-        || lastEvent == "extra_time",
+      isHalftime: phaseOn("halftime", key: "isHalftime", previousFlag: previous?.isHalftime ?? false),
+      isExtraHalftime: phaseOn("extra_halftime", key: "isExtraHalftime", previousFlag: previous?.isExtraHalftime ?? false),
+      isFulltime: phaseOn("fulltime", key: "isFulltime", previousFlag: previous?.isFulltime ?? false),
+      isExtraFulltime: phaseOn("extra_fulltime", key: "isExtraFulltime", previousFlag: previous?.isExtraFulltime ?? false),
+      isExtraTimePlaying: phaseOn("extra_time", key: "isExtraTimePlaying", previousFlag: previous?.isExtraTimePlaying ?? false),
       lastEvent: lastEvent
     )
   }

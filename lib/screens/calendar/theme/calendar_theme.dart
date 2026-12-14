@@ -37,8 +37,8 @@ abstract final class CalendarTheme {
   static const Curve animCurve = Curves.easeOutCubic;
 
   static const double gutter = 20;
-  static const double inkRadius = 4;
-  static const double paperRadius = 6;
+  static const double inkRadius = 10;
+  static const double paperRadius = 16;
   static const double timeGutter = 52;
   static const double fixtureGap = 12;
   static const double crestFeatured = 48;
@@ -65,19 +65,34 @@ abstract final class CalendarTheme {
     bool sedan = false,
   }) {
     final Color paper = sedan ? sedanPaper : surface;
-    final Color stroke = edge ?? (sedan ? ink.withValues(alpha: 0.16) : hairline);
+    final Color stroke =
+        edge ?? (sedan ? green.withValues(alpha: 0.24) : hairline);
     return BoxDecoration(
       color: paper,
       borderRadius: BorderRadius.circular(paperRadius),
       border: Border.all(color: stroke, width: 1),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x0F0A1C18),
+          blurRadius: 16,
+          offset: Offset(0, 6),
+        ),
+      ],
     );
   }
 
-  static BoxDecoration paperQuiet({double radius = 0}) {
+  static BoxDecoration paperQuiet({double radius = 14}) {
     return BoxDecoration(
       color: surface,
       borderRadius: BorderRadius.circular(radius),
       border: Border.all(color: hairline),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x0A0A1C18),
+          blurRadius: 12,
+          offset: Offset(0, 4),
+        ),
+      ],
     );
   }
 

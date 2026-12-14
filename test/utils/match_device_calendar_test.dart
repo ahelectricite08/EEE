@@ -31,9 +31,22 @@ void main() {
     expect(MatchDeviceCalendar.canAdd(m), isFalse);
   });
 
-  test('coup d’envoi connu → bouton visible', () {
+  test('coup d’envoi connu → ajout possible', () {
     final m = _match(date: DateTime(2026, 9, 5, 18, 30));
     expect(MatchDeviceCalendar.canAdd(m), isTrue);
+  });
+
+  test('un match part au coup d’envoi, pas 30 min avant', () {
+    final kickoff = DateTime.utc(2027, 1, 16, 16, 30);
+    final m = _match(date: kickoff);
+    expect(MatchDeviceCalendar.eventStart(m), kickoff);
+    expect(
+      MatchDeviceCalendar.eventEnd(MatchDeviceCalendar.eventStart(m)),
+      kickoff.add(const Duration(hours: 2)),
+    );
+    expect(MatchDeviceCalendar.kickoffTimeZone, 'Europe/Paris');
+    final url = MatchDeviceCalendar.googleCalendarUrl(m);
+    expect(url.queryParameters['dates'], '20270116T163000Z/20270116T183000Z');
   });
 
   test('titre domicile CSSA – adversaire', () {

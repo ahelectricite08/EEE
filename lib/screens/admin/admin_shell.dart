@@ -4,6 +4,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../features/admin/presentation/routing/admin_routes.dart';
 import 'admin_content_top_bar.dart';
+import 'admin_job_nav.dart';
+import 'admin_jobs.dart';
 import 'admin_palette.dart';
 import 'admin_theme.dart';
 import 'admin_nav_model.dart';
@@ -12,8 +14,6 @@ import 'admin_lazy_tab_stack.dart';
 import 'admin_sidebar.dart';
 import 'widgets/admin_global_search.dart';
 import 'admin_tab_registry.dart';
-import 'workflows/admin_mobile_workflow_bar.dart';
-import 'workflows/admin_workflow_hub.dart';
 
 /// Barre d’outils : retour app vs déconnexion web.
 enum AdminToolbarMode {
@@ -56,7 +56,10 @@ class _AdminShellState extends State<AdminShell> {
       _deepLinkApplied = true;
       _controller.removeListener(_tryApplyDeepLink);
       if (idx == AdminTabIndex.matchReminder) {
-        _controller.navigateToDiffusion(subTab: 1, syncBrowserUrl: false);
+        _controller.openNotif(
+          const AdminNotifDraft(intent: 'reminder'),
+          syncBrowserUrl: false,
+        );
       } else if (idx == AdminTabIndex.estiDvcr ||
           idx == AdminTabIndex.tournament) {
         _controller.navigateToPronos(
@@ -93,24 +96,20 @@ class _AdminShellState extends State<AdminShell> {
           final visibleTabs = adminTabDefs
               .where((d) => _controller.allowedIndices.contains(d.index))
               .toList();
-          final surfaceTitle = adminSurfaceTitle(
-            surface: _controller.navSurface,
-            workflow: _controller.workflow,
-            tab: _controller.tab,
+          final jobs = AdminJobs.visible(
+            visibleTabs.map((d) => d.index).toSet(),
           );
-          final body = Stack(
-            fit: StackFit.expand,
-            children: [
-              Offstage(
-                offstage: _controller.showingWorkflowHub,
-                child: AdminLazyTabStack(
-                  currentIndex: _controller.tab,
-                  tabs: visibleTabs,
-                ),
-              ),
-              if (_controller.showingWorkflowHub)
-                AdminWorkflowHubPage(workflowId: _controller.workflow),
-            ],
+          AdminJob? activeJob;
+          for (final job in jobs) {
+            if (job.containsTab(_controller.tab)) {
+              activeJob = job;
+              break;
+            }
+          }
+          final surfaceTitle = AdminJobs.titleFor(_controller.tab);
+          final body = AdminLazyTabStack(
+            currentIndex: _controller.tab,
+            tabs: visibleTabs,
           );
 
           if (isWide) {
@@ -123,15 +122,10 @@ class _AdminShellState extends State<AdminShell> {
                     visibleTabs: visibleTabs,
                     userRoles: _controller.userRoles,
                     currentTabLabel: surfaceTitle,
-                    currentWorkflow: _controller.workflow,
-                    navSurface: _controller.navSurface,
-                    toolsExpanded: _controller.toolsExpanded,
                     showStandaloneLogout:
                         widget.toolbarMode == AdminToolbarMode.standaloneWeb,
                     collapsed: _sidebarCollapsed,
                     onTabSelected: _controller.navigateTo,
-                    onWorkflowSelected: _controller.selectWorkflow,
-                    onToggleTools: _controller.toggleToolsExpanded,
                     onToggleCollapse: () => setState(
                       () => _sidebarCollapsed = !_sidebarCollapsed,
                     ),
@@ -154,20 +148,26 @@ class _AdminShellState extends State<AdminShell> {
             );
           }
 
+          final pages = activeJob?.pages ?? const <AdminJobPage>[];
           return Scaffold(
             backgroundColor: adminBg,
             appBar: _buildAppBar(surfaceTitle),
-            body: body,
-            bottomNavigationBar: AdminMobileWorkflowBar(
-              currentWorkflow: _controller.workflow,
-              navSurface: _controller.navSurface,
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (pages.length > 1)
+                  AdminJobPageStrip(
+                    pages: pages,
+                    currentTab: _controller.tab,
+                    onTabSelected: _controller.navigateTo,
+                  ),
+                Expanded(child: body),
+              ],
+            ),
+            bottomNavigationBar: AdminJobMobileBar(
+              jobs: jobs,
               currentTab: _controller.tab,
-              onWorkflowSelected: _controller.selectWorkflow,
-              onOpenAllTools: () => showAdminAllToolsSheet(
-                context: context,
-                tabs: visibleTabs,
-                onSelected: _controller.navigateTo,
-              ),
+              onTabSelected: _controller.navigateTo,
             ),
           );
         },
@@ -219,6 +219,11 @@ class _AdminShellState extends State<AdminShell> {
       surfaceTintColor: Colors.transparent,
       leading: leading,
       actions: [
+        IconButton(
+          tooltip: 'Notifications',
+          icon: const Icon(Icons.campaign_rounded, color: adminGrey, size: 22),
+          onPressed: () => _controller.openNotif(const AdminNotifDraft()),
+        ),
         IconButton(
           tooltip: 'Rechercher',
           icon: const Icon(Icons.search_rounded, color: adminGrey, size: 22),

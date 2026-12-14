@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/user_service.dart';
+import 'admin_job_nav.dart';
+import 'admin_jobs.dart';
 import 'admin_palette.dart';
 import 'admin_nav_model.dart';
 import 'admin_shared_widgets.dart';
 import 'widgets/admin_global_search.dart';
-import 'workflows/admin_sidebar_workflow_nav.dart';
-import 'workflows/admin_workflow_model.dart';
 
 /// Sidebar web collapsible pour le panel admin.
 class AdminSidebar extends StatelessWidget {
@@ -15,14 +15,9 @@ class AdminSidebar extends StatelessWidget {
   final List<AdminTabDef> visibleTabs;
   final Set<UserRole> userRoles;
   final String currentTabLabel;
-  final AdminWorkflowId currentWorkflow;
-  final AdminNavSurface navSurface;
-  final bool toolsExpanded;
   final bool showStandaloneLogout;
   final bool collapsed;
   final ValueChanged<int> onTabSelected;
-  final ValueChanged<AdminWorkflowId> onWorkflowSelected;
-  final VoidCallback onToggleTools;
   final VoidCallback? onToggleCollapse;
 
   const AdminSidebar({
@@ -31,14 +26,9 @@ class AdminSidebar extends StatelessWidget {
     required this.visibleTabs,
     required this.userRoles,
     required this.currentTabLabel,
-    required this.currentWorkflow,
-    required this.navSurface,
-    required this.toolsExpanded,
     required this.showStandaloneLogout,
     required this.collapsed,
     required this.onTabSelected,
-    required this.onWorkflowSelected,
-    required this.onToggleTools,
     this.onToggleCollapse,
   });
 
@@ -59,16 +49,13 @@ class AdminSidebar extends StatelessWidget {
             _buildHeader(context),
             Expanded(
               child: SingleChildScrollView(
-                child: AdminSidebarWorkflowNav(
-                  currentWorkflow: currentWorkflow,
-                  navSurface: navSurface,
+                child: AdminJobSidebarNav(
+                  jobs: AdminJobs.visible(
+                    visibleTabs.map((t) => t.index).toSet(),
+                  ),
                   currentTab: currentTab,
-                  toolsExpanded: toolsExpanded,
                   collapsed: collapsed,
-                  visibleTabs: visibleTabs,
-                  onWorkflowSelected: onWorkflowSelected,
                   onTabSelected: onTabSelected,
-                  onToggleTools: onToggleTools,
                 ),
               ),
             ),
@@ -92,7 +79,7 @@ class AdminSidebar extends StatelessWidget {
             style: GoogleFonts.barlowCondensed(
               fontSize: 22,
               fontWeight: FontWeight.w900,
-              color: adminRed,
+              color: adminGreen,
               height: 1,
             ),
           ),
@@ -111,14 +98,30 @@ class AdminSidebar extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'DVCR ADMIN',
-                      style: GoogleFonts.barlowCondensed(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w900,
-                        color: adminRed,
-                        letterSpacing: 0.4,
-                        height: 1,
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: 'DVCR',
+                            style: GoogleFonts.barlowCondensed(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w900,
+                              color: adminGreen,
+                              letterSpacing: 0.4,
+                              height: 1,
+                            ),
+                          ),
+                          TextSpan(
+                            text: '  ADMIN',
+                            style: GoogleFonts.barlowCondensed(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              color: adminGold,
+                              letterSpacing: 0.8,
+                              height: 1,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 4),

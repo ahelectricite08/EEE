@@ -42,7 +42,31 @@ void main() {
           pronosScored: 7,
         ),
       ),
-      '7 scores R1/R2 · classement recalculé (J8) · 7 matchs prono',
+      '7 fiches match R1/R2 · classement recalculé (J8) · 7 matchs prono',
+    );
+  });
+
+  test('snackbar explicite si l’API FFF ne répond pas', () {
+    expect(
+      fffAdminSyncSnackMessage(
+        const FffAdminSyncReport(httpOk: 0, httpFail: 3),
+      ),
+      'API FFF injoignable depuis cet appareil (3 erreurs). Rien n’a été modifié — réessaie plus tard.',
+    );
+  });
+
+  test('auto-sync horaire le week-end, 6 h en semaine', () {
+    expect(
+      fffAutoSyncInterval(DateTime(2026, 12, 12, 22)), // samedi
+      const Duration(hours: 1),
+    );
+    expect(
+      fffAutoSyncInterval(DateTime(2026, 12, 14, 9)), // lundi matin
+      const Duration(hours: 1),
+    );
+    expect(
+      fffAutoSyncInterval(DateTime(2026, 12, 16, 9)), // mercredi
+      const Duration(hours: 6),
     );
   });
 

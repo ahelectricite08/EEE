@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../models/fff_season_config.dart';
-import '../../../../services/fff_device_score_sync.dart';
 import '../../../../services/season_config_service.dart';
 import '../../admin_palette.dart';
 import '../../admin_form_widgets.dart';
@@ -174,73 +173,6 @@ class _FffSeasonSettingsPanelState extends State<FffSeasonSettingsPanel> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Test API : $e', style: GoogleFonts.inter()),
-            backgroundColor: adminRed,
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _syncNow() async {
-    try {
-      final fn = FirebaseFunctions.instanceFor(
-        region: 'europe-west1',
-      ).httpsCallable('syncFffDataManual');
-      // force:true ignore betweenSeasons / fffSyncEnabled (admin explicite).
-      final res = await fn.call(<String, dynamic>{'force': true});
-      final data = Map<String, dynamic>.from(res.data as Map? ?? {});
-      final j = data['journee'];
-      final teams = data['rankingTeams'];
-      final warning = data['warning']?.toString();
-      final r2Teams = data['rankingR2Teams'];
-      final r2Err = data['rankingR2Error']?.toString();
-      var msg = warning != null && warning.isNotEmpty
-          ? warning
-          : (j != null
-              ? 'Sync OK — R1 J$j · $teams éq.'
-                  '${r2Teams != null ? ' · R2 $r2Teams éq.' : ''}'
-              : 'Synchro FFF terminée (scores + classement)');
-      if (r2Err != null && r2Err.isNotEmpty && (warning == null || warning.isEmpty)) {
-        msg = '$msg · R2: $r2Err';
-      }
-      try {
-        final n = await FffDeviceScoreSync.instance.pullAndWriteAll();
-        if (n.scores > 0 || n.rankingRows > 0) {
-          msg =
-              '$msg · ${n.scores} score(s), ${n.rankingRows} ligne(s) classement depuis l’appareil';
-        }
-      } catch (_) {}
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(msg, style: GoogleFonts.inter()),
-            backgroundColor: adminGreenAccent,
-          ),
-        );
-      }
-    } on FirebaseFunctionsException catch (e) {
-      var msg = e.message?.trim().isNotEmpty == true ? e.message! : e.code;
-      var ok = false;
-      try {
-        final n = await FffDeviceScoreSync.instance.pullAndWriteAll();
-        if (n.scores > 0 || n.rankingRows > 0) {
-          ok = true;
-          msg =
-              'Serveur FFF bloqué — ${n.scores} score(s), ${n.rankingRows} ligne(s) classement depuis l’appareil.';
-        }
-      } catch (_) {}
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(ok ? msg : 'Sync : $msg', style: GoogleFonts.inter()),
-          backgroundColor: ok ? adminGreenAccent : adminRed,
-        ),
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Sync : $e', style: GoogleFonts.inter()),
             backgroundColor: adminRed,
           ),
         );
@@ -419,19 +351,10 @@ class _FffSeasonSettingsPanelState extends State<FffSeasonSettingsPanel> {
                 ),
               ),
             ),
-            OutlinedButton(
-              onPressed: _syncNow,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: adminTextPrimary,
-                side: const BorderSide(color: adminBorder),
-              ),
-              child: Text(
-                'SYNCHRO MAINTENANT',
-                style: GoogleFonts.barlowCondensed(
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.8,
-                ),
-              ),
+            Text(
+              'La synchro des scores se lance dans Matchs '
+              '(depuis le téléphone, pas depuis ici).',
+              style: GoogleFonts.inter(fontSize: 12, color: adminGrey),
             ),
             TextButton(
               onPressed: () {

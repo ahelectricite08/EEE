@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/match_model.dart';
+import '../utils/fff_match_sync_rules.dart';
+import 'android_runtime_profile.dart';
 import 'live_state_service.dart';
 import 'match_stats_service.dart';
 
@@ -75,15 +77,36 @@ class MatchService {
       for (var i = 0; i < out.length; i++) {
         final existing = out[i];
         final ed = existing.data();
-        if (_teamPairKey(ed) != pair || _competitionKey(ed) != comp) {
-          continue;
+        if (_competitionKey(ed) != comp) continue;
+        final samePair = _teamPairKey(ed) == pair;
+        if (!samePair) {
+          // Fiche staff vs fiche FFF aux libellés différents
+          // (« FC HAYBES » / « F.C. DE HAYBES »). Deux fiches FFF distinctes
+          // ne fusionnent jamais.
+          final oneIsManual = !_hasFffId(ed) || !_hasFffId(d);
+          if (!oneIsManual ||
+              !fffSameFixtureTeams(
+                '${ed['team1'] ?? ''}',
+                '${ed['team2'] ?? ''}',
+                '${d['team1'] ?? ''}',
+                '${d['team2'] ?? ''}',
+              )) {
+            continue;
+          }
         }
         final existingDate = _docDate(existing);
         if (existingDate == null) continue;
         if (existingDate.difference(date).abs() > _nearDuplicateWindow) {
           continue;
         }
-        if (_shouldReplaceDuplicateDoc(existing, doc, preferManualInDuplicates: false)) {
+        if (!samePair) {
+          // La fiche staff porte les pronos / votes but : c’est elle qu’on montre.
+          if (_hasFffId(ed)) out[i] = doc;
+        } else if (_shouldReplaceDuplicateDoc(
+          existing,
+          doc,
+          preferManualInDuplicates: false,
+        )) {
           out[i] = doc;
         }
         merged = true;
@@ -119,7 +142,12 @@ class MatchService {
       if (candManual && !curManual) return true;
       if (curManual && !candManual) return false;
     } else {
-      // App / calendrier : garder la fiche FFF plutôt qu’un doublon manuel.
+      // App / calendrier : garder la fiche FFF plutôt qu’un doublon manuel,
+      // sauf si seule la fiche staff a le score (amicaux : la FFF n’en publie pas).
+      final s0 = _scoreCompleteness(cur);
+      final s1 = _scoreCompleteness(cand);
+      if (s0 == 2 && s1 < 2) return false;
+      if (s1 == 2 && s0 < 2) return true;
       final curFff = _hasFffId(cur);
       final candFff = _hasFffId(cand);
       if (candFff && !curFff) return true;
@@ -205,7 +233,7 @@ class MatchService {
       .where('status', isEqualTo: 'upcoming')
       .where('date', isGreaterThan: Timestamp.now())
       .orderBy('date')
-      .limit(30)
+      .limit(24)
       .snapshots()
       .map((s) => _materializeDeduped(s.docs, dateDescending: false));
 
@@ -220,7 +248,7 @@ class MatchService {
   static Stream<List<MatchModel>> results() => _col
       .where('status', isEqualTo: 'finished')
       .orderBy('date', descending: true)
-      .limit(100)
+      .limit(AndroidRuntimeProfile.resultsListenLimit)
       .snapshots()
       .map((s) {
         final now = DateTime.now();
@@ -232,7 +260,7 @@ class MatchService {
   static Stream<List<MatchModel>> allResults() => _col
       .where('status', isEqualTo: 'finished')
       .orderBy('date', descending: true)
-      .limit(100)
+      .limit(AndroidRuntimeProfile.resultsListenLimit)
       .snapshots()
       .map((s) {
         final now = DateTime.now();
@@ -352,6 +380,16 @@ class MatchService {
           cache[key] = list;
           return list;
         });
+  }
+
+  /// Un seul lecteur sur `matches/{id}` (pas la collection).
+  static Stream<MatchModel?> watchById(String id) {
+    final trimmed = id.trim();
+    if (trimmed.isEmpty) return const Stream.empty();
+    return _col.doc(trimmed).snapshots().map((doc) {
+      if (!doc.exists) return null;
+      return MatchModel.fromFirestore(doc);
+    });
   }
 
   /// Une fiche match par id document Firestore (notifs, deep links).

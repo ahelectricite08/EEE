@@ -15,6 +15,29 @@ import 'admin_palette.dart';
 import 'tabs/direct/direct_poste_desk.dart';
 import 'workflows/admin_workflow_model.dart';
 
+/// Brouillon pour ouvrir l’écran Notifications sur une intention.
+class AdminNotifDraft {
+  final String intent;
+  final String matchId;
+  final String articleId;
+  final String title;
+  final String body;
+  final String season;
+  final List<String> userIds;
+  final bool sendToAll;
+
+  const AdminNotifDraft({
+    this.intent = 'club',
+    this.matchId = '',
+    this.articleId = '',
+    this.title = '',
+    this.body = '',
+    this.season = '',
+    this.userIds = const [],
+    this.sendToAll = true,
+  });
+}
+
 /// État central du panel admin.
 class AdminController extends ChangeNotifier {
   int _tab = 0;
@@ -24,6 +47,7 @@ class AdminController extends ChangeNotifier {
   AdminNavSurface _navSurface = AdminNavSurface.tab;
   bool _toolsExpanded = false;
   bool _roleLandingApplied = false;
+  AdminNotifDraft? _pendingNotif;
   Set<UserRole> _userRoles = {};
   Map<String, List<String>> _permissionsConfig =
       RolePermissionsService.defaultPermissions;
@@ -120,28 +144,23 @@ class AdminController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Sélection d’un flux primaire (hub ou cockpit Direct).
+  /// Ancien flux « jour de match » : ouvre la page du métier, plus le hub.
   void selectWorkflow(AdminWorkflowId id, {bool syncBrowserUrl = true}) {
-    _workflow = id;
-    if (id == AdminWorkflowId.live) {
-      if (!allowedIndices.contains(AdminTabIndex.direct)) {
-        // Pas d’accès Direct : rester en hub tools si possible.
-        _navSurface = AdminNavSurface.workflowHub;
-        notifyListeners();
-        return;
-      }
-      _tab = AdminTabIndex.direct;
-      _navSurface = AdminNavSurface.tab;
-      if (syncBrowserUrl && kIsWeb) {
-        final seg = AdminRoutes.segmentForTab(AdminTabIndex.direct);
-        if (seg != null) {
-          syncAdminBrowserPath('#${AdminRoutes.basePath}/$seg');
-        }
-      }
-    } else {
-      _navSurface = AdminNavSurface.workflowHub;
+    final preferred = switch (id) {
+      AdminWorkflowId.live => AdminTabIndex.direct,
+      AdminWorkflowId.preparation => AdminTabIndex.matchs,
+      AdminWorkflowId.apresMatch => AdminTabIndex.stats,
+      AdminWorkflowId.administration => AdminTabIndex.settings,
+    };
+    if (allowedIndices.contains(preferred)) {
+      navigateTo(preferred, syncBrowserUrl: syncBrowserUrl);
+      return;
     }
-    notifyListeners();
+    if (allowedIndices.isEmpty) {
+      notifyListeners();
+      return;
+    }
+    navigateTo(allowedIndices.first, syncBrowserUrl: syncBrowserUrl);
   }
 
   /// Raccourci hub → onglet registry (conserve le flux actif).
@@ -178,6 +197,18 @@ class AdminController extends ChangeNotifier {
   void navigateToDiffusion({int subTab = 0, bool syncBrowserUrl = true}) {
     _diffusionSubTab = subTab.clamp(0, 1);
     navigateTo(AdminTabIndex.notifs, syncBrowserUrl: syncBrowserUrl);
+  }
+
+  /// Ouvre Notifications. [draft] est lu une fois par l’écran Envoyer.
+  void openNotif(AdminNotifDraft draft, {bool syncBrowserUrl = true}) {
+    _pendingNotif = draft;
+    navigateToDiffusion(subTab: 0, syncBrowserUrl: syncBrowserUrl);
+  }
+
+  AdminNotifDraft? takePendingNotif() {
+    final draft = _pendingNotif;
+    _pendingNotif = null;
+    return draft;
   }
 
   void navigateToPronos({
@@ -256,8 +287,8 @@ class AdminController extends ChangeNotifier {
 
     int? target;
     if (_userRoles.contains(UserRole.admin) &&
-        allowed.contains(AdminTabIndex.dashboard)) {
-      target = AdminTabIndex.dashboard;
+        allowed.contains(AdminTabIndex.matchs)) {
+      target = AdminTabIndex.matchs;
     } else if (_userRoles.contains(UserRole.statisticien) &&
         allowed.contains(AdminTabIndex.stats)) {
       target = AdminTabIndex.stats;

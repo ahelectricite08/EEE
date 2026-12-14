@@ -398,7 +398,10 @@ abstract final class MatchStatsSchema {
       final home = isHomeTeamEvent(e, team1, team2);
       switch (type) {
         case 'goal':
-          if (home) {
+        case 'own_goal':
+          final own = type == 'own_goal' || e['ownGoal'] == true;
+          final forHome = own ? !home : home;
+          if (forHome) {
             goalsHome++;
           } else {
             goalsAway++;
@@ -479,6 +482,42 @@ abstract final class MatchStatsSchema {
       away: storedAway ?? 0,
       fromStored: storedHome != null || storedAway != null,
     );
+  }
+
+  /// Score écrit sur la fiche après sync live / éditeur.
+  ///
+  /// [staffOverride] : les scores tapés en admin gagnent, même plus bas que
+  /// le nombre de buteurs (but refusé, CSC mal attribué, correction).
+  static ResolvedMatchScore resolvePublishedScores({
+    required int fallbackHome,
+    required int fallbackAway,
+    required MatchEventSideCounts eventCounts,
+    int? scoreHome,
+    int? scoreAway,
+    bool staffOverride = false,
+  }) {
+    if (staffOverride && scoreHome != null && scoreAway != null) {
+      return ResolvedMatchScore(
+        home: scoreHome,
+        away: scoreAway,
+        fromStored: true,
+      );
+    }
+    var home = scoreHome ?? fallbackHome;
+    var away = scoreAway ?? fallbackAway;
+    if (eventCounts.totalGoals > 0) {
+      home = eventCounts.goalsHome;
+      away = eventCounts.goalsAway;
+      if (scoreHome != null && scoreAway != null) {
+        home = scoreHome > eventCounts.goalsHome
+            ? scoreHome
+            : eventCounts.goalsHome;
+        away = scoreAway > eventCounts.goalsAway
+            ? scoreAway
+            : eventCounts.goalsAway;
+      }
+    }
+    return ResolvedMatchScore(home: home, away: away, fromStored: true);
   }
 
   /// Compte les buts par nom de joueur (stats / admin).

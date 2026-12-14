@@ -37,6 +37,9 @@ abstract final class AppShellNavigation {
     homeTabNavigatorKey = null;
   }
 
+  /// La coque à onglets est montée (sinon : écran poussé en repli).
+  static bool get isRegistered => _onRequest != null;
+
   static void dispatch(AppShellNavigationRequest request) {
     _onRequest?.call(request);
   }

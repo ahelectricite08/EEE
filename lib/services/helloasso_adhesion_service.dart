@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 
 import '../models/adherent_vod.dart';
@@ -17,7 +18,11 @@ import '../models/adherent_vod.dart';
 /// - `title`, `subtitle`, `ctaLabel` (strings) — textes bandeau adhésion
 /// - `supportTitle`, `supportSubtitle`, `supportCtaLabel` — bandeau après campagne
 /// - `splashTitle`, `splashSubtitle`, `splashCtaLabel` — textes écran ouverture
-/// - `splashImageUrl` (string) — photo plein écran
+/// - `splashImageUrl` (string) — photo plein écran (camion par défaut sinon)
+/// - `splashImageStoragePath` (string) — fichier Storage de la photo
+/// - `splashPhotoOnly` (bool) — pub partenaire : photo seule, rien d’écrit
+/// - `splashPartnerName` (string) — nom interne du partenaire
+/// - `splashPartnerStartsAt` / `splashPartnerEndsAt` — fenêtre 7 / 15 / 30 j
 /// - `memberCount` (int) — compteur manuel
 /// - `memberCountLabel` (string) — libellé sous le compteur
 /// - `useCustomBackground` (bool), `backgroundUrl` (string, Storage)
@@ -40,6 +45,11 @@ class HelloAssoAdhesionConfig {
   final String splashSubtitle;
   final String splashCtaLabel;
   final String splashImageUrl;
+  final String splashImageStoragePath;
+  final bool splashPhotoOnly;
+  final String splashPartnerName;
+  final DateTime? splashPartnerStartsAt;
+  final DateTime? splashPartnerEndsAt;
   final int memberCount;
   final String memberCountLabel;
   final bool useCustomBackground;
@@ -66,6 +76,11 @@ class HelloAssoAdhesionConfig {
     this.splashSubtitle = 'Soutiens DVCR et le projet CSSA',
     this.splashCtaLabel = 'Adhérer',
     this.splashImageUrl = '',
+    this.splashImageStoragePath = '',
+    this.splashPhotoOnly = false,
+    this.splashPartnerName = '',
+    this.splashPartnerStartsAt,
+    this.splashPartnerEndsAt,
     this.memberCount = 0,
     this.memberCountLabel = 'personnes ont rejoint',
     this.useCustomBackground = false,
@@ -78,6 +93,8 @@ class HelloAssoAdhesionConfig {
 
   static const String defaultBackgroundAsset =
       'assets/images/adhesion_banner_bg.png';
+  static const String splashStorageFolder = 'adhesion_splash';
+  static const int splashMaxFileBytes = 1536 * 1024;
 
   static final DateTime defaultExpiresAt =
       DateTime.utc(2027, 6, 1, 21, 59, 59);
@@ -104,9 +121,25 @@ class HelloAssoAdhesionConfig {
     return !n.isAfter(adhesionCampaignEndsAt);
   }
 
-  /// Splash « Devenez adhérent » : switch + URL adhésion + campagne ouverte.
-  bool shouldShowSplash([DateTime? now]) =>
-      splashEnabled && canOpenHelloAsso && isAdhesionCampaignOpen(now);
+  bool get hasSplashPhoto => splashImageUrl.trim().isNotEmpty;
+
+  /// Pub photo partenaire (sans textes) pendant la fenêtre 7 / 15 / 30 j.
+  bool isPartnerPhotoSplashActive([DateTime? now]) {
+    if (!splashPhotoOnly || !hasSplashPhoto) return false;
+    final n = now ?? DateTime.now();
+    final start = splashPartnerStartsAt;
+    if (start != null && n.isBefore(start)) return false;
+    final end = splashPartnerEndsAt;
+    if (end != null && !n.isBefore(end)) return false;
+    return true;
+  }
+
+  /// Splash plein écran : pub partenaire, ou « Devenez adhérent ».
+  bool shouldShowSplash([DateTime? now]) {
+    final n = now ?? DateTime.now();
+    if (isPartnerPhotoSplashActive(n)) return true;
+    return splashEnabled && canOpenHelloAsso && isAdhesionCampaignOpen(n);
+  }
 
   /// Bandeau accueil pour un non-adhérent (adhérents actifs : toujours masqué).
   bool shouldShowHomeBanner({
@@ -128,12 +161,18 @@ class HelloAssoAdhesionConfig {
       isAdhesionCampaignOpen() ? ctaLabel : supportCtaLabel;
 
   static DateTime _readDateTime(dynamic raw, DateTime fallback) {
+    return _readOptionalDateTime(raw) ?? fallback;
+  }
+
+  static DateTime? _readOptionalDateTime(dynamic raw) {
+    if (raw == null) return null;
     if (raw is Timestamp) return raw.toDate();
+    if (raw is DateTime) return raw;
+    if (raw is int) return DateTime.fromMillisecondsSinceEpoch(raw);
     if (raw is String && raw.trim().isNotEmpty) {
-      final parsed = DateTime.tryParse(raw.trim());
-      if (parsed != null) return parsed;
+      return DateTime.tryParse(raw.trim());
     }
-    return fallback;
+    return null;
   }
 
   factory HelloAssoAdhesionConfig.fromMap(Map<String, dynamic>? data) {
@@ -178,6 +217,16 @@ class HelloAssoAdhesionConfig {
       splashCtaLabel:
           (data?['splashCtaLabel'] ?? defaults.splashCtaLabel).toString(),
       splashImageUrl: (data?['splashImageUrl'] ?? '').toString(),
+      splashImageStoragePath:
+          (data?['splashImageStoragePath'] ?? '').toString(),
+      splashPhotoOnly: data?['splashPhotoOnly'] == true,
+      splashPartnerName: (data?['splashPartnerName'] ?? '').toString(),
+      splashPartnerStartsAt: _readOptionalDateTime(
+        data?['splashPartnerStartsAt'],
+      ),
+      splashPartnerEndsAt: _readOptionalDateTime(
+        data?['splashPartnerEndsAt'],
+      ),
       memberCount: memberCount,
       memberCountLabel:
           (data?['memberCountLabel'] ?? defaults.memberCountLabel).toString(),
@@ -208,6 +257,15 @@ class HelloAssoAdhesionConfig {
       'splashSubtitle': splashSubtitle.trim(),
       'splashCtaLabel': splashCtaLabel.trim(),
       'splashImageUrl': splashImageUrl.trim(),
+      'splashImageStoragePath': splashImageStoragePath.trim(),
+      'splashPhotoOnly': splashPhotoOnly,
+      'splashPartnerName': splashPartnerName.trim(),
+      'splashPartnerStartsAt': splashPartnerStartsAt == null
+          ? null
+          : Timestamp.fromDate(splashPartnerStartsAt!),
+      'splashPartnerEndsAt': splashPartnerEndsAt == null
+          ? null
+          : Timestamp.fromDate(splashPartnerEndsAt!),
       'memberCount': memberCount < 0 ? 0 : memberCount,
       'memberCountLabel': memberCountLabel.trim(),
       'useCustomBackground': useCustomBackground,
@@ -237,6 +295,11 @@ class HelloAssoAdhesionConfig {
     String? splashSubtitle,
     String? splashCtaLabel,
     String? splashImageUrl,
+    String? splashImageStoragePath,
+    bool? splashPhotoOnly,
+    String? splashPartnerName,
+    DateTime? splashPartnerStartsAt,
+    DateTime? splashPartnerEndsAt,
     int? memberCount,
     String? memberCountLabel,
     bool? useCustomBackground,
@@ -245,6 +308,8 @@ class HelloAssoAdhesionConfig {
     String? utmSource,
     String? utmMedium,
     String? utmCampaign,
+    bool clearSplashPartnerStart = false,
+    bool clearSplashPartnerEnd = false,
   }) {
     return HelloAssoAdhesionConfig(
       adherentExpiresAt: adherentExpiresAt ?? this.adherentExpiresAt,
@@ -264,6 +329,16 @@ class HelloAssoAdhesionConfig {
       splashSubtitle: splashSubtitle ?? this.splashSubtitle,
       splashCtaLabel: splashCtaLabel ?? this.splashCtaLabel,
       splashImageUrl: splashImageUrl ?? this.splashImageUrl,
+      splashImageStoragePath:
+          splashImageStoragePath ?? this.splashImageStoragePath,
+      splashPhotoOnly: splashPhotoOnly ?? this.splashPhotoOnly,
+      splashPartnerName: splashPartnerName ?? this.splashPartnerName,
+      splashPartnerStartsAt: clearSplashPartnerStart
+          ? null
+          : (splashPartnerStartsAt ?? this.splashPartnerStartsAt),
+      splashPartnerEndsAt: clearSplashPartnerEnd
+          ? null
+          : (splashPartnerEndsAt ?? this.splashPartnerEndsAt),
       memberCount: memberCount ?? this.memberCount,
       memberCountLabel: memberCountLabel ?? this.memberCountLabel,
       useCustomBackground: useCustomBackground ?? this.useCustomBackground,
@@ -353,6 +428,83 @@ class HelloAssoAdhesionService {
 
   Future<void> saveConfig(HelloAssoAdhesionConfig config) async {
     await _configRef.set(config.toMap(), SetOptions(merge: true));
+    _lastConfig = config;
+  }
+
+  /// Photo partenaire du splash adhésion (PNG / JPG / WebP, 1,5 Mo).
+  Future<HelloAssoAdhesionConfig> uploadSplashPhoto({
+    required Uint8List bytes,
+    required String extension,
+    String? originalName,
+  }) async {
+    if (bytes.isEmpty) throw StateError('splash_empty');
+    if (bytes.length > HelloAssoAdhesionConfig.splashMaxFileBytes) {
+      throw StateError('splash_too_large');
+    }
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    if (uid.isEmpty) throw StateError('not_authenticated');
+
+    final ext = extension.toLowerCase().replaceAll('.', '');
+    final safeExt = switch (ext) {
+      'jpg' || 'jpeg' => 'jpg',
+      'png' => 'png',
+      'webp' => 'webp',
+      _ => throw StateError('splash_format'),
+    };
+    final contentType = switch (safeExt) {
+      'jpg' => 'image/jpeg',
+      'webp' => 'image/webp',
+      _ => 'image/png',
+    };
+    final id = DateTime.now().millisecondsSinceEpoch.toRadixString(36);
+    final storagePath =
+        '${HelloAssoAdhesionConfig.splashStorageFolder}/$id.$safeExt';
+    final ref = FirebaseStorage.instance.ref(storagePath);
+    await ref.putData(
+      bytes,
+      SettableMetadata(
+        contentType: contentType,
+        customMetadata: {
+          'role': 'adhesion_splash',
+          'updatedBy': uid,
+          if (originalName != null && originalName.trim().isNotEmpty)
+            'originalName': originalName.trim().length <= 80
+                ? originalName.trim()
+                : originalName.trim().substring(0, 80),
+        },
+      ),
+    );
+    final url = await ref.getDownloadURL();
+    final current = await loadConfig();
+    final oldPath = current.splashImageStoragePath;
+    final next = current.copyWith(
+      splashImageUrl: url,
+      splashImageStoragePath: storagePath,
+    );
+    await saveConfig(next);
+    if (oldPath.isNotEmpty && oldPath != storagePath) {
+      try {
+        await FirebaseStorage.instance.ref(oldPath).delete();
+      } catch (_) {}
+    }
+    return next;
+  }
+
+  Future<HelloAssoAdhesionConfig> clearSplashPhoto() async {
+    final current = await loadConfig();
+    final oldPath = current.splashImageStoragePath;
+    final next = current.copyWith(
+      splashImageUrl: '',
+      splashImageStoragePath: '',
+      splashPhotoOnly: false,
+    );
+    await saveConfig(next);
+    if (oldPath.isNotEmpty) {
+      try {
+        await FirebaseStorage.instance.ref(oldPath).delete();
+      } catch (_) {}
+    }
+    return next;
   }
 
   /// Enregistre la date de fin et la propage aux adhérents actuellement actifs.

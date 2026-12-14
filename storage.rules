@@ -201,6 +201,17 @@ service firebase.storage {
       allow delete: if isAdminUser();
     }
 
+    // Splash adhésion — photo partenaire plein écran (1,5 Mo).
+    match /adhesion_splash/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdminUser()
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size < 1536 * 1024
+        && isLooseImageType();
+      allow delete: if isAdminUser();
+    }
+
     // Encarts partenaires (bandeau 3:1) — lecture publique, écriture admin (800 Ko).
     match /partner_banners/{fileName} {
       allow read: if true;

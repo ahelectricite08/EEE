@@ -6,259 +6,171 @@ import '../../services/season_palmares_service.dart';
 import '../calendar/theme/calendar_theme.dart';
 import '../calendar/theme/calendar_type.dart';
 import '../calendar/widgets/calendar_ui.dart';
-import 'matches_helpers.dart';
+import 'matches_recap_widgets.dart';
 
-/// Onglet calendrier «Récap** : notes du match + Hommes du match, saison en cours.
-class MatchesRecapTab extends StatelessWidget {
-  const MatchesRecapTab({super.key});
+/// Onglet calendrier « Récap » : stats saison par compétition (R1 / R2 / Coupes).
+class MatchesRecapTab extends StatefulWidget {
+  const MatchesRecapTab({super.key, this.initialScope = SeasonRecapScope.r1});
+
+  final SeasonRecapScope initialScope;
 
   @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<SeasonPalmares>(
-      stream: SeasonPalmaresService.watchCurrentSeason(),
-      builder: (context, snap) {
-        if (snap.hasError) {
-          return ListView(
-            physics: const BouncingScrollPhysics(),
-            padding: EdgeInsets.only(
-              bottom: MainShellInsets.tabScrollTail(context, extra: 8),
-            ),
-            children: const [
-              CalendarErrorState(
-                title: 'Récap indisponible',
-                body:
-                    'Impossible de charger les notes et les Hommes du match. '
-                    'Vérifie ta connexion et réessaie.',
-              ),
-            ],
-          );
-        }
-
-        if (!snap.hasData) {
-          return ListView(
-            padding: EdgeInsets.only(
-              top: 8,
-              bottom: MainShellInsets.tabScrollTail(context, extra: 8),
-            ),
-            children: const [CalendarLoadingTape(rows: 6)],
-          );
-        }
-
-        final palmares = snap.data!;
-        if (palmares.isEmpty) {
-          return ListView(
-            physics: const BouncingScrollPhysics(),
-            padding: EdgeInsets.only(
-              bottom: MainShellInsets.tabScrollTail(context, extra: 8),
-            ),
-            children: [
-              CalendarEmptyState(
-                icon: Icons.emoji_events_outlined,
-                title: 'Encore personne',
-                body:
-                    'Saison ${palmares.seasonLabel}\n'
-                    'Personne n’a encore été Homme du match en Régional 1, '
-                    'et aucune note n’a été déposée. Votez samedi.',
-              ),
-            ],
-          );
-        }
-
-        return ListView(
-          physics: const BouncingScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(
-            CalendarTheme.gutter,
-            16,
-            CalendarTheme.gutter,
-            MainShellInsets.tabScrollTail(context, extra: 8),
-          ),
-          children: [
-            _SeasonNoteCard(palmares: palmares),
-            const SizedBox(height: 22),
-            const CalendarSectionHeader(title: 'Homme du match'),
-            const SizedBox(height: 8),
-            if (palmares.hdm.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  'Pas encore de trophée cette saison — votez samedi.',
-                  style: CalendarType.caption,
-                ),
-              )
-            else
-              ...palmares.hdm.map((row) => _HdmTile(tally: row)),
-            const SizedBox(height: 18),
-            CalendarSectionHeader(
-              title: 'Notes du match',
-              countLabel: palmares.ratedMatchCount == 0
-                  ? null
-                  : '${palmares.ratedMatchCount} match'
-                      '${palmares.ratedMatchCount > 1 ? 's' : ''}',
-            ),
-            const SizedBox(height: 8),
-            if (palmares.noteHistory.isEmpty)
-              Text(
-                'Aucune note déposée pour l’instant.',
-                style: CalendarType.caption,
-              )
-            else
-              ...palmares.noteHistory.map((row) => _NoteHistoryTile(row: row)),
-          ],
-        );
-      },
-    );
-  }
+  State<MatchesRecapTab> createState() => _MatchesRecapTabState();
 }
 
-class _SeasonNoteCard extends StatelessWidget {
-  const _SeasonNoteCard({required this.palmares});
+class _MatchesRecapTabState extends State<MatchesRecapTab> {
+  late SeasonRecapScope _scope;
 
-  final SeasonPalmares palmares;
+  @override
+  void initState() {
+    super.initState();
+    _scope = widget.initialScope;
+  }
 
   @override
   Widget build(BuildContext context) {
-    final hasNote = palmares.averageNote != null;
-    return Container(
-      decoration: CalendarTheme.fixturePaper(sedan: true),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'SAISON ${palmares.seasonLabel}',
-            style: CalendarType.kicker.copyWith(color: CalendarTheme.text),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                hasNote ? palmares.averageNoteLabel : '—',
-                style: CalendarType.display.copyWith(
-                  color: hasNote ? CalendarTheme.green : CalendarTheme.textMuted,
-                ),
-              ),
-              if (hasNote) ...[
-                const SizedBox(width: 6),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Text(
-                    '/ 10',
-                    style: CalendarType.meta.copyWith(
-                      color: CalendarTheme.textMuted,
+    final bottom = MainShellInsets.tabScrollTail(context, extra: 8);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 8),
+        MatchesRecapScopeStrip(
+          selected: _scope,
+          onSelected: (s) => setState(() => _scope = s),
+        ),
+        const SizedBox(height: 4),
+        Expanded(
+          child: StreamBuilder<SeasonPalmares>(
+            key: ValueKey(_scope),
+            stream: SeasonPalmaresService.watchCurrentSeason(scope: _scope),
+            builder: (context, snap) {
+              if (snap.hasError) {
+                return ListView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: EdgeInsets.only(bottom: bottom),
+                  children: const [
+                    CalendarErrorState(
+                      title: 'Récap indisponible',
+                      body:
+                          'Impossible de charger les stats de la saison. '
+                          'Vérifie ta connexion et réessaie.',
                     ),
-                  ),
+                  ],
+                );
+              }
+
+              if (!snap.hasData) {
+                return ListView(
+                  padding: EdgeInsets.only(top: 8, bottom: bottom),
+                  children: const [CalendarLoadingTape(rows: 6)],
+                );
+              }
+
+              final palmares = snap.data!;
+              final boards = _scope.showsSeasonBoards;
+              if (palmares.isEmpty ||
+                  (!boards && palmares.matchRecaps.isEmpty)) {
+                return ListView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: EdgeInsets.only(bottom: bottom),
+                  children: [
+                    CalendarEmptyState(
+                      icon: Icons.emoji_events_outlined,
+                      title: 'Encore personne',
+                      body: boards
+                          ? 'Saison ${palmares.seasonLabel} · ${palmares.scope.longLabel}\n'
+                              'Aucune Homme du match ni statistique stockée '
+                              'pour ce périmètre.'
+                          : 'Saison ${palmares.seasonLabel} · ${_scope.longLabel}\n'
+                              'Aucun match stocké pour ce périmètre.',
+                    ),
+                  ],
+                );
+              }
+
+              return ListView(
+                physics: const BouncingScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(
+                  CalendarTheme.gutter,
+                  12,
+                  CalendarTheme.gutter,
+                  bottom,
                 ),
-              ],
-            ],
+                children: [
+                  if (boards && palmares.hdm.isNotEmpty) ...[
+                    MatchesRecapMotmHero(
+                      leader: palmares.hdm.first,
+                      scope: palmares.scope,
+                      seasonLabel: palmares.seasonLabel,
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+                  if (boards) ...[
+                    MatchesRecapNoteBanner(palmares: palmares),
+                    const SizedBox(height: 18),
+                    MatchesRecapLeaderboard.fromHdm(
+                      hdm: palmares.hdm,
+                      accent: _accentFor(palmares.scope),
+                    ),
+                    const SizedBox(height: 14),
+                    MatchesRecapLeaderboard.fromStats(
+                      title: 'Buteurs',
+                      stats: palmares.scorers,
+                      accent: CalendarTheme.green,
+                      unitSingular: 'but',
+                      unitPlural: 'buts',
+                      emptyHint:
+                          'Aucun buteur Sedan enregistré sur ${palmares.scope.longLabel}.',
+                    ),
+                    if (palmares.assists.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      MatchesRecapLeaderboard.fromStats(
+                        title: 'Passeurs',
+                        stats: palmares.assists,
+                        accent: CalendarTheme.goldDeep,
+                        unitSingular: 'passe',
+                        unitPlural: 'passes',
+                      ),
+                    ],
+                    if (palmares.redCards.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      MatchesRecapLeaderboard.fromStats(
+                        title: 'Cartons rouges',
+                        stats: palmares.redCards,
+                        accent: CalendarTheme.red,
+                        unitSingular: 'carton',
+                        unitPlural: 'cartons',
+                      ),
+                    ],
+                  ],
+                  if (palmares.matchRecaps.isNotEmpty) ...[
+                    const SizedBox(height: 22),
+                    Text(
+                      'MATCHS',
+                      style: CalendarType.kicker.copyWith(
+                        color: CalendarTheme.ink,
+                        fontSize: 13,
+                        letterSpacing: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    for (final row in palmares.matchRecaps) ...[
+                      MatchesRecapMatchCard(row: row),
+                      const SizedBox(height: 12),
+                    ],
+                  ],
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 6),
-          Text(
-            hasNote
-                ? (palmares.ratedMatchCount == 1
-                    ? 'Moyenne R1 · 1 match noté'
-                    : 'Moyenne R1 · ${palmares.ratedMatchCount} matchs notés')
-                : 'Les notes du match arriveront après le premier vote.',
-            style: CalendarType.caption,
-          ),
-          if (palmares.hdm.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Container(height: 1, color: CalendarTheme.hairline),
-            const SizedBox(height: 10),
-            Text(
-              palmares.hdm.take(3).map((p) {
-                final times = p.count > 1 ? ' (${p.count})' : '';
-                return '${p.name}$times';
-              }).join('  ·  '),
-              style: CalendarType.label,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              palmares.hdm.length == 1
-                  ? 'Dernier Homme du match'
-                  : 'Les plus titrés',
-              style: CalendarType.meta,
-            ),
-          ],
-        ],
-      ),
+        ),
+      ],
     );
   }
-}
 
-class _HdmTile extends StatelessWidget {
-  const _HdmTile({required this.tally});
-
-  final HdmPlayerTally tally;
-
-  @override
-  Widget build(BuildContext context) {
-    final times = tally.count == 1 ? '1 fois' : '${tally.count} fois';
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: CalendarTheme.fixturePaper(),
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(tally.name, style: CalendarType.fixture),
-              ),
-              Text(
-                times,
-                style: CalendarType.meta.copyWith(
-                  color: CalendarTheme.green,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            tally.matches
-                .map(
-                  (m) =>
-                      '${shortDateLabel(m.date)} · ${m.fixtureLabel}',
-                )
-                .join('\n'),
-            style: CalendarType.caption,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _NoteHistoryTile extends StatelessWidget {
-  const _NoteHistoryTile({required this.row});
-
-  final RatedMatchRow row;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: CalendarTheme.fixturePaper(),
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(row.fixtureLabel, style: CalendarType.label),
-                const SizedBox(height: 3),
-                Text(shortDateLabel(row.date), style: CalendarType.meta),
-              ],
-            ),
-          ),
-          Text(
-            SeasonPalmares.formatClubNote(row.average),
-            style: CalendarType.rank.copyWith(color: CalendarTheme.green),
-          ),
-        ],
-      ),
-    );
-  }
+  Color _accentFor(SeasonRecapScope scope) => switch (scope) {
+        SeasonRecapScope.r1 => CalendarTheme.green,
+        SeasonRecapScope.r2 => CalendarTheme.goldDeep,
+        SeasonRecapScope.cups => const Color(0xFF8E1B32),
+      };
 }

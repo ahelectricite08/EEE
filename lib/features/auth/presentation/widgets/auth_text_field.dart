@@ -32,33 +32,41 @@ class AuthTextField extends StatelessWidget {
       keyboardType: keyboardType,
       textCapitalization: textCapitalization,
       validator: validator,
-      style: GoogleFonts.barlow(color: AuthPalette.text, fontSize: 14),
+      style: GoogleFonts.inter(
+        color: AuthPalette.ink,
+        fontSize: 14.5,
+        fontWeight: FontWeight.w500,
+      ),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: GoogleFonts.barlow(color: AuthPalette.muted, fontSize: 13),
+        labelStyle: GoogleFonts.inter(
+          color: AuthPalette.muted,
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+        ),
         filled: true,
         fillColor: AuthPalette.surface,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AuthPalette.border),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AuthPalette.hairline),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AuthPalette.border),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AuthPalette.hairline),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AuthPalette.gold, width: 1.5),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AuthPalette.green, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: AuthPalette.red),
         ),
         focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: AuthPalette.red, width: 1.5),
         ),
-        errorStyle: GoogleFonts.barlow(color: AuthPalette.red, fontSize: 11),
+        errorStyle: GoogleFonts.inter(color: AuthPalette.red, fontSize: 11),
         suffixIcon: suffixIcon,
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 16, vertical: 14),

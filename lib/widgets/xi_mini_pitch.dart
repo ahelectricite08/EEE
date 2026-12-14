@@ -189,6 +189,10 @@ class XiMiniPitch extends StatelessWidget {
   final List<SedanSquadPlayer?> players;
   final double faceSize;
   final String? caption;
+  final String? kicker;
+  final String? meta;
+  /// Feuille officielle : liseré vert, fond papier club.
+  final bool reference;
   final Set<String>? validatedPlayerIds;
   final Set<String>? validatedNames;
   final bool showVerdict;
@@ -200,6 +204,9 @@ class XiMiniPitch extends StatelessWidget {
     required this.players,
     this.faceSize = 52,
     this.caption,
+    this.kicker,
+    this.meta,
+    this.reference = false,
     this.validatedPlayerIds,
     this.validatedNames,
     this.showVerdict = false,
@@ -254,36 +261,87 @@ class XiMiniPitch extends StatelessWidget {
           );
         }
 
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: Stack(
+        final titled = caption != null && caption!.isNotEmpty;
+        return Container(
+          decoration: BoxDecoration(
+            color: reference
+                ? const Color(0xFFF3F5F2)
+                : PronoArenaTheme.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: reference
+                  ? PronoArenaTheme.greenBright
+                  : PronoArenaTheme.border,
+              width: reference ? 1.5 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Positioned.fill(child: _XiPitchBackdrop()),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(hPad, 12, hPad, 12),
-                decoration: BoxDecoration(
-                  border: Border.all(color: PronoArenaTheme.hairline),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Column(
-                  children: [
-                    if (caption != null && caption!.isNotEmpty) ...[
-                      Text(
-                        caption!.toUpperCase(),
-                        style: PronoType.kicker.copyWith(
-                          color: Colors.white,
+              if (titled)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              (kicker ?? (reference ? 'OFFICIEL' : 'XI'))
+                                  .toUpperCase(),
+                              style: PronoType.kicker.copyWith(
+                                color: reference
+                                    ? PronoArenaTheme.green
+                                    : const Color(0xFF8C7018),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              caption!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: PronoType.headline.copyWith(fontSize: 22),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 10),
+                      if (meta != null && meta!.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          meta!,
+                          style: PronoType.kicker.copyWith(
+                            color: PronoArenaTheme.green,
+                          ),
+                        ),
+                      ],
                     ],
-                    row(0, 1),
-                    const SizedBox(height: 12),
-                    row(1, 4),
-                    const SizedBox(height: 12),
-                    row(5, 3),
-                    const SizedBox(height: 12),
-                    row(8, 3),
+                  ),
+                ),
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.vertical(
+                  bottom: const Radius.circular(15),
+                  top: titled ? Radius.zero : const Radius.circular(15),
+                ),
+                child: Stack(
+                  children: [
+                    const Positioned.fill(child: _XiPitchBackdrop()),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(hPad, 12, hPad, 14),
+                      child: Column(
+                        children: [
+                          row(0, 1),
+                          const SizedBox(height: 12),
+                          row(1, 4),
+                          const SizedBox(height: 12),
+                          row(5, 3),
+                          const SizedBox(height: 12),
+                          row(8, 3),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -301,19 +359,7 @@ class _XiPitchBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        const CustomPaint(painter: _PitchLinesPainter()),
-        Image.asset(
-          XiMiniPitch.pitchAsset,
-          fit: BoxFit.cover,
-          opacity: const AlwaysStoppedAnimation(0.55),
-          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-        ),
-        ColoredBox(color: Colors.black.withValues(alpha: 0.22)),
-      ],
-    );
+    return const CustomPaint(painter: _PitchLinesPainter());
   }
 }
 
@@ -323,8 +369,8 @@ class _PitchLinesPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final stripe = Paint()..style = PaintingStyle.fill;
-    const a = Color(0xFF2A5A32);
-    const b = Color(0xFF234D2B);
+    const a = Color(0xFFE4F0E8);
+    const b = Color(0xFFF3F7F4);
     const bands = 6;
     for (var i = 0; i < bands; i++) {
       stripe.color = i.isEven ? a : b;
@@ -334,7 +380,7 @@ class _PitchLinesPainter extends CustomPainter {
       );
     }
     final line = Paint()
-      ..color = const Color(0x66FFFFFF)
+      ..color = const Color(0x55167A5F)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
     canvas.drawRect(Rect.fromLTWH(4, 4, size.width - 8, size.height - 8), line);

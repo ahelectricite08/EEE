@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
+import '../../widgets/dvcr_skinned_tab.dart';
 import '../calendar/theme/calendar_theme.dart';
-import '../calendar/theme/calendar_type.dart';
 
-/// Sélecteur papier R1 | R2 — calendrier (À venir / Résultats) et classement.
+/// Sélecteur R1 | R2 — calendrier (À venir / Résultats) et classement.
 enum MatchesFffDivision { r1, r2 }
 
 class MatchesDivisionBar extends StatelessWidget {
@@ -22,109 +23,54 @@ class MatchesDivisionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tabStyle = GoogleFonts.barlowCondensed(
+      fontSize: 16,
+      fontWeight: FontWeight.w800,
+      letterSpacing: 0.35,
+      height: 1,
+    );
+    final r1 = DvcrTabSkin(
+      color: CalendarTheme.green,
+      label: 'RÉGIONAL 1',
+      icon: Icons.shield_rounded,
+      style: tabStyle,
+    );
+    final r2Label =
+        r2Subtitle.trim().isEmpty ? 'RÉGIONAL 2' : r2Subtitle.trim().toUpperCase();
+    final r2 = DvcrTabSkin(
+      color: CalendarTheme.goldDeep,
+      label: r2Label,
+      icon: Icons.emoji_events_outlined,
+      iconColor: CalendarTheme.gold,
+      style: tabStyle,
+    );
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         CalendarTheme.gutter,
-        4,
+        2,
         CalendarTheme.gutter,
-        8,
+        10,
       ),
-      child: DecoratedBox(
-        decoration: CalendarTheme.paperQuiet(radius: CalendarTheme.paperRadius),
-        child: SizedBox(
-          height: 48,
-          child: Row(
-            children: [
-              Expanded(
-                child: _MatchesDivisionSegment(
-                  label: 'R1',
-                  subtitle: 'Régional 1',
-                  selected: division == MatchesFffDivision.r1,
-                  onTap: () => onChanged(MatchesFffDivision.r1),
-                ),
-              ),
-              const ColoredBox(
-                color: CalendarTheme.hairline,
-                child: SizedBox(width: 1, height: double.infinity),
-              ),
-              Expanded(
-                child: _MatchesDivisionSegment(
-                  label: 'R2',
-                  subtitle: r2Subtitle,
-                  selected: division == MatchesFffDivision.r2,
-                  onTap: () => onChanged(MatchesFffDivision.r2),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MatchesDivisionSegment extends StatelessWidget {
-  final String label;
-  final String subtitle;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _MatchesDivisionSegment({
-    required this.label,
-    required this.subtitle,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: '$label, $subtitle',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          splashColor: CalendarTheme.gold.withValues(alpha: 0.08),
-          highlightColor: CalendarTheme.gold.withValues(alpha: 0.05),
-          child: AnimatedContainer(
-            duration: CalendarTheme.animFast,
-            curve: CalendarTheme.animCurve,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: selected ? CalendarTheme.gold : Colors.transparent,
-                  width: 3,
-                ),
-              ),
+      child: SizedBox(
+        height: 44,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: [
+            DvcrSkinnedTab(
+              skin: r1,
+              selected: division == MatchesFffDivision.r1,
+              onTap: () => onChanged(MatchesFffDivision.r1),
+              semanticLabel: 'Régional 1',
             ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  label,
-                  style: CalendarType.title.copyWith(
-                    fontSize: 20,
-                    color: selected
-                        ? CalendarTheme.text
-                        : CalendarTheme.textMuted,
-                  ),
-                ),
-                Text(
-                  subtitle.toUpperCase(),
-                  style: CalendarType.kicker.copyWith(
-                    fontSize: 8,
-                    letterSpacing: 1.1,
-                    color: selected
-                        ? CalendarTheme.textSoft
-                        : CalendarTheme.textMuted,
-                  ),
-                ),
-              ],
+            const SizedBox(width: 20),
+            DvcrSkinnedTab(
+              skin: r2,
+              selected: division == MatchesFffDivision.r2,
+              onTap: () => onChanged(MatchesFffDivision.r2),
+              semanticLabel: r2Subtitle,
             ),
-          ),
+          ],
         ),
       ),
     );

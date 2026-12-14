@@ -2,7 +2,6 @@ const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { getFirestore, Timestamp, FieldValue } = require('firebase-admin/firestore');
 const {
   fcmChannelBlocks,
-  fcmAndroidVisibleApnsSilent,
   LIVE_SILENT_SYNC_TOPIC,
   LIVE_VISIBLE_BANNER_TOPIC,
   LIVE_ANDROID_TAG,
@@ -24,43 +23,10 @@ const LIVE_ENTRY_ERROR_PUSH_BODY =
 // ── 2. Notification push quand un live démarre ────────────────────────────────
 // notifyLive supprimé — notifyGoal gère déjà le démarrage du live (évite la double notif)
 
-exports.notifyEmission = onDocumentWritten('live/emission', async (event) => {
-  const beforeSnap = event.data?.before;
-  const afterSnap = event.data?.after;
-  const before = beforeSnap?.exists ? beforeSnap.data() : null;
-  const after = afterSnap?.exists ? afterSnap.data() : null;
-  if (!after) return;
-
-  const isCreate = !beforeSnap?.exists;
-  const becameLive = before?.live !== true && after.live === true;
-  const startedNow = !before?.startedAt && !!after.startedAt;
-  const sessionChanged =
-    (before?.sessionId ?? '') !== (after.sessionId ?? '') && !!after.sessionId;
-  const streamChanged =
-    (before?.url ?? '') !== (after.url ?? '') && !!after.url;
-  const shouldSend =
-    isCreate || becameLive || startedNow || sessionChanged || streamChanged;
-  if (!shouldSend) {
-    console.log('[notifyEmission] skipped (poll/update only)');
-    return;
-  }
-
-  const db = getFirestore();
-  const title = String(after.title || '').trim() || 'ÉMISSION DVCR';
-  const sent = await _sendFcm(db, {
-    topic: 'dvcr_live',
-    notification: {
-      title: '📺 L\'émission DVCR est en direct !',
-      body: title,
-    },
-    data: {
-      url: String(after.url ?? ''),
-      type: 'emission',
-    },
-    ...fcmChannelBlocks('dvcr_live'),
-  }, 'emission live');
-  console.log(`[notifyEmission] push ${sent ? 'sent' : 'blocked/skipped'} session=${after.sessionId || '—'}`);
-});
+// Ancien lanceur Direct « émission en direct » (doc live/emission).
+// La notif part maintenant à startsAt des calendar_events (notifyCalendarEventStarts),
+// sur le même topic dvcr_live. Un sondage qui écrit ce doc ne doit plus pousser.
+exports.notifyEmission = onDocumentWritten('live/emission', async () => {});
 
 function _liveJsonEq(a, b) {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -193,22 +159,22 @@ async function _sendLiveActivitySyncFcm(
   androidHeadsUp = null,
 ) {
   const type = String(extra.type || 'live_sync');
-  const headsUpTitle = String(androidHeadsUp?.title || '').trim();
-  const headsUpBody = String(androidHeadsUp?.body || '').trim();
-  const blocks = headsUpTitle
-    ? fcmAndroidVisibleApnsSilent(topic, {
-        tag: LIVE_ANDROID_TAG,
-        collapseKey: LIVE_ANDROID_TAG,
-        title: headsUpTitle,
-        body: headsUpBody,
-      })
-    : fcmChannelBlocks(topic, { silent: true, contentAvailable: true, priority: 'high' });
+  // androidHeadsUp ignoré : bannière = topic dvcr_live_banners uniquement.
+  void androidHeadsUp;
+  // Toujours data-only sur ce topic. Un bloc `notification` Android empêche
+  // onMessageReceived quand l’app est en arrière-plan : la carte score ne
+  // démarre / ne se met pas à jour / ne se ferme pas. La bannière visible
+  // part sur `dvcr_live_banners`.
+  const blocks = fcmChannelBlocks(topic, {
+    silent: true,
+    contentAvailable: true,
+    priority: 'high',
+  });
   await _sendFcm(db, {
     topic,
     data: {
       ..._liveActivityFcmData(after, extra),
       type,
-      ...(headsUpTitle ? { notifyVisible: '1' } : {}),
     },
     ...blocks,
   }, logLabel);
@@ -256,11 +222,10 @@ async function _sendLiveEndFcm(db, match = {}) {
     _sendFcm(db, {
       topic: LIVE_SILENT_SYNC_TOPIC,
       data: payload,
-      ...fcmAndroidVisibleApnsSilent(LIVE_SILENT_SYNC_TOPIC, {
-        tag: LIVE_ANDROID_TAG,
-        collapseKey: LIVE_ANDROID_TAG,
-        title,
-        body,
+      ...fcmChannelBlocks(LIVE_SILENT_SYNC_TOPIC, {
+        silent: true,
+        contentAvailable: true,
+        priority: 'high',
       }),
     }, 'live end [live]'),
     _sendFcm(db, {
@@ -332,6 +297,9 @@ async function _sendLiveEventNotifyFcm(db, after, opts) {
     return;
   }
   const pushBanner = opts.alsoPushBanner !== false;
+  const bannerTopic = String(opts.bannerTopic || LIVE_VISIBLE_BANNER_TOPIC).trim()
+    || LIVE_VISIBLE_BANNER_TOPIC;
+  const headsUpOnSync = opts.headsUpOnSync !== false && pushBanner;
   await _sendLiveEventSyncFcm(db, after, {
     type: opts.type,
     title: opts.title,
@@ -340,7 +308,7 @@ async function _sendLiveEventNotifyFcm(db, after, opts) {
     lastEventLine: line,
     islandTitle: opts.islandTitle || '',
     logLabel: opts.logLabel || 'live event',
-    androidHeadsUp: pushBanner
+    androidHeadsUp: headsUpOnSync
       ? { title: opts.title, body: opts.body || line }
       : null,
   });
@@ -358,13 +326,14 @@ async function _sendLiveEventNotifyFcm(db, after, opts) {
         ...(opts.extraData || {}),
       }),
     };
+    const bannerChannel = bannerTopic === 'dvcr_alerts' ? 'dvcr_alerts' : 'dvcr_live';
     await _sendFcm(db, {
-      topic: LIVE_VISIBLE_BANNER_TOPIC,
+      topic: bannerTopic,
       notification: { title: opts.title, body: opts.body || line },
       data,
-      ...fcmChannelBlocks('dvcr_live', {
-        tag: LIVE_ANDROID_TAG,
-        collapseKey: LIVE_ANDROID_TAG,
+      ...fcmChannelBlocks(bannerChannel, {
+        tag: bannerTopic === 'dvcr_alerts' ? 'dvcr_alerts' : LIVE_ANDROID_TAG,
+        collapseKey: bannerTopic === 'dvcr_alerts' ? 'dvcr_alerts' : LIVE_ANDROID_TAG,
       }),
     }, `${opts.logLabel || 'live event'} banner`);
   }
@@ -769,6 +738,8 @@ exports.notifyGoal = onDocumentWritten('live/current', async (event) => {
       islandTitle: _liveIslandTitle(team1, team2),
       lastEventLine: _livePhaseCardLine('halftime'),
       logLabel: 'live halftime',
+      bannerTopic: 'dvcr_alerts',
+      headsUpOnSync: false,
     });
     return;
   }
@@ -786,6 +757,8 @@ exports.notifyGoal = onDocumentWritten('live/current', async (event) => {
       islandTitle: _liveIslandTitle(team1, team2),
       lastEventLine: _livePhaseCardLine('fulltime'),
       logLabel: 'live fulltime',
+      bannerTopic: 'dvcr_alerts',
+      headsUpOnSync: false,
       extraData: { openMatchRating: '1' },
     });
     return;
@@ -813,6 +786,8 @@ exports.notifyGoal = onDocumentWritten('live/current', async (event) => {
       islandTitle: _liveIslandTitle(team1, team2),
       lastEventLine: _livePhaseCardLine('extra_halftime'),
       logLabel: 'live extra halftime',
+      bannerTopic: 'dvcr_alerts',
+      headsUpOnSync: false,
     });
     return;
   }
@@ -830,6 +805,8 @@ exports.notifyGoal = onDocumentWritten('live/current', async (event) => {
       islandTitle: _liveIslandTitle(team1, team2),
       lastEventLine: _livePhaseCardLine('extra_fulltime'),
       logLabel: 'live extra fulltime',
+      bannerTopic: 'dvcr_alerts',
+      headsUpOnSync: false,
       extraData: { openMatchRating: '1' },
     });
     return;

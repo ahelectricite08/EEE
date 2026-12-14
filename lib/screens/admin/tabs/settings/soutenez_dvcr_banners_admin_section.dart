@@ -80,7 +80,10 @@ class _SoutenezDvcrBannersAdminSectionState
     SoutenezDvcrBannerSlot.profile: ('Profil', 'profile'),
     SoutenezDvcrBannerSlot.live: ('DVCR TV / Live', 'live'),
     SoutenezDvcrBannerSlot.articles: ('Actus — sous À la une', 'articles'),
-    SoutenezDvcrBannerSlot.prono: ('Pronos — sous Ta saison', 'prono'),
+    SoutenezDvcrBannerSlot.prono: (
+      'Pronos — entre Ta saison et Prochain match',
+      'prono',
+    ),
   };
 
   void _syncCtrl(TextEditingController c, String v) {

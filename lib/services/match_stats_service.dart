@@ -12,12 +12,71 @@ class MatchStatsService {
   static final Map<String, (String, DateTime)> _formCache = {};
   static final Map<String, (String?, DateTime)> _rankCache = {};
   static final Map<String, (Map<String, dynamic>?, DateTime)> _statsCache = {};
-  static const _ttl = Duration(minutes: 2);
+  /// Forme / rang : pas besoin de retélécharger 120 matchs toutes les 2 min.
+  static const _ttl = Duration(minutes: 20);
+
+  static List<QueryDocumentSnapshot<Map<String, dynamic>>>? _finishedDocs;
+  static DateTime? _finishedDocsAt;
+  static List<Map<String, dynamic>>? _rankingRows;
+  static DateTime? _rankingRowsAt;
+
+  /// Cache disque s’il existe (les listeners matchs y écrivent les diffs).
+  /// Serveur seulement si le téléphone n’a encore rien.
+  static Future<QuerySnapshot<Map<String, dynamic>>> _cacheFirst(
+    Query<Map<String, dynamic>> query,
+  ) async {
+    try {
+      final local = await query.get(const GetOptions(source: Source.cache));
+      if (local.docs.isNotEmpty) return local;
+    } catch (e) {
+      debugPrint('[MatchStats] cache: $e');
+    }
+    return query.get(const GetOptions(source: Source.serverAndCache));
+  }
 
   static void clearCache() {
     _formCache.clear();
     _rankCache.clear();
     _statsCache.clear();
+    _finishedDocs = null;
+    _finishedDocsAt = null;
+    _rankingRows = null;
+    _rankingRowsAt = null;
+  }
+
+  static Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+      _loadFinishedDocs() async {
+    final cached = _finishedDocs;
+    final at = _finishedDocsAt;
+    if (cached != null &&
+        at != null &&
+        DateTime.now().difference(at) < _ttl) {
+      return cached;
+    }
+    final query = _db
+        .collection('matches')
+        .where('status', isEqualTo: 'finished')
+        .orderBy('date', descending: true)
+        .limit(120);
+    final snap = await _cacheFirst(query);
+    _finishedDocs = snap.docs;
+    _finishedDocsAt = DateTime.now();
+    return snap.docs;
+  }
+
+  static Future<List<Map<String, dynamic>>> _loadRankingRows() async {
+    final cached = _rankingRows;
+    final at = _rankingRowsAt;
+    if (cached != null &&
+        at != null &&
+        DateTime.now().difference(at) < _ttl) {
+      return cached;
+    }
+    final snap = await _cacheFirst(_db.collection('ranking'));
+    final rows = snap.docs.map((d) => d.data()).toList();
+    _rankingRows = rows;
+    _rankingRowsAt = DateTime.now();
+    return rows;
   }
 
   /// Derniers résultats (W/D/L) pour [teamName], **uniquement** sur la saison [seasonLabel].
@@ -34,17 +93,12 @@ class MatchStatsService {
       return cached.$1;
     }
 
-    final snap = await _db
-        .collection('matches')
-        .where('status', isEqualTo: 'finished')
-        .orderBy('date', descending: true)
-        .limit(320)
-        .get();
+    final finished = await _loadFinishedDocs();
 
     final cutoff = before ?? DateTime.now();
     final seenMatches = <String>{};
     final docs = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
-    for (final doc in snap.docs) {
+    for (final doc in finished) {
       final data = doc.data();
       if (!FffSeasonConfig.matchDocBelongsToSeason(data, seasonLabel)) {
         continue;
@@ -95,12 +149,11 @@ class MatchStatsService {
       return cached.$1;
     }
 
-    final snap = await _db.collection('ranking').get();
+    final ranking = await _loadRankingRows();
 
     Map<String, dynamic>? pickRow() {
-      if (snap.docs.isEmpty) return null;
-      final rows = snap.docs
-          .map((d) => d.data())
+      if (ranking.isEmpty) return null;
+      final rows = ranking
           .where((row) {
             if (seasonLabel == null) return true;
             final s = row['season'] as String?;
@@ -134,12 +187,11 @@ class MatchStatsService {
     if (cached != null && DateTime.now().difference(cached.$2) < _ttl) {
       return cached.$1;
     }
-    final snap = await _db.collection('ranking').get();
+    final ranking = await _loadRankingRows();
 
     Map<String, dynamic>? pickRow() {
-      if (snap.docs.isEmpty) return null;
-      final rows = snap.docs
-          .map((d) => d.data())
+      if (ranking.isEmpty) return null;
+      final rows = ranking
           .where((row) {
             if (seasonLabel == null) return true;
             final s = row['season'] as String?;
@@ -182,6 +234,7 @@ class MatchStatsService {
         competition: match.competition,
         status: match.status,
         replayVideoId: match.replayVideoId,
+        youtubeUrl: match.youtubeUrl,
         stats: match.stats,
         stadiumImageUrl: match.stadiumImageUrl,
         lieu: match.lieu,
@@ -238,6 +291,7 @@ class MatchStatsService {
       competition: match.competition,
       status: match.status,
       replayVideoId: match.replayVideoId,
+      youtubeUrl: match.youtubeUrl,
       stats: match.stats,
       form1: results[0] as String,
       form2: results[1] as String,
@@ -255,8 +309,19 @@ class MatchStatsService {
   }
 
   static Future<List<MatchModel>> enrichAll(List<MatchModel> matches) async {
+    if (matches.isEmpty) return matches;
     try {
-      return await Future.wait(matches.map(enrich));
+      final out = <MatchModel>[];
+      const chunk = 3;
+      for (var i = 0; i < matches.length; i += chunk) {
+        final end = i + chunk > matches.length ? matches.length : i + chunk;
+        final slice = matches.sublist(i, end);
+        out.addAll(await Future.wait(slice.map(enrich)));
+        if (end < matches.length) {
+          await Future<void>.delayed(Duration.zero);
+        }
+      }
+      return out;
     } catch (e) {
       debugPrint('[MatchStatsService] enrichAll error: $e');
       return matches;

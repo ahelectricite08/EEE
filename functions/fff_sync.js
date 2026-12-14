@@ -41,7 +41,29 @@ const {
   rankingTeamOverlapOk,
   fffRankingHttpHint,
   fffMatchJournee,
+  fffSeasonLabel,
+  rankingArchiveCollection,
+  rankingArchiveRowsField,
+  displacedRankingSeasons,
+  fffIsWafBlock,
+  parseFffKickoffMs,
+  mergeFffMatchFields,
+  sameFixtureTeams,
 } = require('./lib/fff_sync_helpers');
+const { AsyncLocalStorage } = require('node:async_hooks');
+
+/**
+ * Contexte d’un run de sync : compteurs HTTP (WAF), mode dry-run (aucune
+ * écriture Firestore, diff loggé). Un store par run, même si l’instance
+ * Cloud Run traite plusieurs requêtes en parallèle.
+ */
+const _runCtx = new AsyncLocalStorage();
+function _ctx() {
+  return _runCtx.getStore() || null;
+}
+function _isDryRun() {
+  return _ctx()?.dryRun === true;
+}
 
 /**
  * Headers browser-like pour api-dofa.fff.fr.
@@ -71,8 +93,16 @@ function _sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Fetch JSON DOFA. Retry sur 403 / HTML (WAF). Soft-fail, pas de throw. */
+/**
+ * Fetch JSON DOFA. Soft-fail, pas de throw.
+ * Backoff exponentiel sur réseau / 429 / 5xx ; WAF 403 : 1 seul retry
+ * (depuis GCP le blocage est permanent, inutile de brûler 30 s par URL).
+ */
 async function _fffFetchJson(url, { attempts = 4 } = {}) {
+  const ctx = _ctx();
+  if (ctx?.wafBlocked) {
+    return { ok: false, status: 403, data: null, url, waf: true, parseError: 'WAF FFF (run déjà bloqué)' };
+  }
   let last = {
     ok: false,
     status: 0,
@@ -81,8 +111,20 @@ async function _fffFetchJson(url, { attempts = 4 } = {}) {
     parseError: 'no attempt',
   };
   for (let i = 0; i < attempts; i++) {
-    const res = await fetch(url, { headers: FFF_FETCH_HEADERS });
-    const text = await res.text();
+    let status = 0;
+    let text = '';
+    try {
+      const res = await fetch(url, {
+        headers: FFF_FETCH_HEADERS,
+        signal: AbortSignal.timeout(20000),
+      });
+      status = res.status;
+      text = await res.text();
+    } catch (e) {
+      last = { ok: false, status: 0, data: null, url, parseError: `Réseau : ${e?.message || e}` };
+      if (i < attempts - 1) await _sleep(1000 * 2 ** i + Math.random() * 400);
+      continue;
+    }
     let data = null;
     let parseError = null;
     if (text) {
@@ -91,20 +133,60 @@ async function _fffFetchJson(url, { attempts = 4 } = {}) {
       } catch (_) {
         const snippet = text.replace(/\s+/g, ' ').slice(0, 160);
         parseError =
-          `Réponse non-JSON HTTP ${res.status} pour ${url} — ${snippet}`;
+          `Réponse non-JSON HTTP ${status} pour ${url} — ${snippet}`;
       }
     }
+    const waf = fffIsWafBlock(status, text);
     last = {
-      ok: res.ok && !parseError,
-      status: res.status,
+      ok: status >= 200 && status < 300 && !parseError,
+      status,
       data,
       url,
       parseError,
+      waf,
     };
-    if (last.ok) return last;
-    if (i < attempts - 1) await _sleep(1200 * (i + 1));
+    if (last.ok) {
+      if (ctx) ctx.fetchOk += 1;
+      return last;
+    }
+    if (status === 404) break;
+    if (waf && i >= 1) break;
+    if (i < attempts - 1) await _sleep(1000 * 2 ** i + Math.random() * 400);
+  }
+  if (ctx) {
+    ctx.fetchFail += 1;
+    if (last.waf) {
+      ctx.waf += 1;
+      ctx.wafBlocked = true;
+    }
+    if (ctx.errors.length < 8) {
+      ctx.errors.push(`HTTP ${last.status}${last.waf ? ' WAF' : ''} ${url.replace(FFF_BASE, '')}`);
+    }
   }
   return last;
+}
+
+const FFF_SYNC_STATUS_DOC = 'fff_sync_status';
+
+/** Trace lisible par l’app admin : dernier run par source + dernier succès. */
+async function _recordSyncStatus(db, source, payload) {
+  if (_isDryRun()) return;
+  const now = Timestamp.now();
+  const ok = payload.ok === true;
+  try {
+    await db.collection('app_config').doc(FFF_SYNC_STATUS_DOC).set(
+      {
+        [source]: { ...payload, at: now },
+        lastAt: now,
+        lastSource: source,
+        lastOk: ok,
+        ...(ok ? { lastOkAt: now, lastOkSource: source } : {}),
+      },
+      { merge: true },
+    );
+  } catch (e) {
+    console.warn('fff_sync_status', e.message);
+  }
 }
 
 /** Sync FFF autorisée ? (cron + manuel sauf force admin) */
@@ -133,47 +215,103 @@ async function _fffSyncGate(db, { force = false } = {}) {
   return { enabled: true };
 }
 
-async function _runFffSyncCore(db, { force = false } = {}) {
+async function _runFffSyncCore(db, { force = false, dryRun = false, source = 'cloud' } = {}) {
   const gate = await _fffSyncGate(db, { force });
   if (!gate.enabled) {
     console.log(`FFF sync ignorée : ${gate.reason}`);
     return { skipped: true, reason: gate.reason };
   }
-  // Matchs 1ère → `matches`. Classement 1ère. R2 : ranking_r2 + matches_r2 (jamais `matches`).
-  await _syncMatches(db);
-  await _syncSedanExtraMatches(db);
-  const classement = await _syncClassement(db);
-  const classementR2 = await _syncClassementR2(db);
-  const matchesR2 = await _syncMatchesR2(db);
-  const result = {
-    skipped: false,
-    ...classement,
-    rankingR2Skipped: !!classementR2.skipped,
-    rankingR2Teams: classementR2.rankingTeams ?? 0,
-    rankingR2Writes: classementR2.rankingWrites ?? 0,
-    rankingR2Error: classementR2.error || null,
-    matchesR2Skipped: !!matchesR2.skipped,
-    matchesR2Written: matchesR2.written ?? 0,
-  };
-  await db.collection('app_config').doc('fff_daily_auto').set(
-    {
-      doneAt: Timestamp.now(),
-      source: 'fff_sync_core',
-    },
-    { merge: true },
-  );
-  return result;
+  const ctx = { dryRun, fetchOk: 0, fetchFail: 0, waf: 0, wafBlocked: false, errors: [] };
+  return _runCtx.run(ctx, async () => {
+    const startedAt = Date.now();
+    // Sonde : depuis GCP le WAF FFF répond 403 à tout. On s’arrête net
+    // (pas 30 s × 6 URLs) et on ne marque pas la sync comme faite.
+    const cfg = await _loadFffSeasonConfig(db);
+    const probe = await _fffFetchJson(
+      fffPouleClassementUrl(FFF_BASE, cfg.cp, cfg.ph, cfg.gp, { itemsPerPage: 1 }),
+      { attempts: 2 },
+    );
+    if (!probe.ok && (probe.waf || probe.status === 403)) {
+      const reason = 'waf_blocked';
+      console.warn(`FFF sync (${source}) : API FFF bloquée (WAF HTTP 403) — aucune écriture`);
+      await _recordSyncStatus(db, source, {
+        ok: false,
+        reason,
+        httpStatus: probe.status,
+        durationMs: Date.now() - startedAt,
+      });
+      return { skipped: false, blocked: true, reason, journee: 0, rankingTeams: 0, rankingWrites: 0 };
+    }
+
+    // Matchs 1ère → `matches`. Classement 1ère. R2 : ranking_r2 + matches_r2 (jamais `matches`).
+    const r1Matches = await _syncMatches(db);
+    const extraMatches = await _syncSedanExtraMatches(db);
+    const classement = await _syncClassement(db);
+    const classementR2 = await _syncClassementR2(db);
+    const matchesR2 = await _syncMatchesR2(db);
+    const sumStat = (k) =>
+      (r1Matches[k] || 0) + (extraMatches[k] || 0) + (matchesR2[k] || 0);
+    const result = {
+      skipped: false,
+      blocked: ctx.wafBlocked,
+      dryRun,
+      ...classement,
+      rankingR2Skipped: !!classementR2.skipped,
+      rankingR2Teams: classementR2.rankingTeams ?? 0,
+      rankingR2Writes: classementR2.rankingWrites ?? 0,
+      rankingR2Journee: classementR2.journee ?? 0,
+      rankingR2Error: classementR2.error || null,
+      matchesR2Skipped: !!matchesR2.skipped,
+      matchesR2Written: matchesR2.written ?? 0,
+      matchesWritten: sumStat('written'),
+      matchesNew: sumStat('newDoc'),
+      matchesUpdated: sumStat('updated'),
+      matchesManualSkipped: sumStat('manual') + sumStat('manualTwin'),
+      fetchOk: ctx.fetchOk,
+      fetchFail: ctx.fetchFail,
+      errors: ctx.errors,
+    };
+    const ok = ctx.fetchOk > 0 && !ctx.wafBlocked;
+    await _recordSyncStatus(db, source, {
+      ok,
+      reason: ok ? (ctx.fetchFail ? 'partial' : 'ok') : 'fetch_failed',
+      matchesWritten: result.matchesWritten,
+      matchesNew: result.matchesNew,
+      matchesUpdated: result.matchesUpdated,
+      rankingJournee: result.journee ?? 0,
+      rankingWrites: result.rankingWrites ?? 0,
+      rankingR2Journee: result.rankingR2Journee,
+      rankingR2Writes: result.rankingR2Writes,
+      fetchFail: ctx.fetchFail,
+      errors: ctx.errors,
+      durationMs: Date.now() - startedAt,
+    });
+    // Ne marque la sync « faite » que si l’API a vraiment répondu : sinon le
+    // téléphone admin (seule source non bloquée) ne relance jamais.
+    if (ok && !dryRun) {
+      await db.collection('app_config').doc('fff_daily_auto').set(
+        {
+          doneAt: Timestamp.now(),
+          source: `fff_sync_core:${source}`,
+        },
+        { merge: true },
+      );
+    }
+    return result;
+  });
 }
 
-/** Courier GitHub / PC. Pas une Cloud Function. */
+/** Courier PC (`scripts/run_fff_sync_now.js`). Pas une Cloud Function. */
 exports.runFffCourier = _runFffSyncCore;
 
 async function _runScheduledFffSync(label) {
   const db = getFirestore();
-  const result = await _runFffSyncCore(db);
+  const result = await _runFffSyncCore(db, { source: 'cloud' });
   if (!result.skipped) {
     console.log(`FFF sync terminé (${label})`, {
+      blocked: !!result.blocked,
       journee: result.journee ?? 0,
+      matchesWritten: result.matchesWritten ?? 0,
       rankingWrites: result.rankingWrites ?? 0,
       rankingR2Writes: result.rankingR2Writes ?? 0,
       matchesR2Written: result.matchesR2Written ?? 0,
@@ -237,7 +375,7 @@ exports.syncFffDataOnCalendarOpen = onCall({
     };
   }
 
-  const result = await _runFffSyncCore(db);
+  const result = await _runFffSyncCore(db, { source: 'cloud' });
   if (!result.skipped) {
     await throttleRef.set(
       {
@@ -250,6 +388,7 @@ exports.syncFffDataOnCalendarOpen = onCall({
   return {
     success: true,
     skipped: !!result.skipped,
+    blocked: !!result.blocked,
     reason: result.reason ?? null,
     journee: result.journee ?? 0,
     rankingTeams: result.rankingTeams ?? 0,
@@ -337,7 +476,21 @@ exports.ingestFffClassement = onCall({
     picked.members,
     picked.lastJournee,
     logoMaps,
+    {
+      leagueLabel: slot === 'r2'
+        ? cfg.r2CompetitionDisplayName
+        : cfg.competitionDisplayName,
+    },
   );
+
+  if (slot === 'r1') {
+    await db.collection('competition').doc('meta').set({
+      journee: picked.lastJournee,
+      fffSyncedAt: Timestamp.now(),
+      rankingTeamCount: picked.members.length,
+      rankingSource: 'fff_classement_journees',
+    }, { merge: true });
+  }
 
   await throttleRef.set(
     {
@@ -377,14 +530,21 @@ exports.syncFffDataManual = onCall(
   // Admin panel : force par défaut pour ne pas bloquer sur betweenSeasons.
   const force = request.data?.force !== false;
   try {
-    const result = await _runFffSyncCore(db, { force });
+    const result = await _runFffSyncCore(db, { force, source: 'cloud' });
     if (result.skipped) {
       throw new HttpsError(
         'failed-precondition',
         `${result.reason}. Pour forcer : call avec { "force": true }.`,
       );
     }
-    await _cleanMockMatches(db);
+    if (result.blocked && !(result.matchesWritten > 0) && !(result.rankingTeams > 0)) {
+      throw new HttpsError(
+        'unavailable',
+        'API FFF bloquée depuis Google Cloud (WAF HTTP 403) — rien n’a été modifié. ' +
+        'Utilise « Synchroniser maintenant » dans Admin › Matchs depuis le téléphone admin.',
+      );
+    }
+    await _logMockMatchCandidates(db);
     const rankingTeams = result.rankingTeams ?? 0;
     const rankingBlocked = !!result.error;
     const rankingR2Error = result.rankingR2Error || null;
@@ -693,22 +853,17 @@ exports.resetClubRankingToZero = onCall({ cors: true }, async (request) => {
   return { ok: true, teamCount: rankingSnap.size, seasonLabel: cfg.seasonLabel };
 });
 
-// ── Supprime les documents matches sans fffId (données mock) ─────────────────
-// Préserve les matchs avec manual:true (ajoutés depuis l'admin panel)
-async function _cleanMockMatches(db) {
+// ── Fiches `matches` sans fffId ni manual:true : signalées, jamais supprimées ──
+// (une fiche staff sans le flag pouvait être effacée à chaque sync manuelle).
+async function _logMockMatchCandidates(db) {
   const snap = await db.collection('matches').get();
-  const batch = db.batch();
-  let count = 0;
+  const ids = [];
   for (const doc of snap.docs) {
     const data = doc.data();
-    if (!data.fffId && !data.manual) {
-      batch.delete(doc.ref);
-      count++;
-    }
+    if (!data.fffId && data.manual !== true) ids.push(doc.id);
   }
-  if (count > 0) {
-    await batch.commit();
-    console.log(`Mock supprimés : ${count}`);
+  if (ids.length) {
+    console.warn(`matches sans fffId ni manual (non supprimés) : ${ids.length}`, ids.slice(0, 20));
   }
 }
 
@@ -868,7 +1023,7 @@ async function _persistClubLogos(db, members, maps) {
     );
     n += 1;
   }
-  if (n > 0) await batch.commit();
+  if (n > 0 && !_isDryRun()) await batch.commit();
 }
 
 /** Cache écussons : classement (souvent vide) + Firestore + matchs poule + /clubs/{cl_no}. */
@@ -893,10 +1048,71 @@ async function _buildRankingLogoMaps(db, fffCfg, members) {
   return maps;
 }
 
+/**
+ * Avant d'écraser le tableau live, copie une autre saison dans
+ * `ranking_archive/{saison}` (`rows` ou `rowsR2`). Un tableau déjà
+ * stocké pour cette compétition n'est jamais remplacé.
+ */
+async function _keepDisplacedRankingSeasons(db, collectionName, seasonLabel, leagueLabel, existingSnap) {
+  const archiveCol = rankingArchiveCollection(collectionName);
+  const rowsField = rankingArchiveRowsField(collectionName);
+  if (!archiveCol || !rowsField) return;
+  const isR2 = rowsField === 'rowsR2';
+  const plain = existingSnap.docs.map((doc) => doc.data() || {});
+  const seasons = displacedRankingSeasons(plain, seasonLabel);
+  for (const season of seasons) {
+    const ref = db.collection(archiveCol).doc(season);
+    const existing = await ref.get();
+    const prev = existing.data() || {};
+    const already = prev[rowsField];
+    if (Array.isArray(already) && already.length >= 8) continue;
+    const rows = plain
+      .filter((d) => fffSeasonLabel(d.season) === season)
+      .map((d) => ({
+        position: d.position ?? 0,
+        team: d.team ?? '',
+        logo: d.logo ?? null,
+        mj: d.mj ?? 0,
+        v: d.v ?? 0,
+        n: d.n ?? 0,
+        d: d.d ?? 0,
+        bf: d.bf ?? 0,
+        bc: d.bc ?? 0,
+        pts: d.pts ?? 0,
+        forme: d.forme ?? '',
+        journee: d.journee ?? 0,
+      }))
+      .sort((a, b) => (a.position || 999) - (b.position || 999));
+    const journee = rows.reduce((m, r) => Math.max(m, Number(r.journee) || 0), 0);
+    if (_isDryRun()) {
+      console.log(`[dry-run] conserve ${archiveCol}/${season}.${rowsField} (${rows.length} lignes, J${journee})`);
+      continue;
+    }
+    const patch = {
+      seasonLabel: season,
+      rankingSource: 'fff_classement_journees',
+      [rowsField]: rows,
+      [isR2 ? 'journeeR2' : 'journee']: journee,
+      [isR2 ? 'leagueLabelR2' : 'leagueLabel']:
+        leagueLabel || (isR2 ? 'Régional 2' : 'Régional 1'),
+    };
+    if (!prev.archivedAt) patch.archivedAt = Timestamp.now();
+    await ref.set(patch, { merge: true });
+    console.log(`Classement ${season} conservé → ${archiveCol}/${season}.${rowsField}`);
+  }
+}
+
 /** Écrit un classement FFF dans une collection dédiée (R1 → ranking, R2 → ranking_r2). */
 async function _writeRankingCollection(db, collectionName, seasonLabel, members, lastJournee, logoMaps, options = {}) {
   const maps = logoMaps || emptyLogoMaps();
   const existingSnap = await db.collection(collectionName).get();
+  await _keepDisplacedRankingSeasons(
+    db,
+    collectionName,
+    seasonLabel,
+    options.leagueLabel,
+    existingSnap,
+  );
   const existingById = new Map(existingSnap.docs.map((d) => [d.id, d]));
   const deleteLeftovers = options.deleteLeftovers !== false
     && rankingWriteShouldDeleteLeftovers(members.length);
@@ -957,7 +1173,14 @@ async function _writeRankingCollection(db, collectionName, seasonLabel, members,
     );
   }
 
-  if (rankingWrites > 0) await batch.commit();
+  if (rankingWrites > 0) {
+    if (_isDryRun()) {
+      console.log(`[dry-run] ${collectionName} : ${rankingWrites} ligne(s) à écrire (J${lastJournee})`);
+    } else {
+      // Batch unique = tout le classement de la journée ou rien.
+      await batch.commit();
+    }
+  }
   return rankingWrites;
 }
 
@@ -993,15 +1216,18 @@ async function _syncClassement(db) {
     members,
     lastJournee,
     logoMaps,
+    { leagueLabel: cfg.competitionDisplayName },
   );
 
   const metaRef = db.collection('competition').doc('meta');
-  await metaRef.set({
-    journee: lastJournee,
-    fffSyncedAt: Timestamp.now(),
-    rankingTeamCount: members.length,
-    rankingSource: 'fff_classement_journees',
-  }, { merge: true });
+  if (!_isDryRun()) {
+    await metaRef.set({
+      journee: lastJournee,
+      fffSyncedAt: Timestamp.now(),
+      rankingTeamCount: members.length,
+      rankingSource: 'fff_classement_journees',
+    }, { merge: true });
+  }
 
   console.log(`Classement : ${members.length} équipes, J${lastJournee}, ${rankingWrites} écriture(s)`);
 
@@ -1078,7 +1304,7 @@ async function _syncClassement(db) {
     matchBatch.update(doc.ref, update);
     enriched += 1;
   }
-  if (enriched > 0) await matchBatch.commit();
+  if (enriched > 0 && !_isDryRun()) await matchBatch.commit();
   console.log(
     `Matchs enrichis rank/form : ${enriched} écrit(s), ${enrichSkipped} ignoré(s)`,
   );
@@ -1125,11 +1351,12 @@ async function _syncClassementR2(db) {
     members,
     lastJournee,
     logoMaps,
+    { leagueLabel: cfg.r2CompetitionDisplayName },
   );
   console.log(
     `Classement R2 : ${members.length} équipes, J${lastJournee}, ${rankingWrites} écriture(s)`,
   );
-  return { skipped: false, rankingTeams: members.length, rankingWrites };
+  return { skipped: false, journee: lastJournee, rankingTeams: members.length, rankingWrites };
 }
 
 // ── Sync matchs FFF → collection "matches" (toute la poule, pas seulement Sedan) ─
@@ -1147,7 +1374,7 @@ async function _syncSedanExtraMatches(db) {
   const clNo = resolveCssaDofaClubNo(cfg.clubNo);
   let url = fffClubMatchsUrl(FFF_BASE, clNo, { itemsPerPage: FFF_MATCH_PAGE_SIZE });
   const seenIds = new Set();
-  const stats = { written: 0, newDoc: 0, updated: 0, skipped: 0 };
+  const stats = { written: 0, newDoc: 0, updated: 0, skipped: 0, manual: 0, manualTwin: 0 };
   while (url) {
     const fetched = await _fffFetchJson(url);
     if (!fetched.ok) {
@@ -1171,12 +1398,15 @@ async function _syncSedanExtraMatches(db) {
       if (r.written) stats.written += 1;
       if (r.reason === 'new') stats.newDoc += 1;
       if (r.reason === 'updated') stats.updated += 1;
+      if (r.reason === 'manual') stats.manual += 1;
+      if (r.reason === 'manual-twin') stats.manualTwin += 1;
     }
     url = fffHydraNext(fetched.data?.['hydra:view']?.['hydra:next'], FFF_HOST);
   }
   console.log(
     `FFF coupes/amicaux 1ère : ${stats.written} écrit(s) ` +
-    `(${stats.newDoc} nouveau(x), ${stats.updated} modif(s))`,
+    `(${stats.newDoc} nouveau(x), ${stats.updated} modif(s)), ` +
+    `${stats.manualTwin} doublon(s) manuel(s) évité(s)`,
   );
   return stats;
 }
@@ -1222,8 +1452,12 @@ async function _pruneNonSedanMatches(db, collection) {
     n += 1;
   }
   if (n > 0) {
-    await batch.commit();
-    console.log(`${collection} : ${n} fiche(s) hors Sedan retirée(s)`);
+    if (_isDryRun()) {
+      console.log(`[dry-run] ${collection} : ${n} fiche(s) hors Sedan seraient retirée(s)`);
+    } else {
+      await batch.commit();
+      console.log(`${collection} : ${n} fiche(s) hors Sedan retirée(s)`);
+    }
   }
   return n;
 }
@@ -1311,7 +1545,9 @@ async function _collectPouleMatchMembers(startUrls, logLabel) {
 
 async function _syncMatchPages(db, cfg, collection, options = {}) {
   const seenIds = new Set();
-  const stats = { written: 0, newDoc: 0, updated: 0, unchanged: 0, frozen: 0, manual: 0 };
+  const stats = {
+    written: 0, newDoc: 0, updated: 0, unchanged: 0, frozen: 0, manual: 0, manualTwin: 0,
+  };
   const logLabel = options.logLabel || 'FFF matchs';
 
   const startUrls = [
@@ -1335,11 +1571,13 @@ async function _syncMatchPages(db, cfg, collection, options = {}) {
     if (r.reason === 'unchanged') stats.unchanged += 1;
     if (r.reason === 'frozen') stats.frozen += 1;
     if (r.reason === 'manual') stats.manual += 1;
+    if (r.reason === 'manual-twin') stats.manualTwin += 1;
   }
 
   console.log(
     `${logLabel} : ${stats.written} écrit(s) (${stats.newDoc} nouveau(x), ${stats.updated} modif(s)), ` +
-    `${stats.unchanged} inchangé(s), ${stats.frozen} ancien(s) gelé(s), ${stats.manual} manuel(s)`,
+    `${stats.unchanged} inchangé(s), ${stats.frozen} ancien(s) gelé(s), ${stats.manual} manuel(s), ` +
+    `${stats.manualTwin} doublon(s) manuel(s) évité(s)`,
   );
   return stats;
 }
@@ -1397,14 +1635,12 @@ function _extractVenueFromFffMatch(match) {
 function _fffMatchFieldsFromApi(match, cfg) {
   const homeTeam = fffSideTeamName(match.home);
   const awayTeam = fffSideTeamName(match.away);
-  const dateStr = match.date;
-  if (!dateStr || !homeTeam || !awayTeam) return null;
+  if (!homeTeam || !awayTeam) return null;
 
-  const matchDate = _parseMatchDate(dateStr, match.time);
+  // Date null côté FFF = match reporté, nouvelle date pas encore fixée.
+  const dateMs = parseFffKickoffMs(match.date, match.time);
   const score1 = _parseScore(match.home_score);
   const score2 = _parseScore(match.away_score);
-  const isFinished = score1 !== null && score2 !== null;
-  const isPast = matchDate < new Date();
   const { lieu, ville } = _extractVenueFromFffMatch(match);
 
   return {
@@ -1414,9 +1650,8 @@ function _fffMatchFieldsFromApi(match, cfg) {
     logo2: fffLogoString(match.away?.club?.logo) ?? fffLogoString(match.away?.logo) ?? null,
     score1,
     score2,
-    dateMs: matchDate.getTime(),
+    dateMs,
     competition: cfg.competitionDisplayName,
-    status: isFinished || isPast ? 'finished' : 'upcoming',
     fffId: String(match.ma_no),
     fffSeason: cfg.seasonLabel,
     lieu,
@@ -1442,33 +1677,54 @@ function _fffMatchFieldsFromDoc(data) {
     lieu: data.lieu ?? data.stadium ?? '',
     ville: data.ville ?? data.city ?? '',
     journee: Number(data.journee) > 0 ? Math.floor(Number(data.journee)) : 0,
+    dateTbd: data.fffDateTbd === true,
   };
 }
 
-function _fffMatchFieldsEqual(a, b) {
-  if (!a || !b) return false;
-  return (
-    a.team1 === b.team1 &&
-    a.team2 === b.team2 &&
-    a.logo1 === b.logo1 &&
-    a.logo2 === b.logo2 &&
-    a.score1 === b.score1 &&
-    a.score2 === b.score2 &&
-    a.dateMs === b.dateMs &&
-    a.competition === b.competition &&
-    a.status === b.status &&
-    a.fffId === b.fffId &&
-    a.fffSeason === b.fffSeason &&
-    (a.lieu || '') === (b.lieu || '') &&
-    (a.ville || '') === (b.ville || '') &&
-    (a.journee || 0) === (b.journee || 0)
-  );
+const _FFF_COMPARED_KEYS = [
+  'team1', 'team2', 'logo1', 'logo2', 'score1', 'score2', 'dateMs',
+  'competition', 'status', 'fffId', 'fffSeason', 'lieu', 'ville', 'journee', 'dateTbd',
+];
+
+function _fffMatchFieldDiff(a, b) {
+  if (!a || !b) return _FFF_COMPARED_KEYS;
+  const norm = (k, v) => {
+    if (k === 'lieu' || k === 'ville') return v || '';
+    if (k === 'journee') return v || 0;
+    if (k === 'dateTbd') return v === true;
+    return v ?? null;
+  };
+  return _FFF_COMPARED_KEYS.filter((k) => norm(k, a[k]) !== norm(k, b[k]));
 }
 
 function _isInFffMatchSyncWindow(dateMs, nowMs = Date.now()) {
   const past = nowMs - FFF_SYNC_PAST_DAYS * 86400000;
   const future = nowMs + FFF_SYNC_FUTURE_DAYS * 86400000;
   return dateMs >= past && dateMs <= future;
+}
+
+const FFF_MANUAL_TWIN_WINDOW_MS = 40 * 3600 * 1000;
+
+/**
+ * Fiche staff (sans fffId) pour la même affiche à ±40 h : la sync ne crée
+ * pas de 2e fiche FFF à côté (doublon « FC HAYBES » / « F.C. DE HAYBES »).
+ */
+async function _findManualTwin(db, collection, fields) {
+  if (fields.dateMs == null) return null;
+  try {
+    const snap = await db.collection(collection)
+      .where('date', '>=', Timestamp.fromMillis(fields.dateMs - FFF_MANUAL_TWIN_WINDOW_MS))
+      .where('date', '<=', Timestamp.fromMillis(fields.dateMs + FFF_MANUAL_TWIN_WINDOW_MS))
+      .get();
+    for (const doc of snap.docs) {
+      const d = doc.data() || {};
+      if (String(d.fffId ?? '').trim()) continue;
+      if (sameFixtureTeams(d.team1, d.team2, fields.team1, fields.team2)) return doc;
+    }
+  } catch (e) {
+    console.warn(`${collection} recherche doublon manuel`, e.message);
+  }
+  return null;
 }
 
 async function _writeMatch(db, match, seenIds, cfg, options = {}) {
@@ -1480,12 +1736,13 @@ async function _writeMatch(db, match, seenIds, cfg, options = {}) {
   }
   seenIds.add(fffId);
 
-  const fields = _fffMatchFieldsFromApi(match, cfg);
-  if (!fields) return { written: false, reason: 'invalid' };
-  if (options.sedanOnly && !isSedanCssaMatch(fields.team1, fields.team2)) {
+  const api = _fffMatchFieldsFromApi(match, cfg);
+  if (!api) return { written: false, reason: 'invalid' };
+  if (options.sedanOnly && !isSedanCssaMatch(api.team1, api.team2)) {
     return { written: false, reason: 'not-sedan' };
   }
 
+  // Id déterministe `fff_{ma_no}` ; une ancienne fiche au même fffId est réutilisée.
   const docId = `${cfg.matchDocIdPrefix}${fffId}`;
   let ref = db.collection(collection).doc(docId);
   let existing = await ref.get();
@@ -1496,7 +1753,9 @@ async function _writeMatch(db, match, seenIds, cfg, options = {}) {
         .limit(3)
         .get();
       if (!alt.empty) {
+        // Préfère la fiche staff (pronos) déjà liée, sinon la fiche fff_*.
         const preferred = alt.docs.find((d) => d.id === docId)
+          || alt.docs.find((d) => !String(d.id).startsWith('fff_'))
           || alt.docs.find((d) => String(d.id).startsWith('fff_'))
           || alt.docs[0];
         ref = preferred.ref;
@@ -1506,99 +1765,117 @@ async function _writeMatch(db, match, seenIds, cfg, options = {}) {
       console.warn(`${collection} lookup fffId ${fffId}`, e.message);
     }
   }
-  if (existing.exists && existing.data()?.manual === true) {
-    return { written: false, reason: 'manual' };
+  let prevData = existing.exists ? (existing.data() || {}) : null;
+  let linkedFromManualTwin = false;
+
+  if (!prevData) {
+    if (isSedanCssaMatch(api.team1, api.team2)) {
+      const twin = await _findManualTwin(db, collection, api);
+      if (twin) {
+        // On rattache la fiche staff (pronos) au ma_no FFF au lieu d’en créer une 2e.
+        ref = twin.ref;
+        existing = twin;
+        prevData = twin.data() || {};
+        linkedFromManualTwin = true;
+        console.log(`${collection} : fiche staff ${twin.id} liée à fffId=${fffId}`);
+      }
+    }
+    if (!prevData && api.dateMs == null) {
+      return { written: false, reason: 'no-date' };
+    }
   }
 
-  const prevFields = existing.exists ? _fffMatchFieldsFromDoc(existing.data()) : null;
-  if (prevFields) {
-    if (!fields.logo1) fields.logo1 = prevFields.logo1;
-    if (!fields.logo2) fields.logo2 = prevFields.logo2;
-  }
+  // `manual` protège le SCORE seulement. Date, statut, logos, fffId continuent
+  // d’être alignés. Le rattachement d’un doublon staff retire le drapeau.
+  const scoreLocked = !!(prevData && prevData.manual === true && !linkedFromManualTwin);
+
+  const prevFields = prevData ? _fffMatchFieldsFromDoc(prevData) : null;
   const nowMs = Date.now();
+  const next = mergeFffMatchFields(prevFields, api, nowMs);
+  let changed = _fffMatchFieldDiff(prevFields, next);
+  if (scoreLocked) {
+    changed = changed.filter((k) => k !== 'score1' && k !== 'score2');
+  }
 
-  if (prevFields && _fffMatchFieldsEqual(prevFields, fields)) {
-    if (!_isInFffMatchSyncWindow(fields.dateMs, nowMs)) {
+  if (prevFields && changed.length === 0) {
+    const scoreWouldChange = scoreLocked
+      && (prevFields.score1 !== next.score1 || prevFields.score2 !== next.score2);
+    if (scoreWouldChange) {
+      return { written: false, reason: 'manual' };
+    }
+    if (!_isInFffMatchSyncWindow(next.dateMs, nowMs)) {
       return { written: false, reason: 'frozen' };
     }
     return { written: false, reason: 'unchanged' };
   }
 
+  // Vieux match terminé hors fenêtre : on ne touche plus, sauf pour y mettre
+  // enfin un score FFF qui manquait ou corriger l’heure du coup d’envoi.
+  const fillsMissingScore = prevFields && prevFields.score1 == null && next.score1 != null;
   if (
     prevFields &&
-    !_isInFffMatchSyncWindow(fields.dateMs, nowMs) &&
-    fields.status === 'finished' &&
+    !fillsMissingScore &&
+    !changed.includes('dateMs') &&
+    !_isInFffMatchSyncWindow(next.dateMs, nowMs) &&
+    next.status === 'finished' &&
     prevFields.status === 'finished'
   ) {
     return { written: false, reason: 'frozen' };
   }
 
   const payload = {
-    team1: fields.team1,
-    team2: fields.team2,
-    logo1: fields.logo1,
-    logo2: fields.logo2,
-    score1: fields.score1,
-    score2: fields.score2,
-    date: Timestamp.fromMillis(fields.dateMs),
-    competition: fields.competition,
-    status: fields.status,
-    fffId: fields.fffId,
-    fffSeason: fields.fffSeason,
-    ...(fields.lieu ? { lieu: fields.lieu, stadium: fields.lieu } : {}),
-    ...(fields.ville ? { ville: fields.ville, city: fields.ville } : {}),
-    ...(fields.journee > 0 ? { journee: fields.journee } : {}),
+    team1: next.team1,
+    team2: next.team2,
+    logo1: next.logo1,
+    logo2: next.logo2,
+    date: Timestamp.fromMillis(next.dateMs),
+    competition: next.competition,
+    status: next.status,
+    fffId: next.fffId,
+    fffSeason: next.fffSeason,
+    ...(linkedFromManualTwin ? { manual: false } : {}),
+    ...(next.lieu ? { lieu: next.lieu, stadium: next.lieu } : {}),
+    ...(next.ville ? { ville: next.ville, city: next.ville } : {}),
+    ...(next.journee > 0 ? { journee: next.journee } : {}),
     updatedAt: Timestamp.now(),
   };
+  // Jamais de null écrit par-dessus un score existant.
+  // Score verrouillé (manual) : on n’écrit pas score1/score2.
+  if (!scoreLocked && next.score1 != null && next.score2 != null) {
+    payload.score1 = next.score1;
+    payload.score2 = next.score2;
+  } else if (!scoreLocked && !prevData) {
+    payload.score1 = null;
+    payload.score2 = null;
+  }
+  if (next.dateTbd) {
+    payload.fffDateTbd = true;
+  } else if (prevFields?.dateTbd) {
+    payload.fffDateTbd = false;
+  }
   if (options.benevoleType &&
-      (!existing.exists || !existing.data()?.benevoleType)) {
+      (!prevData || !prevData.benevoleType)) {
     payload.benevoleType = options.benevoleType;
   } else if (options.setBenevoleType !== false) {
-    const sedan = isSedanCssaMatch(fields.team1, fields.team2);
-    if (sedan && (!existing.exists || !existing.data()?.benevoleType)) {
+    const sedan = isSedanCssaMatch(next.team1, next.team2);
+    if (sedan && (!prevData || !prevData.benevoleType)) {
       payload.benevoleType = 'R1';
     }
   }
 
+  const reason = prevFields ? 'updated' : 'new';
+  if (_isDryRun()) {
+    const fmt = (k, v) => (k === 'dateMs' && v ? new Date(v).toISOString() : v);
+    const diff = prevFields
+      ? changed.map((k) => `${k}: ${fmt(k, prevFields[k])} → ${fmt(k, next[k])}`).join(' ; ')
+      : `${next.team1} - ${next.team2} ${new Date(next.dateMs).toISOString()}`;
+    console.log(`[dry-run] ${collection}/${ref.id} ${reason} — ${diff}`);
+    return { written: true, reason };
+  }
+
   await ref.set(payload, { merge: true });
 
-  return { written: true, reason: prevFields ? 'updated' : 'new' };
-}
-
-// "2025-08-24" ou "2025-08-24T00:00:00+00:00" + "16H00" → Date (jour civil Europe/Paris)
-function _parseMatchDate(dateStr, timeStr) {
-  const parts = String(dateStr ?? '').match(/(\d{4})-(\d{2})-(\d{2})/);
-  if (!parts) {
-    return new Date(dateStr);
-  }
-  const y = parseInt(parts[1], 10);
-  const mo = parseInt(parts[2], 10) - 1;
-  const day = parseInt(parts[3], 10);
-  let h = 15;
-  let min = 0;
-  if (timeStr) {
-    const tm = String(timeStr).match(/(\d+)H(\d+)/i);
-    if (tm) {
-      h = parseInt(tm[1], 10);
-      min = parseInt(tm[2], 10);
-    }
-  }
-  const probe = new Date(Date.UTC(y, mo, day, 12, 0, 0));
-  const offset = _getParisOffsetHours(probe);
-  return new Date(Date.UTC(y, mo, day, h - offset, min, 0, 0));
-}
-
-function _getParisOffsetHours(date) {
-  const year = date.getUTCFullYear();
-  // Dernier dimanche de mars à 1h UTC (= 2h CET → passage en CEST)
-  const marchLast = new Date(Date.UTC(year, 2, 31));
-  while (marchLast.getUTCDay() !== 0) marchLast.setUTCDate(marchLast.getUTCDate() - 1);
-  marchLast.setUTCHours(1, 0, 0, 0);
-  // Dernier dimanche d'octobre à 1h UTC (= 3h CEST → passage en CET)
-  const octLast = new Date(Date.UTC(year, 9, 31));
-  while (octLast.getUTCDay() !== 0) octLast.setUTCDate(octLast.getUTCDate() - 1);
-  octLast.setUTCHours(1, 0, 0, 0);
-  return (date >= marchLast && date < octLast) ? 2 : 1;
+  return { written: true, reason };
 }
 
 function _parseScore(raw) {

@@ -89,7 +89,7 @@ Future<T?> showDvcrModalBottomSheet<T>({
     backgroundColor: backgroundColor,
     barrierColor: barrierColor,
     elevation: elevation,
-    clipBehavior: clipBehavior,
+    clipBehavior: clipBehavior ?? Clip.antiAlias,
     constraints: constraints,
     transitionAnimationController: transitionAnimationController,
     anchorPoint: anchorPoint,

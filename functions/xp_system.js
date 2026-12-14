@@ -109,81 +109,96 @@ exports.useReferralCode = onCall({
   if (!code) throw new HttpsError('invalid-argument', 'Code manquant');
 
   const db = getFirestore();
-
-  // Vérifie que l'utilisateur n'a pas déjà utilisé un code
-  const selfSnap = await db.collection('users').doc(uid).get();
-  if (!selfSnap.exists) {
-    throw new HttpsError('not-found', 'Utilisateur introuvable');
-  }
-  const selfData = selfSnap.data();
-
-  if (selfData.referredBy != null) {
-    throw new HttpsError('already-exists', 'Tu as déjà utilisé un code de parrainage');
-  }
-  if (selfData.referralCode === code) {
-    throw new HttpsError('invalid-argument', 'Tu ne peux pas utiliser ton propre code');
-  }
-
-  // Trouve le parrain
-  const referrerSnap = await db.collection('users')
-    .where('referralCode', '==', code)
-    .limit(1)
-    .get();
-
-  if (referrerSnap.empty) {
-    throw new HttpsError('not-found', 'Code invalide');
-  }
-
-  const referrerDoc  = referrerSnap.docs[0];
-  const referrerUid  = referrerDoc.id;
-  const referrerData = referrerDoc.data();
-
   const { events, levels } = await _getXpConfig(db);
   const xpParrain = _eventXpFromConfig(events, 'referral_sent').xp;
   const xpFilleul = _eventXpFromConfig(events, 'referral_used').xp;
 
-  const batch = db.batch();
+  // Pré-recherche du parrain par code (validée ensuite dans la transaction)
+  const referrerQuerySnap = await db.collection('users')
+    .where('referralCode', '==', code)
+    .limit(1)
+    .get();
 
-  // Filleul — marque comme parrainé + XP
-  const newXpFilleul    = (selfData.xp ?? 0) + xpFilleul;
-  const newLevelFilleul = _computeLevel(newXpFilleul, levels);
-  batch.update(db.collection('users').doc(uid), {
-    referredBy: referrerUid,
-    xp:         newXpFilleul,
-    level:      newLevelFilleul,
-    updatedAt:  Timestamp.now(),
-  });
-  batch.set(db.collection('users').doc(uid).collection('xp_log').doc(), {
-    eventType: 'referral_used', xpAwarded: xpFilleul, timestamp: Timestamp.now(),
-  });
+  if (referrerQuerySnap.empty) {
+    throw new HttpsError('not-found', 'Code invalide');
+  }
 
-  // Parrain — XP
-  const newXpParrain    = (referrerData.xp ?? 0) + xpParrain;
-  const newLevelParrain = _computeLevel(newXpParrain, levels);
-  batch.update(db.collection('users').doc(referrerUid), {
-    xp:        newXpParrain,
-    level:     newLevelParrain,
-    'stats.referral_sent': FieldValue.increment(1),
-    updatedAt: Timestamp.now(),
-  });
-  batch.set(db.collection('users').doc(referrerUid).collection('xp_log').doc(), {
-    eventType: 'referral_sent', xpAwarded: xpParrain,
-    referredUid: uid, timestamp: Timestamp.now(),
-  });
+  const referrerUid = referrerQuerySnap.docs[0].id;
+  if (referrerUid === uid) {
+    throw new HttpsError('invalid-argument', 'Tu ne peux pas utiliser ton propre code');
+  }
 
-  // Compteur parrainage global
-  batch.set(db.collection('referrals').doc(), {
-    referrerUid, referredUid: uid, code,
-    xpParrain, xpFilleul,
-    createdAt: Timestamp.now(),
-  });
+  const selfRef = db.collection('users').doc(uid);
+  const referrerRef = db.collection('users').doc(referrerUid);
 
-  await batch.commit();
+  const referrerName = await db.runTransaction(async (tx) => {
+    const [selfSnap, referrerSnap] = await Promise.all([
+      tx.get(selfRef),
+      tx.get(referrerRef),
+    ]);
+
+    if (!selfSnap.exists) {
+      throw new HttpsError('not-found', 'Utilisateur introuvable');
+    }
+    if (!referrerSnap.exists) {
+      throw new HttpsError('not-found', 'Code invalide');
+    }
+
+    const selfData = selfSnap.data() || {};
+    const referrerData = referrerSnap.data() || {};
+
+    if (selfData.referredBy != null) {
+      throw new HttpsError('already-exists', 'Tu as déjà utilisé un code de parrainage');
+    }
+    if (selfData.referralCode === code || referrerData.referralCode !== code) {
+      throw new HttpsError('invalid-argument', 'Code invalide');
+    }
+
+    const newXpFilleul = (selfData.xp ?? 0) + xpFilleul;
+    const newLevelFilleul = _computeLevel(newXpFilleul, levels);
+    tx.update(selfRef, {
+      referredBy: referrerUid,
+      xp: FieldValue.increment(xpFilleul),
+      level: newLevelFilleul,
+      updatedAt: Timestamp.now(),
+    });
+    tx.set(selfRef.collection('xp_log').doc(), {
+      eventType: 'referral_used',
+      xpAwarded: xpFilleul,
+      timestamp: Timestamp.now(),
+    });
+
+    const newXpParrain = (referrerData.xp ?? 0) + xpParrain;
+    const newLevelParrain = _computeLevel(newXpParrain, levels);
+    tx.update(referrerRef, {
+      xp: FieldValue.increment(xpParrain),
+      level: newLevelParrain,
+      'stats.referral_sent': FieldValue.increment(1),
+      updatedAt: Timestamp.now(),
+    });
+    tx.set(referrerRef.collection('xp_log').doc(), {
+      eventType: 'referral_sent',
+      xpAwarded: xpParrain,
+      referredUid: uid,
+      timestamp: Timestamp.now(),
+    });
+
+    tx.set(db.collection('referrals').doc(), {
+      referrerUid,
+      referredUid: uid,
+      code,
+      xpParrain,
+      xpFilleul,
+      createdAt: Timestamp.now(),
+    });
+
+    return referrerData.displayName ?? 'Supporter';
+  });
 
   return {
-    success:        true,
-    xpAwarded:      xpFilleul,
-    referrerName:   referrerData.displayName ?? 'Supporter',
+    success: true,
+    xpAwarded: xpFilleul,
+    referrerName,
   };
 });
 
@@ -215,8 +230,10 @@ exports.getReferralStats = onCall({
   };
 });
 
-// ── Classement hebdomadaire XP (vendredi minuit) ───────────────────────────────
-exports.weeklyXpLeaderboard = onSchedule('every friday 23:00', async () => {
+// ── Classement hebdomadaire XP (vendredi 23h Europe/Paris) ─────────────────────
+exports.weeklyXpLeaderboard = onSchedule(
+  { schedule: 'every friday 23:00', timeZone: 'Europe/Paris' },
+  async () => {
   const db   = getFirestore();
   const snap = await db.collection('users')
     .orderBy('xp', 'desc')
@@ -238,7 +255,8 @@ exports.weeklyXpLeaderboard = onSchedule('every friday 23:00', async () => {
   });
 
   console.log(`Classement hebdo mis à jour : ${top.length} entrées`);
-});
+  },
+);
 
 
 /**

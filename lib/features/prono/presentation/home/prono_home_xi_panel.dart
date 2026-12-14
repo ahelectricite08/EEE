@@ -70,6 +70,8 @@ class PronoHomeXiPanel extends StatelessWidget {
     if (!MatchCompetition.isPronoEligible(
       match.competition,
       matchId: match.id,
+      team1: match.team1,
+      team2: match.team2,
     )) {
       continue;
     }

@@ -92,10 +92,78 @@ void main() {
       starters: ['1 Joueur0', 'Ghost', '2 Joueur1'],
       substitutes: ['12 Joueur11', 'Inconnu'],
     );
-    expect(d.starterIds, ['p0', 'p1']);
-    expect(d.unmatchedStarters, ['Ghost']);
-    expect(d.benchIds, ['p11']);
-    expect(d.unmatchedBench, ['Inconnu']);
+    expect(d.starterIds.first, 'p0');
+    expect(OfficialSedanLineupDraft.isManualId(d.starterIds[1]), isTrue);
+    expect(d.starterIds[2], 'p1');
+    expect(d.unmatchedStarters, isEmpty);
+    expect(d.starterLineupNames(squad), ['1 Joueur0', '2 Joueur1', 'Ghost']);
+    expect(d.benchIds.first, 'p11');
+    expect(OfficialSedanLineupDraft.isManualId(d.benchIds[1]), isTrue);
+    expect(d.unmatchedBench, isEmpty);
+    expect(d.benchLineupNames(squad), ['12 Joueur11', 'Inconnu']);
+  });
+
+  test('joueur hors effectif entre dans le XI et garde son poste', () {
+    final squad = _squad();
+    final d = OfficialSedanLineupDraft();
+    expect(
+      d.addManualPlayer(name: 'Zorro', number: 4, position: 'DEF'),
+      isTrue,
+    );
+    expect(
+      d.addManualPlayer(name: 'Aaron', number: 19, position: 'ATT'),
+      isTrue,
+    );
+    expect(d.xiCount, 2);
+    expect(d.starterIds.every(OfficialSedanLineupDraft.isManualId), isTrue);
+    expect(d.starterLineupNames(squad), ['4 Zorro', '19 Aaron']);
+  });
+
+  test('XI complet : le hors effectif passe sur le banc', () {
+    final squad = _squad();
+    final d = OfficialSedanLineupDraft(
+      starterIds: [for (var i = 0; i < 11; i++) 'p$i'],
+    );
+    expect(d.addManualPlayer(name: 'Diaby', number: 23), isTrue);
+    expect(d.benchCount, 1);
+    expect(d.benchLineupNames(squad), ['23 Diaby']);
+    expect(d.addManualPlayer(name: 'Diaby', number: 23), isFalse);
+  });
+
+  test('un inconnu dans les 11 reste titulaire à l’export', () {
+    final squad = _squad();
+    final d = OfficialSedanLineupDraft.fromNames(
+      squad: squad,
+      starters: [
+        'Ghost',
+        for (var i = 0; i < 10; i++) '${i + 1} Joueur$i',
+      ],
+      substitutes: const [],
+    );
+    expect(d.xiCount, 11);
+    expect(d.unmatchedStarters, isEmpty);
+    expect(d.starterLineupNames(squad), contains('Ghost'));
+  });
+
+  test('relié à l’effectif dès que le nom exact y apparaît', () {
+    final squad = _squad();
+    final d = OfficialSedanLineupDraft();
+    d.addManualPlayer(name: 'Diaby', number: 23, position: 'ATT');
+    final grown = SedanSquad(
+      players: [
+        ...squad.players,
+        const SedanSquadPlayer(
+          id: 'diaby',
+          name: 'Diaby',
+          number: 23,
+          position: 'ATT',
+        ),
+      ],
+    );
+    expect(d.resolveUnmatched(grown), isTrue);
+    expect(d.starterIds, ['diaby']);
+    expect(d.hasManualPlayers, isFalse);
+    expect(d.starterLineupNames(grown), ['23 Diaby']);
   });
 
   test('tap d’un titulaire le retire, second tap d’un banc le retire', () {

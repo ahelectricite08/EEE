@@ -3,13 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../models/match_model.dart';
+import '../../admin_controller.dart';
 import '../../admin_dialogs.dart';
 import '../../admin_form_widgets.dart';
 import '../../admin_module_colors.dart';
+import '../../admin_navigation.dart';
 import '../../admin_palette.dart';
-import '../../widgets/admin_match_quick_actions.dart';
 import 'match_editor.dart';
 import 'matchs_replay_sheet.dart';
+import 'staff_match_score.dart';
 
 /// Ligne match Admin — densifiée, accent Préparation, sans chrome décoratif.
 class MatchAdminListTile extends StatelessWidget {
@@ -108,15 +110,30 @@ class MatchAdminListTile extends StatelessWidget {
                             ),
                           ),
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            child: Text(
-                              s1 != null && s2 != null ? '$s1–$s2' : 'VS',
-                              style: GoogleFonts.barlowCondensed(
-                                fontSize: s1 != null ? 16 : 12,
-                                fontWeight: FontWeight.w900,
-                                color: s1 != null
-                                    ? adminTextPrimary
-                                    : adminGrey,
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Material(
+                              color: AdminModuleColors.preparation.withAlpha(18),
+                              borderRadius: BorderRadius.circular(8),
+                              child: InkWell(
+                                onTap: () =>
+                                    showStaffMatchScoreDialog(context, docSnap),
+                                borderRadius: BorderRadius.circular(8),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  child: Text(
+                                    s1 != null && s2 != null ? '$s1–$s2' : 'SCORE',
+                                    style: GoogleFonts.barlowCondensed(
+                                      fontSize: s1 != null ? 16 : 11,
+                                      fontWeight: FontWeight.w900,
+                                      color: s1 != null
+                                          ? adminTextPrimary
+                                          : AdminModuleColors.preparation,
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -141,6 +158,26 @@ class MatchAdminListTile extends StatelessWidget {
                             onSelected: (v) => _onMenu(context, v),
                             itemBuilder: (_) => [
                               _item('edit', Icons.edit_rounded, 'Modifier'),
+                              _item(
+                                'score',
+                                Icons.scoreboard_rounded,
+                                'Corriger le score',
+                              ),
+                              _item(
+                                'stats',
+                                Icons.bar_chart_rounded,
+                                'Stats du match',
+                              ),
+                              _item(
+                                'direct',
+                                Icons.sensors_rounded,
+                                'Ouvrir le direct',
+                              ),
+                              _item(
+                                'rappel',
+                                Icons.campaign_rounded,
+                                'Rappel notification',
+                              ),
                               _item(
                                 'replay',
                                 Icons.video_call_rounded,
@@ -231,13 +268,6 @@ class MatchAdminListTile extends StatelessWidget {
                           ),
                         ),
                       ],
-                      const SizedBox(height: 8),
-                      AdminMatchQuickActions(
-                        matchId: docSnap.id,
-                        team1: t1,
-                        team2: t2,
-                        compact: true,
-                      ),
                     ],
                   ),
                 ),
@@ -256,6 +286,30 @@ class MatchAdminListTile extends StatelessWidget {
         MaterialPageRoute(
           builder: (_) => MatchEditorScreen(doc: docSnap),
           fullscreenDialog: true,
+        ),
+      );
+    } else if (v == 'score') {
+      await showStaffMatchScoreDialog(context, docSnap);
+    } else if (v == 'stats') {
+      final d = docSnap.data() as Map<String, dynamic>;
+      AdminNavigation.openStatsWorkbench(
+        context,
+        matchId: docSnap.id,
+        team1: _fieldStr(d, 'team1'),
+        team2: _fieldStr(d, 'team2'),
+      );
+    } else if (v == 'direct') {
+      AdminNavigation.goToDirect(context);
+    } else if (v == 'rappel') {
+      final d = docSnap.data() as Map<String, dynamic>;
+      final t1 = _fieldStr(d, 'team1');
+      final t2 = _fieldStr(d, 'team2');
+      AdminController.of(context).openNotif(
+        AdminNotifDraft(
+          intent: 'reminder',
+          matchId: docSnap.id,
+          title: '⚽ Match Sedan',
+          body: '$t1 vs $t2 — même rendez-vous que sur l’accueil.',
         ),
       );
     } else if (v == 'replay') {

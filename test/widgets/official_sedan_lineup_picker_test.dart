@@ -73,4 +73,47 @@ void main() {
     expect(find.text('1/7'), findsOneWidget);
     expect(draft.benchIds, ['b1']);
   });
+
+  testWidgets('ajoute un joueur CSSA hors effectif dans le XI', (tester) async {
+    final squad = _squad();
+    final draft = OfficialSedanLineupDraft();
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: OfficialSedanLineupPicker(
+              squad: squad,
+              draft: draft,
+              onChanged: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('official-sedan-guest')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('official-sedan-guest-name')),
+      'Diaby',
+    );
+    await tester.enterText(
+      find.byKey(const Key('official-sedan-guest-number')),
+      '23',
+    );
+    await tester.tap(find.byKey(const Key('official-sedan-guest-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('23 Diaby'), findsOneWidget);
+    expect(draft.xiCount, 1);
+    expect(draft.starterIds.single, startsWith('manual_'));
+    expect(draft.starterLineupNames(squad), ['23 Diaby']);
+    expect(find.text('Joueur hors effectif'), findsOneWidget);
+  });
 }

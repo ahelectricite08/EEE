@@ -1,11 +1,14 @@
+import 'dart:async';
+
+import 'package:dvcr/core/core.dart';
+import 'package:dvcr/features/auth/domain/entities/auth_user.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../screens/tutorial/tutorial_screen.dart';
 import '../../../../services/referral_service.dart';
 import '../auth_providers.dart';
-import '../widgets/auth_hero_banner.dart';
-import '../widgets/auth_palette.dart';
+import '../widgets/auth_canvas.dart';
 import '../widgets/auth_register_form_body.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
@@ -58,12 +61,21 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       _loading = true;
       _error = null;
     });
-    final result = await ref.read(registerUserProvider)(
-      firstName: _firstName.text,
-      lastName: _lastName.text,
-      email: _email.text,
-      password: _password.text,
-    );
+    Result<AuthUser> result;
+    try {
+      result = await ref
+          .read(registerUserProvider)(
+            firstName: _firstName.text,
+            lastName: _lastName.text,
+            email: _email.text,
+            password: _password.text,
+          )
+          .timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      result = const Failure(
+        NetworkFailure(message: 'Réseau trop lent. Réessaie dans un instant.'),
+      );
+    }
     if (!mounted) return;
     await result.when(
       success: (_) async {
@@ -93,49 +105,35 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   Widget build(BuildContext context) {
     final canBack =
         widget.onBackToGuest != null || Navigator.canPop(context);
-    return Scaffold(
-      backgroundColor: AuthPalette.bg,
-      body: Column(
-        children: [
-          AuthHeroBanner(
-            title: 'CRÉER UN COMPTE',
-            height: 200,
-            showImageLoadingPlaceholder: true,
-            onBack: canBack
-                ? () {
-                    if (widget.onBackToGuest != null) {
-                      widget.onBackToGuest!();
-                    } else {
-                      Navigator.pop(context);
-                    }
-                  }
-                : null,
-          ),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-              child: AuthRegisterFormBody(
-                formKey: _form,
-                firstName: _firstName,
-                lastName: _lastName,
-                email: _email,
-                password: _password,
-                confirm: _confirm,
-                referral: _referral,
-                showPassword: _showPwd,
-                showConfirm: _showConf,
-                loading: _loading,
-                error: _error,
-                onTogglePassword: () => setState(() => _showPwd = !_showPwd),
-                onToggleConfirm: () => setState(() => _showConf = !_showConf),
-                onSubmit: _submit,
-                onGoLogin: () =>
-                    Navigator.pushReplacementNamed(context, '/login'),
-                onBrowseAsGuest: widget.onBrowseArticlesAsGuest,
-              ),
-            ),
-          ),
-        ],
+    return AuthCanvas(
+      title: 'INSCRIPTION',
+      subtitle: 'Pronos, tribune, direct et calendrier. C’est gratuit.',
+      onBack: canBack
+          ? () {
+              if (widget.onBackToGuest != null) {
+                widget.onBackToGuest!();
+              } else {
+                Navigator.pop(context);
+              }
+            }
+          : null,
+      child: AuthRegisterFormBody(
+        formKey: _form,
+        firstName: _firstName,
+        lastName: _lastName,
+        email: _email,
+        password: _password,
+        confirm: _confirm,
+        referral: _referral,
+        showPassword: _showPwd,
+        showConfirm: _showConf,
+        loading: _loading,
+        error: _error,
+        onTogglePassword: () => setState(() => _showPwd = !_showPwd),
+        onToggleConfirm: () => setState(() => _showConf = !_showConf),
+        onSubmit: _submit,
+        onGoLogin: () => Navigator.pushReplacementNamed(context, '/login'),
+        onBrowseAsGuest: widget.onBrowseArticlesAsGuest,
       ),
     );
   }

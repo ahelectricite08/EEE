@@ -17,6 +17,12 @@ if (keyPropertiesFile.exists()) {
     keyProperties.load(FileInputStream(keyPropertiesFile))
 }
 
+val hasReleaseSigning = keyPropertiesFile.exists() &&
+    keyProperties.getProperty("keyAlias") != null &&
+    keyProperties.getProperty("keyPassword") != null &&
+    keyProperties.getProperty("storeFile") != null &&
+    keyProperties.getProperty("storePassword") != null
+
 android {
     namespace = "com.example.dvcr_appli"
     compileSdk = flutter.compileSdkVersion
@@ -44,17 +50,23 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            keyAlias = keyProperties["keyAlias"] as String
-            keyPassword = keyProperties["keyPassword"] as String
-            storeFile = file(keyProperties["storeFile"] as String)
-            storePassword = keyProperties["storePassword"] as String
+        if (hasReleaseSigning) {
+            create("release") {
+                keyAlias = keyProperties.getProperty("keyAlias")
+                keyPassword = keyProperties.getProperty("keyPassword")
+                storeFile = file(keyProperties.getProperty("storeFile"))
+                storePassword = keyProperties.getProperty("storePassword")
+            }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

@@ -114,14 +114,16 @@ class DVCRTheme {
         foregroundColor: AppColorsLight.textPrimary,
         iconTheme: IconThemeData(color: AppColors.green),
       ),
-      pageTransitionsTheme: PageTransitionsTheme(
+      // Même micro-fondu partout : le Zoom Material iOS donnait une latence
+      // « lourde ». Objectif = impression premium, transition presque invisible.
+      pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
-          TargetPlatform.android: const DvcrForwardPageTransitionsBuilder(),
-          TargetPlatform.linux: const DvcrForwardPageTransitionsBuilder(),
-          TargetPlatform.windows: const DvcrForwardPageTransitionsBuilder(),
-          TargetPlatform.fuchsia: const DvcrForwardPageTransitionsBuilder(),
-          TargetPlatform.iOS: const ZoomPageTransitionsBuilder(),
-          TargetPlatform.macOS: const ZoomPageTransitionsBuilder(),
+          TargetPlatform.android: DvcrForwardPageTransitionsBuilder(),
+          TargetPlatform.iOS: DvcrForwardPageTransitionsBuilder(),
+          TargetPlatform.macOS: DvcrForwardPageTransitionsBuilder(),
+          TargetPlatform.linux: DvcrForwardPageTransitionsBuilder(),
+          TargetPlatform.windows: DvcrForwardPageTransitionsBuilder(),
+          TargetPlatform.fuchsia: DvcrForwardPageTransitionsBuilder(),
         },
       ),
       switchTheme: SwitchThemeData(

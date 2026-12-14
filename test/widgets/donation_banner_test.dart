@@ -41,6 +41,43 @@ void main() {
     expect(tester.getSize(find.byType(DonationBanner)), Size.zero);
   });
 
+  testWidgets('margin is not reserved when the slot is empty', (tester) async {
+    await tester.pumpWidget(
+      _host(
+        const DonationBanner(
+          slot: SoutenezDvcrBannerSlot.prono,
+          margin: EdgeInsets.only(top: 16),
+          preview: SoutenezDvcrBannerSlotConfig(
+            enabled: true,
+            imageUrl: '',
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(DonationBanner)), Size.zero);
+  });
+
+  testWidgets('margin adds height only when a visual is shown', (tester) async {
+    await tester.pumpWidget(
+      _host(
+        const DonationBanner(
+          slot: SoutenezDvcrBannerSlot.prono,
+          margin: EdgeInsets.only(top: 16),
+          preview: SoutenezDvcrBannerSlotConfig(
+            enabled: true,
+            imageUrl: 'https://example.com/prono.jpg',
+          ),
+        ),
+      ),
+    );
+    final size = tester.getSize(find.byType(DonationBanner));
+    final innerW = size.width - (DonationBanner.horizontalInset * 2);
+    expect(
+      size.height,
+      closeTo(16 + innerW / DonationBanner.aspectRatio, 0.6),
+    );
+  });
+
   testWidgets('slot with URL keeps 3:1 aspect in a fixed frame', (tester) async {
     await tester.pumpWidget(
       _host(

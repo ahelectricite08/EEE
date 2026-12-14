@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/android_runtime_profile.dart';
 import '../utils/remote_image_url.dart';
 import 'dvcr_network_image_web.dart'
     if (dart.library.io) 'dvcr_network_image_io.dart' as impl;
@@ -11,9 +12,12 @@ int dvcrImageCacheWidth(
   int min = 64,
   int max = 1440,
 }) {
+  final cap = AndroidRuntimeProfile.lowRam
+      ? (max > 720 ? 720 : max)
+      : max;
   return (logicalPx * MediaQuery.devicePixelRatioOf(context))
       .round()
-      .clamp(min, max);
+      .clamp(min, cap);
 }
 
 int dvcrStadiumCacheWidth(BuildContext context) {

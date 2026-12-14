@@ -11,6 +11,8 @@ import 'live_state_service.dart';
 /// TTL ~15 s pour éviter qu’un late joiner rejoue un vieux but.
 /// Staff qui déclenche : [playLocalImmediate] pour feedback immédiat (indépendant
 /// du retour casque micro) + bandeau « ne parle pas ».
+///
+/// [AudioPlayer] est créé au premier jingle — pas d’AVAudioSession au cold start iOS.
 class LiveSfxService extends ChangeNotifier {
   LiveSfxService._();
   static final LiveSfxService instance = LiveSfxService._();
@@ -20,7 +22,7 @@ class LiveSfxService extends ChangeNotifier {
   /// Durée visuelle de secours si onPlayerComplete ne fire pas (~durée clip).
   static const fallbackPlaying = Duration(seconds: 10);
 
-  final AudioPlayer _player = AudioPlayer();
+  AudioPlayer? _player;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _sub;
   StreamSubscription<void>? _completeSub;
   String? _lastPlayedKey;
@@ -36,19 +38,26 @@ class LiveSfxService extends ChangeNotifier {
   Future<void> start() async {
     if (_started) return;
     _started = true;
-    try {
-      await _player.setReleaseMode(ReleaseMode.stop);
-      await _player.setVolume(1.0);
-    } catch (_) {}
-    _completeSub?.cancel();
-    _completeSub = _player.onPlayerComplete.listen((_) {
-      _setPlaying(false);
-    });
-
     _sub = LiveStateService.watchCurrentSnapshots().listen(
       _onSnap,
       onError: (_) {},
     );
+  }
+
+  Future<AudioPlayer> _ensurePlayer() async {
+    final existing = _player;
+    if (existing != null) return existing;
+    final player = AudioPlayer();
+    _player = player;
+    try {
+      await player.setReleaseMode(ReleaseMode.stop);
+      await player.setVolume(1.0);
+    } catch (_) {}
+    _completeSub?.cancel();
+    _completeSub = player.onPlayerComplete.listen((_) {
+      _setPlaying(false);
+    });
+    return player;
   }
 
   /// Lecture locale immédiate (staff) — volume média système, pas le publish WHIP.
@@ -107,9 +116,10 @@ class LiveSfxService extends ChangeNotifier {
   Future<void> _playAsset(String id) async {
     if (id != 'but') return;
     try {
-      await _player.stop();
+      final player = await _ensurePlayer();
+      await player.stop();
       _setPlaying(true, id: id);
-      await _player.play(AssetSource(assetBut));
+      await player.play(AssetSource(assetBut));
       _playingFallback?.cancel();
       _playingFallback = Timer(fallbackPlaying, () {
         if (_playing) _setPlaying(false);
@@ -133,7 +143,7 @@ class LiveSfxService extends ChangeNotifier {
   /// Coupe le jingle en cours (libère AVAudioSession avant WHIP/WebRTC).
   Future<void> stopPlayback() async {
     try {
-      await _player.stop();
+      await _player?.stop();
     } catch (_) {}
     _setPlaying(false);
   }
@@ -146,7 +156,8 @@ class LiveSfxService extends ChangeNotifier {
     _sub = null;
     _started = false;
     try {
-      await _player.dispose();
+      await _player?.dispose();
     } catch (_) {}
+    _player = null;
   }
 }

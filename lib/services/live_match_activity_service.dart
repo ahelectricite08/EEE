@@ -19,6 +19,7 @@ import 'live_event_sound_service.dart';
 import 'live_team_logo_resolver.dart';
 import 'live_activity_push_sync.dart';
 import 'live_activity_token_service.dart';
+import 'live_android_score_card.dart';
 
 /// Suivi score sur écran verrouillé : Live Activity (iOS) + RemoteViews (Android).
 /// Repli : notification persistante [LiveScoreStickyService].
@@ -62,18 +63,6 @@ class LiveMatchActivityService {
   static Future<void> start() async {
     if (kIsWeb) return;
     await _refreshEnabled();
-    if (Platform.isIOS || Platform.isAndroid) {
-      try {
-        await _plugin.init(
-          appGroupId: appGroupId,
-          urlScheme: 'dvcr',
-        );
-        _pluginReady = true;
-      } catch (e) {
-        debugPrint('DVCR LiveActivity init: $e');
-        _pluginReady = false;
-      }
-    }
     _forceStartNext =
         (await SharedPreferences.getInstance()).getBool(_prefForceStart) ??
             false;
@@ -81,7 +70,27 @@ class LiveMatchActivityService {
     await _hubSub?.cancel();
     _hubSub = LiveStateService.watch().listen(_onHub);
     _ensureLifecycleHooks();
-    unawaited(syncNow(hardRefresh: true));
+    if (Platform.isAndroid) {
+      await _ensurePlugin();
+      unawaited(syncNow(hardRefresh: true));
+    }
+  }
+
+  /// ActivityKit / plugin seulement quand un match est vraiment en live.
+  static Future<void> _ensurePlugin() async {
+    if (kIsWeb || _pluginReady) return;
+    if (!Platform.isIOS && !Platform.isAndroid) return;
+    try {
+      await _plugin.init(
+        appGroupId: appGroupId,
+        urlScheme: 'dvcr',
+      );
+      _pluginReady = true;
+      _ensureActivityStatusSub();
+    } catch (e) {
+      debugPrint('DVCR LiveActivity init: $e');
+      _pluginReady = false;
+    }
   }
 
   /// Resync complète — au retour au 1er plan ou si l'affichage natif a décroché.
@@ -121,6 +130,7 @@ class LiveMatchActivityService {
         return;
       }
 
+      await _ensurePlugin();
       await _reconcileRunningActivity();
       final runningId = _runningActivityId;
       if (runningId != null && runningId.isNotEmpty) {
@@ -146,7 +156,11 @@ class LiveMatchActivityService {
     final binding = WidgetsBinding.instance;
     binding.removeObserver(_lifecycleBridge!);
     binding.addObserver(_lifecycleBridge!);
+    _ensureActivityStatusSub();
+  }
 
+  static void _ensureActivityStatusSub() {
+    if (!_pluginReady) return;
     _activityStatusSub ??= _plugin.activityUpdateStream.listen(
       _onNativeActivityStatus,
       onError: (Object e) => debugPrint('DVCR LiveActivity status: $e'),
@@ -204,10 +218,19 @@ class LiveMatchActivityService {
         _nativeActive = false;
         return;
       }
-      if (_runningActivityId == null || !ids.contains(_runningActivityId)) {
-        _runningActivityId = ids.first;
-        _nativeActive = true;
+      final keep = (_runningActivityId != null && ids.contains(_runningActivityId))
+          ? _runningActivityId!
+          : ids.first;
+      for (final id in ids) {
+        if (id == keep) continue;
+        try {
+          await _plugin.endActivity(id);
+        } catch (e) {
+          debugPrint('DVCR LiveActivity end extra: $e');
+        }
       }
+      _runningActivityId = keep;
+      _nativeActive = true;
     } catch (e) {
       debugPrint('DVCR LiveActivity reconcile: $e');
     }
@@ -307,6 +330,7 @@ class LiveMatchActivityService {
     }
 
     _dismissingLiveActivity = false;
+    await _ensurePlugin();
 
     _syncChronoRefreshTimer(hub);
     _syncForegroundWatchdog(hub);
@@ -401,10 +425,20 @@ class LiveMatchActivityService {
 
     var nativeOk = false;
     if (Platform.isAndroid) {
-      // Pas d’ActivityKit : le plugin RemoteViews ne tient pas app tuée /
-      // permission tardive. La notif persistante EST l’écran de verrouillage.
-      await LiveScoreStickyService.showFallback(hub);
-      nativeOk = true;
+      // Carte custom (ivoire / vert / or). Le plugin RemoteViews ne survit pas
+      // à l’app tuée : la même carte est republiée par DvcrLiveMessagingService
+      // sur les FCM data. La notif texte ne sert qu’en repli (permission refusée).
+      nativeOk = await LiveAndroidScoreCard.show(data);
+      if (nativeOk) {
+        _nativeActive = true;
+        _runningActivityId ??= activityId;
+        await LiveScoreStickyService.clearFallback();
+      } else {
+        await LiveScoreStickyService.showFallback(hub);
+        _nativeActive = true;
+        _runningActivityId ??= activityId;
+        nativeOk = true;
+      }
     } else if (_pluginReady) {
       final alertConfig = _dynamicIslandAlert(hub, before: _lastApplied);
       nativeOk = await _pushNativeData(
@@ -471,6 +505,9 @@ class LiveMatchActivityService {
     _lastSuccessfulNativeAt = null;
     _pendingHubApply = null;
     _pendingForceChronoTick = false;
+    if (!kIsWeb && Platform.isAndroid) {
+      unawaited(LiveAndroidScoreCard.dismiss());
+    }
     unawaited(LiveActivityPushSync.clearCachedActivity());
     unawaited(LiveActivityTokenService.clear());
     unawaited(
@@ -483,7 +520,7 @@ class LiveMatchActivityService {
         debugPrint('DVCR LiveActivity end: $e');
       }
     }
-    if (Platform.isIOS) {
+    if (Platform.isIOS && _pluginReady) {
       try {
         await _nativeChannel.invokeMethod<void>('endLiveActivity');
       } catch (_) {}
@@ -549,11 +586,13 @@ class LiveMatchActivityService {
   }) async {
     if (_dismissingLiveActivity) return false;
     try {
+      if (_forceStartNext) {
+        await _plugin.endAllActivities();
+        _runningActivityId = null;
+      } else if (_runningActivityId == null) {
+        await _reconcileRunningActivity();
+      }
       if (_runningActivityId == null || _forceStartNext) {
-        if (_forceStartNext) {
-          await _plugin.endAllActivities();
-          _runningActivityId = null;
-        }
         final id = await _plugin.createActivity(activityId, data);
         if (id == null || id.isEmpty) return false;
         _runningActivityId = id;
@@ -827,10 +866,12 @@ class LiveMatchActivityService {
   /// Rafraîchissement léger de la minute (sans logos / sans file d'attente lourde).
   static Future<void> _pushChronoRefresh(LiveHubState hub) async {
     if (_dismissingLiveActivity) return;
-    if (!_enabled || !_nativeActive || _runningActivityId == null || !_pluginReady) {
+    if (!_enabled || !hub.isMatchLive) return;
+    if (Platform.isAndroid) {
+      if (!_nativeActive) return;
+    } else if (!_nativeActive || _runningActivityId == null || !_pluginReady) {
       return;
     }
-    if (!hub.isMatchLive) return;
 
     final minute = LiveBannerFormat.minuteLabel(hub);
     final prev = _lastApplied;
@@ -844,6 +885,22 @@ class LiveMatchActivityService {
         prev.isExtraHalftime == hub.isExtraHalftime &&
         prev.isExtraFulltime == hub.isExtraFulltime &&
         prev.isExtraTimePlaying == hub.isExtraTimePlaying) {
+      return;
+    }
+
+    if (Platform.isAndroid) {
+      try {
+        final data = await _activityData(hub, _lastEffLogo1, _lastEffLogo2);
+        final ok = await LiveAndroidScoreCard.show(data);
+        if (!ok) {
+          await LiveScoreStickyService.showFallback(hub);
+        }
+        _lastSuccessfulNativeAt = DateTime.now();
+        _lastApplied = hub;
+      } catch (e) {
+        debugPrint('DVCR LiveActivity chrono refresh: $e');
+        unawaited(syncNow(hardRefresh: true));
+      }
       return;
     }
 

@@ -20,6 +20,7 @@ import '../../../../widgets/live_event_player_picker.dart';
 import '../../../../widgets/live_event_team_pick.dart';
 import '../../../../widgets/live_entry_error_sheet.dart';
 import '../../../../widgets/live_match_quick_panel.dart';
+import '../../../../widgets/live_stats_sheet.dart';
 import '../../../../widgets/live_start_match_picker.dart';
 import '../../../../widgets/match_highlight_export_panel.dart';
 import '../../../../widgets/match_post_media_admin_panel.dart';
@@ -63,7 +64,6 @@ class DirectTab extends StatefulWidget {
 
 class _DirectTabState extends State<DirectTab> {
   bool _loadingLive = false;
-  bool _loadingEmission = false;
 
   @override
   Widget build(BuildContext context) {
@@ -236,6 +236,15 @@ class _DirectTabState extends State<DirectTab> {
                     MatchHighlightExportPanel(matchId: matchId, compact: true),
                     const SizedBox(height: 10),
                     AdminPrimaryButton(
+                      label: 'Feuille en direct (stats + compo)',
+                      icon: Icons.sports_rounded,
+                      height: 42,
+                      color: AdminModuleColors.live,
+                      textColor: Colors.white,
+                      onTap: () => showLiveStatsBottomSheet(context),
+                    ),
+                    const SizedBox(height: 8),
+                    AdminPrimaryButton(
                       label: 'Saisir les statistiques',
                       icon: Icons.bar_chart_rounded,
                       height: 42,
@@ -268,46 +277,12 @@ class _DirectTabState extends State<DirectTab> {
     if (desk.allows(DirectLivePart.emission)) {
       items.add(
         AdminInteriorItem(
-          title: 'Émission & sondage',
-          subtitle: 'Antenne DVCR hors cockpit score.',
+          title: 'Sondage',
+          subtitle:
+              'Le direct d’émission se programme dans TV → Nouvel événement.',
           icon: Icons.podcasts_rounded,
           group: g(DirectLivePart.emission),
           child: _buildEmissionBlock(),
-        ),
-      );
-    }
-    if (desk.allows(DirectLivePart.quiz)) {
-      items.add(
-        AdminInteriorItem(
-          title: 'Quiz + tirage',
-          subtitle: 'Pilotage dans Reward (question, tirage, TEST tombola).',
-          icon: Icons.casino_rounded,
-          group: g(DirectLivePart.quiz),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Le quiz antenne et la tombola se pilotent dans l’onglet Reward.',
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  color: adminGrey,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: () => AdminNavigation.goToReward(context),
-                child: Text(
-                  'Ouvrir Reward',
-                  style: GoogleFonts.inter(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AdminModuleColors.live,
-                  ),
-                ),
-              ),
-            ],
-          ),
         ),
       );
     }
@@ -346,65 +321,60 @@ class _DirectTabState extends State<DirectTab> {
   }
 
   Widget _buildEmissionBlock() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        StreamBuilder<DocumentSnapshot>(
-          stream: FirebaseFirestore.instance
-              .collection('live')
-              .doc('emission')
-              .snapshots(),
-          builder: (context, snap) {
-            final isLive = snap.hasData && snap.data!.exists;
-            final data = isLive
-                ? snap.data!.data() as Map<String, dynamic>
-                : null;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _LiveCard(
-                  title: 'ÉMISSION DVCR',
-                  subtitle: isLive
-                      ? (data?['title'] ?? 'En antenne')
-                      : 'Studio prêt',
-                  icon: Icons.mic_rounded,
-                  isActive: isLive,
-                  loading: _loadingEmission,
-                  onToggle: () => _handleEmission(isLive),
-                ),
-                if (isLive) ...[
-                  const SizedBox(height: 8),
-                  _EditStreamUrlButton(
-                    currentUrl: (data?['url'] as String? ?? '').trim(),
-                    docPath: 'live/emission',
-                  ),
-                ],
-              ],
-            );
-          },
-        ),
-        StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance
-              .collection('live')
-              .doc('emission')
-              .snapshots(),
-          builder: (context, snap) => Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Container(
-              decoration: BoxDecoration(
-                color: adminSurface,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: adminBorder),
-              ),
-              padding: const EdgeInsets.all(4),
-              child: _EmissionPollPanel(
-                emissionLive: snap.data?.exists == true,
-                data: snap.data?.data(),
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('live')
+          .doc('emission')
+          .snapshots(),
+      builder: (context, snap) {
+        final live = snap.data?.exists == true;
+        final data = snap.data?.data();
+        final title = (data?['title'] as String? ?? '').trim();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Le direct se programme dans TV → Nouvel événement. '
+              'La notification part à l’heure de début.',
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                color: adminGrey,
+                height: 1.35,
               ),
             ),
-          ),
-        ),
-      ],
+            if (live) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => _stopLegacyEmission(),
+                  icon: const Icon(Icons.stop_circle_outlined, size: 18),
+                  label: Text(
+                    title.isEmpty
+                        ? 'Couper l’ancienne antenne'
+                        : 'Couper l’ancienne antenne ($title)',
+                  ),
+                ),
+              ),
+            ],
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: adminSurface,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: adminBorder),
+                ),
+                padding: const EdgeInsets.all(4),
+                child: _EmissionPollPanel(
+                  emissionLive: live,
+                  data: data,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -763,43 +733,13 @@ class _DirectTabState extends State<DirectTab> {
     await SeedService.archiveLiveChatSalons();
   }
 
-  Future<void> _handleEmission(bool isLive) async {
-    if (isLive) {
-      final ok = await adminConfirm(context, 'Terminer l\'émission ?');
-      if (!ok) return;
-      setState(() => _loadingEmission = true);
-      try {
-        await FirebaseFirestore.instance
-            .collection('live')
-            .doc('emission')
-            .delete();
-      } finally {
-        setState(() => _loadingEmission = false);
-      }
-      return;
-    }
-
-    final urlCtrl = TextEditingController();
-    final titleCtrl = TextEditingController(text: 'ÉMISSION DVCR');
-
-    final ok = await adminShowFormDialog(context, 'DÉMARRER UNE ÉMISSION', [
-      AdminField(ctrl: titleCtrl, label: 'Titre'),
-      const SizedBox(height: 10),
-      AdminField(ctrl: urlCtrl, label: 'URL Stream'),
-    ]);
-
+  Future<void> _stopLegacyEmission() async {
+    final ok = await adminConfirm(
+      context,
+      'Couper l’ancienne antenne ? Un événement du calendrier, lui, continue.',
+    );
     if (!ok) return;
-    setState(() => _loadingEmission = true);
-    try {
-      await FirebaseFirestore.instance.collection('live').doc('emission').set({
-        'url': YoutubeParser.sanitizeShareUrl(urlCtrl.text),
-        'title': titleCtrl.text,
-        'viewers': 0,
-        'startedAt': FieldValue.serverTimestamp(),
-      });
-    } finally {
-      setState(() => _loadingEmission = false);
-    }
+    await FirebaseFirestore.instance.collection('live').doc('emission').delete();
   }
 }
 
@@ -1500,8 +1440,9 @@ class _GoalFeed extends StatelessWidget {
       useRootNavigator: true,
     context: context,
       backgroundColor: adminCard,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         side: BorderSide(color: adminBorder.withAlpha(140)),
       ),
       isScrollControlled: true,
@@ -1668,8 +1609,9 @@ class _GoalFeed extends StatelessWidget {
       useRootNavigator: true,
     context: context,
       backgroundColor: adminCard,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         side: BorderSide(color: adminBorder.withAlpha(140)),
       ),
       isScrollControlled: true,
@@ -1857,8 +1799,9 @@ class _EmissionPollPanel extends StatelessWidget {
       useRootNavigator: true,
     context: context,
       backgroundColor: adminCard,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         side: BorderSide(color: adminBorder.withAlpha(140)),
       ),
       isScrollControlled: true,
@@ -2151,7 +2094,7 @@ class _EmissionPollPanel extends StatelessWidget {
           const SizedBox(height: 12),
           if (!emissionLive)
             Text(
-              'Démarre d\'abord l\'émission avant de lancer un sondage.',
+              'Le sondage ne part que si une antenne est encore ouverte.',
               style: GoogleFonts.inter(fontSize: 12, color: adminGrey),
             )
           else if (options.isEmpty)
@@ -2400,8 +2343,9 @@ class _EmissionPollPanel extends StatelessWidget {
       useRootNavigator: true,
     context: context,
       backgroundColor: adminCard,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         side: BorderSide(color: adminBorder.withAlpha(140)),
       ),
       isScrollControlled: true,
@@ -3007,102 +2951,6 @@ class _DeskHint extends StatelessWidget {
         fontSize: 13,
         height: 1.4,
         color: adminGrey,
-      ),
-    );
-  }
-}
-
-class _LiveCard extends StatelessWidget {
-  final String title, subtitle;
-  final IconData icon;
-  final bool isActive, loading;
-  final VoidCallback onToggle;
-  const _LiveCard({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.isActive,
-    required this.loading,
-    required this.onToggle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = isActive ? AdminModuleColors.live : AdminModuleColors.preparation;
-    return Container(
-      decoration: BoxDecoration(
-        color: adminSurface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: isActive ? AdminModuleColors.live.withAlpha(120) : adminBorder,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Icon(icon, color: accent, size: 22),
-            if (isActive) ...[
-              const SizedBox(width: 6),
-              Container(
-                width: 7,
-                height: 7,
-                decoration: const BoxDecoration(
-                  color: adminRed,
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ],
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: GoogleFonts.barlowCondensed(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w900,
-                      color: adminTextPrimary,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
-                      color: adminGrey,
-                      height: 1.3,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            if (loading)
-              SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: accent,
-                ),
-              )
-            else
-              AdminPrimaryButton(
-                label: isActive ? 'Arrêter' : 'Démarrer',
-                icon: isActive ? Icons.stop_rounded : Icons.play_arrow_rounded,
-                height: 36,
-                color: accent,
-                textColor: Colors.white,
-                onTap: onToggle,
-              ),
-          ],
-        ),
       ),
     );
   }

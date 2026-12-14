@@ -13,10 +13,25 @@ class _ResultsFeed extends StatelessWidget {
           return const _HomeResultsEmpty();
         }
 
-        return Column(
-          children: matches
-              .map(
-                (m) => _HomeResultCard(
+        final cardW =
+            (MediaQuery.sizeOf(context).width * 0.8).clamp(260.0, 340.0);
+        return SizedBox(
+          height: _HomeResultCard.railHeight,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: HomeTheme.gutter),
+            itemCount: matches.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (context, i) {
+              final m = matches[i];
+              return SizedBox(
+                width: matches.length == 1
+                    ? MediaQuery.sizeOf(context).width - HomeTheme.gutter * 2
+                    : cardW,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: _HomeResultCard(
                   match: m,
                   onTap: () => Navigator.push(
                     context,
@@ -42,9 +57,11 @@ class _ResultsFeed extends StatelessWidget {
                           );
                         }
                       : null,
+                  ),
                 ),
-              )
-              .toList(),
+              );
+            },
+          ),
         );
       },
     );

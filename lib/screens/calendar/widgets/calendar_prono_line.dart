@@ -24,6 +24,8 @@ class CalendarPronoLine extends StatelessWidget {
     if (!MatchCompetition.isPronoEligible(
       match.competition,
       matchId: match.id,
+      team1: match.team1,
+      team2: match.team2,
     )) {
       return const SizedBox.shrink();
     }
@@ -55,6 +57,8 @@ class CalendarPronoLine extends StatelessWidget {
             matchId: match.id,
             openSheet: true,
             competition: match.competition,
+            team1: match.team1,
+            team2: match.team2,
           ),
           behavior: HitTestBehavior.opaque,
           child: Padding(

@@ -32,6 +32,20 @@ class YoutubeParser {
     return out;
   }
 
+  static final _videoId = RegExp(r'^[A-Za-z0-9_-]{11}$');
+
+  /// URL propre à stocker : watch URL si ID vidéo, sinon URL nettoyée.
+  /// Vide → `null`.
+  static String? canonicalUrl(String input) {
+    final trimmed = input.trim();
+    if (trimmed.isEmpty) return null;
+    final id = extractId(trimmed);
+    if (id != null && _videoId.hasMatch(id)) {
+      return 'https://www.youtube.com/watch?v=$id';
+    }
+    return sanitizeShareUrl(trimmed);
+  }
+
   /// Extrait l'ID d'une vidéo YouTube à partir d'une URL (standard, short, ou partagée)
   static String? extractId(String input) {
     if (input.isEmpty) return null;
@@ -45,6 +59,13 @@ class YoutubeParser {
     }
     if (sanitized.contains('/shorts/')) {
       return sanitized.split('/shorts/').last.split('?').first.trim();
+    }
+    if (uri != null && uri.pathSegments.length >= 2) {
+      final head = uri.pathSegments[0];
+      if (head == 'embed' || head == 'live' || head == 'v' || head == 'shorts') {
+        final id = uri.pathSegments[1].split('&').first.trim();
+        if (id.isNotEmpty) return id;
+      }
     }
     return sanitized.trim();
   }

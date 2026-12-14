@@ -50,5 +50,30 @@ void main() {
         'FIN PROL.',
       );
     });
+
+    test('statut DIRECT sans minute inventée avant le coup d’envoi', () {
+      expect(LiveMatchPhase.statusWord(lastEvent: ''), 'DIRECT');
+      expect(
+        LiveMatchPhase.clockMinute(
+          elapsedSeconds: 0,
+          storedMinute: 0,
+          extraTime: false,
+        ),
+        '',
+      );
+    });
+
+    test('statut MI-TEMPS et FIN', () {
+      expect(LiveMatchPhase.statusWord(lastEvent: 'halftime'), 'MI-TEMPS');
+      expect(LiveMatchPhase.statusWord(lastEvent: 'fulltime'), 'FIN');
+      expect(
+        LiveMatchPhase.clockMinute(
+          elapsedSeconds: 12 * 60 + 4,
+          storedMinute: 12,
+          extraTime: false,
+        ),
+        "12'",
+      );
+    });
   });
 }

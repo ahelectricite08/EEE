@@ -126,6 +126,10 @@ exports.sendManualNotification = onDocumentCreated('notifications_queue/{id}', a
       fcmData.type = 'article';
       if (articleId) fcmData.articleId = articleId;
       break;
+    case 'match_reminder':
+      fcmData.type = 'match_reminder';
+      if (matchId) fcmData.matchId = matchId;
+      break;
     case 'match':
       if (matchId) {
         fcmData.type = 'match_recap';
@@ -166,9 +170,13 @@ exports.sendManualNotification = onDocumentCreated('notifications_queue/{id}', a
     );
   }
 
+  // Ancien admin (sans source) : « tout le monde » reste sur le topic club.
+  // Le nouvel écran Envoyer pose source=admin_envoyer et le topic est respecté.
+  const honorTopic = String(data.source || '') === 'admin_envoyer';
   const abortOpts = {
     shouldAbort: () => _isQueueCancelled(queueRef),
     targetAdherentSeason,
+    ...(honorTopic ? { topic: String(topic || '').trim() } : {}),
   };
 
   try {

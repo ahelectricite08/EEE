@@ -30,5 +30,17 @@ void main() {
       ).cleanId,
       'dQw4w9WgXcQ',
     );
+
+    expect(
+      VideoModel(
+        id: '3',
+        title: 'Test',
+        youtubeId: 'https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0',
+        duration: '0:00',
+        date: DateTime(2026),
+        category: 'resume',
+      ).cleanId,
+      'dQw4w9WgXcQ',
+    );
   });
 }

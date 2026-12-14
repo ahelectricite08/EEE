@@ -47,6 +47,21 @@ enum MatchReminderMode {
     }
   }
 
+  /// Heure du rappel : [offset] avant le coup d’envoi ; si c’est déjà passé,
+  /// au coup d’envoi ; `null` une fois le match commencé (rien à programmer).
+  DateTime? fireAt(DateTime kickoff, {required DateTime now}) {
+    final preferred = kickoff.subtract(offset);
+    if (preferred.isAfter(now)) return preferred;
+    if (kickoff.isAfter(now.add(const Duration(minutes: 1)))) return kickoff;
+    return null;
+  }
+
+  /// Sous-titre de la ligne « Me rappeler » pour un rappel à [fireAt].
+  String reminderSubtitle(DateTime kickoff, DateTime fireAt) =>
+      fireAt.isBefore(kickoff)
+          ? 'Notification $label le coup d’envoi'
+          : 'Notification au coup d’envoi';
+
   static MatchReminderMode fromKey(String? value) {
     switch (value) {
       case '24h':
@@ -132,10 +147,12 @@ class NotificationService {
     tz.initializeTimeZones();
 
     const android = AndroidInitializationSettings('@drawable/ic_launcher_foreground');
+    // iOS : ne pas demander alert/badge/son ici — ça ouvre la popup Apple
+    // au boot. La demande passe par [FcmTokenService.requestPermissionIfNotDetermined].
     final ios = DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
       notificationCategories: DvcrNotificationChannels.darwinCategories,
     );
     await _plugin.initialize(
@@ -302,14 +319,15 @@ class NotificationService {
   }) async {
     await init();
 
-    final reminderTime = matchDate.subtract(mode.offset);
-    if (reminderTime.isBefore(DateTime.now())) return;
+    final reminderTime = mode.fireAt(matchDate, now: DateTime.now());
+    if (reminderTime == null) return;
+    final atKickoff = !reminderTime.isBefore(matchDate);
 
     const channelId = DvcrNotificationChannels.matchReminder;
 
     await _plugin.zonedSchedule(
       _notificationId(matchId, mode),
-      'Match ${mode.label.toLowerCase()}',
+      atKickoff ? 'Coup d’envoi !' : 'Match ${mode.label.toLowerCase()}',
       '$team1 vs $team2',
       tz.TZDateTime.from(reminderTime, tz.local),
       NotificationDetails(

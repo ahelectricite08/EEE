@@ -2,6 +2,7 @@
   "name": "dvcr-functions",
   "description": "Firebase Cloud Functions DVCR",
   "scripts": {
+    "test": "node --test test_*.js",
     "deploy": "firebase deploy --only functions"
   },
   "engines": {

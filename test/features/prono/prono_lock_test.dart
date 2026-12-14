@@ -5,6 +5,35 @@ void main() {
   final kickoff = DateTime(2026, 10, 4, 18, 0);
 
   group('prono lock', () {
+    test('direct ferme le nouveau prono avant l’heure', () {
+      expect(
+        isMatchPronoClosedByLive(status: 'upcoming', matchId: 'm1'),
+        isFalse,
+      );
+      expect(
+        isMatchPronoClosedByLive(status: 'live', matchId: 'm1'),
+        isTrue,
+      );
+      expect(
+        isMatchPronoClosedByLive(
+          status: 'upcoming',
+          matchId: 'demain',
+          hubLive: true,
+          hubMatchId: 'demain',
+        ),
+        isTrue,
+      );
+      expect(
+        isMatchPronoClosedByLive(
+          status: 'upcoming',
+          matchId: 'autre',
+          hubLive: true,
+          hubMatchId: 'demain',
+        ),
+        isFalse,
+      );
+    });
+
     test('open until kickoff, locked at kickoff', () {
       expect(
         isMatchPronoLocked(kickoff, now: DateTime(2026, 10, 4, 17, 59)),

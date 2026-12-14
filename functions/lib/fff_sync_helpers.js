@@ -217,6 +217,59 @@ function rankingWriteShouldDeleteLeftovers(memberCount, { minTeams = FFF_POULE_M
   return Number(memberCount) >= minTeams;
 }
 
+/**
+ * Année FFF (`classement_journees[].season` = 2025) ou libellé déjà
+ * « 2025-2026 » → clé de saison stockée. Vide si rien d'exploitable.
+ */
+function fffSeasonLabel(raw) {
+  if (raw == null) return '';
+  const s = String(raw).trim();
+  const labeled = s.match(/^(\d{4})\s*[-/]\s*(\d{4})$/);
+  if (labeled) {
+    const y = Number(labeled[1]);
+    const y2 = Number(labeled[2]);
+    if (y2 === y + 1) return `${y}-${y2}`;
+    return '';
+  }
+  if (!/^\d{4}$/.test(s)) return '';
+  const y = Number(s);
+  if (y < 1990 || y > 2100) return '';
+  return `${y}-${y + 1}`;
+}
+
+/** Les deux compétitions s'archivent dans `ranking_archive/{saison}`. */
+function rankingArchiveCollection(liveCollection) {
+  if (liveCollection === 'ranking' || liveCollection === 'ranking_r2') {
+    return 'ranking_archive';
+  }
+  return '';
+}
+
+/** R1 → `rows`, R2 → `rowsR2`. Un tableau déjà présent n'est pas remplacé. */
+function rankingArchiveRowsField(liveCollection) {
+  if (liveCollection === 'ranking') return 'rows';
+  if (liveCollection === 'ranking_r2') return 'rowsR2';
+  return '';
+}
+
+/**
+ * Saisons présentes dans le tableau live, autres que [incomingSeason],
+ * avec assez d'équipes pour être un vrai classement (pas un reliquat).
+ */
+function displacedRankingSeasons(rows, incomingSeason, { minTeams = FFF_POULE_MIN_TEAMS } = {}) {
+  const incoming = fffSeasonLabel(incomingSeason);
+  const counts = new Map();
+  for (const row of rows || []) {
+    const season = fffSeasonLabel(row && row.season);
+    if (!season || season === incoming) continue;
+    counts.set(season, (counts.get(season) || 0) + 1);
+  }
+  return [...counts.entries()]
+    .filter(([, n]) => n >= minTeams)
+    .map(([season]) => season)
+    .sort();
+}
+
 /** Lignes Firestore `ranking` / `ranking_r2` : skip write si identiques. */
 function rankingRowEquals(prev, row) {
   if (!prev || !row) return false;
@@ -349,8 +402,160 @@ function fffMatchJournee(match) {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
+/** Page HTML Akamai / WAF (403) : inutile de réessayer en boucle depuis GCP. */
+function fffIsWafBlock(status, text) {
+  if (Number(status) !== 403) return false;
+  const s = String(text || '').slice(0, 2000).toLowerCase();
+  return s.includes('<html') || s.includes('<!doctype') || s === '';
+}
+
+/** Heure murale Europe/Paris → epoch ms (DST exact via Intl). */
+function parisWallClockToUtcMs(y, mo, d, h = 15, mi = 0) {
+  const guess = Date.UTC(y, mo, d, h, mi, 0, 0);
+  const fmt = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Paris',
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const offsetAt = (ms) => {
+    const p = Object.fromEntries(
+      fmt.formatToParts(new Date(ms)).map((x) => [x.type, x.value]),
+    );
+    const asUtc = Date.UTC(
+      Number(p.year), Number(p.month) - 1, Number(p.day),
+      Number(p.hour), Number(p.minute),
+    );
+    return asUtc - ms;
+  };
+  const first = guess - offsetAt(guess);
+  return guess - offsetAt(first);
+}
+
+/** "2026-08-24" / "2026-08-24T00:00:00+00:00" + "16H00" → ms (Paris). Null si pas de date. */
+function parseFffKickoffMs(dateStr, timeStr) {
+  const parts = String(dateStr ?? '').match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (!parts) return null;
+  let h = 15;
+  let min = 0;
+  const tm = String(timeStr ?? '').match(/(\d{1,2})\s*[H:]\s*(\d{2})/i);
+  if (tm) {
+    h = Number.parseInt(tm[1], 10);
+    min = Number.parseInt(tm[2], 10);
+  }
+  return parisWallClockToUtcMs(
+    Number.parseInt(parts[1], 10),
+    Number.parseInt(parts[2], 10) - 1,
+    Number.parseInt(parts[3], 10),
+    h,
+    min,
+  );
+}
+
+/** Coup d’envoi + ce délai sans score FFF → `finished` (score encore vide). */
+const FFF_FINISHED_GRACE_MS = 150 * 60 * 1000;
+
+/**
+ * Statut d’une fiche FFF. Ne repasse jamais `live` / un match scoré en arrière.
+ * `dateMs` null = date FFF retirée (report, à fixer) → statut précédent.
+ */
+function deriveFffMatchStatus({ apiScored, prevScored, prevStatus, dateMs, nowMs = Date.now() }) {
+  if (apiScored) return 'finished';
+  if (prevStatus === 'live') return 'live';
+  if (prevScored) return 'finished';
+  if (dateMs == null) return prevStatus || 'upcoming';
+  return dateMs + FFF_FINISHED_GRACE_MS <= nowMs ? 'finished' : 'upcoming';
+}
+
+/**
+ * Fusion API FFF → fiche existante. Les scores déjà en base ne sont jamais
+ * remis à null (score staff / FFF dépublié) ; la date n’est jamais effacée.
+ */
+function mergeFffMatchFields(prev, api, nowMs = Date.now()) {
+  const apiScored = api.score1 != null && api.score2 != null;
+  const prevScored = !!prev && prev.score1 != null && prev.score2 != null;
+  const dateTbd = api.dateMs == null;
+  const out = {
+    ...api,
+    logo1: api.logo1 || (prev && prev.logo1) || null,
+    logo2: api.logo2 || (prev && prev.logo2) || null,
+    lieu: api.lieu || (prev && prev.lieu) || '',
+    ville: api.ville || (prev && prev.ville) || '',
+    journee: api.journee || (prev && prev.journee) || 0,
+    dateMs: dateTbd ? (prev ? prev.dateMs : null) : api.dateMs,
+    score1: apiScored ? api.score1 : (prev ? prev.score1 : null),
+    score2: apiScored ? api.score2 : (prev ? prev.score2 : null),
+    dateTbd,
+  };
+  out.status = deriveFffMatchStatus({
+    apiScored,
+    prevScored,
+    prevStatus: prev ? prev.status : null,
+    dateMs: api.dateMs,
+    nowMs,
+  });
+  return out;
+}
+
+const _TEAM_STOPWORDS = new Set([
+  'FC', 'F', 'C', 'CS', 'SC', 'ES', 'AS', 'US', 'UCS', 'RC', 'AC', 'UL', 'FP',
+  'CSO', 'SF', 'OL', 'DE', 'DU', 'DES', 'LA', 'LE', 'LES', 'L', 'D', 'SUR',
+  'ET', 'EN', 'FOOTBALL', 'FOOT', 'CLUB', 'SPORTIF', 'SPORTING', 'SPORT',
+  'STADE', 'UNION', 'ENTENTE', 'ASSOCIATION', 'OLYMPIQUE', 'BEL', 'GDE',
+]);
+
+/** Mots significatifs d’un nom d’équipe (sans accents / sigles / "FC"). */
+function fffTeamTokens(name) {
+  return String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .split(' ')
+    .filter((w) => w.length >= 3 && !_TEAM_STOPWORDS.has(w) && !/^\d+$/.test(w));
+}
+
+function _isSedanName(name) {
+  const u = String(name || '').toUpperCase();
+  return u.includes('SEDAN') || u.includes('CSSA');
+}
+
+function _teamsLookSame(a, b) {
+  const ta = fffTeamTokens(a);
+  const tb = new Set(fffTeamTokens(b));
+  if (!ta.length || !tb.size) {
+    return String(a || '').trim().toUpperCase() === String(b || '').trim().toUpperCase();
+  }
+  return ta.some((w) => tb.has(w));
+}
+
+/**
+ * Même affiche malgré des libellés différents ("FC HAYBES" / "F.C. DE HAYBES"),
+ * domicile/extérieur dans n’importe quel ordre.
+ */
+function sameFixtureTeams(a1, a2, b1, b2) {
+  const direct = _teamsLookSame(a1, b1) && _teamsLookSame(a2, b2);
+  const swapped = _teamsLookSame(a1, b2) && _teamsLookSame(a2, b1);
+  if (!direct && !swapped) return false;
+  // Deux équipes Sedan différentes (réserve) le même week-end : pas une affiche.
+  const sedanA = _isSedanName(a1) || _isSedanName(a2);
+  const sedanB = _isSedanName(b1) || _isSedanName(b2);
+  return sedanA === sedanB;
+}
+
 module.exports = {
   FFF_POULE_MIN_TEAMS,
+  FFF_FINISHED_GRACE_MS,
+  fffIsWafBlock,
+  parisWallClockToUtcMs,
+  parseFffKickoffMs,
+  deriveFffMatchStatus,
+  mergeFffMatchFields,
+  fffTeamTokens,
+  sameFixtureTeams,
   FFF_MATCH_PAGE_SIZE,
   CSSA_AFFILIATION_NO,
   CSSA_DOFA_CLUB_NO,
@@ -379,4 +584,8 @@ module.exports = {
   rankingTeamOverlapOk,
   fffRankingHttpHint,
   fffMatchJournee,
+  fffSeasonLabel,
+  rankingArchiveCollection,
+  rankingArchiveRowsField,
+  displacedRankingSeasons,
 };

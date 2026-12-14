@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
-import '../../services/app_settings_service.dart';
 import '../../services/dvcr_share_service.dart';
 import '../../utils/share_helper.dart';
 import '../../widgets/dvcr_network_image.dart';
@@ -19,6 +18,8 @@ import '../../features/prono/presentation/theme/prono_tokens.dart';
 import '../../features/prono/presentation/theme/prono_type.dart';
 import '../../features/prono/presentation/widgets/league_emblem_picker.dart';
 import '../../features/prono/presentation/widgets/prono_page_header.dart';
+import '../../features/home/presentation/widgets/home_palette.dart';
+import '../../features/prono/presentation/shell/prono_v2_chrome.dart';
 import '../../features/prono/presentation/widgets/prono_ui.dart';
 import '../../models/league_avatars.dart';
 import '../../models/private_league.dart';
@@ -29,6 +30,7 @@ import 'prono_predict_extras.dart';
 import '../../models/match_lineup.dart';
 import '../../models/match_model.dart';
 import '../../services/lineup_prediction_service.dart';
+import '../../services/live_state_service.dart';
 import '../../services/prono_social_service.dart';
 import '../../utils/match_competition.dart';
 import '../../widgets/lineup_prediction_game.dart';
@@ -297,11 +299,11 @@ class _PendingFriendRow extends StatelessWidget {
                   otherUid: otherUid,
                   otherName: otherName,
                 );
-              } catch (_) {
+              } catch (e) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Impossible d’accepter l’invitation.'),
+                    SnackBar(
+                      content: Text(PronoSocialService.friendFlowMessage(e)),
                     ),
                   );
                 }
@@ -315,9 +317,19 @@ class _PendingFriendRow extends StatelessWidget {
           const SizedBox(width: 14),
           GestureDetector(
             onTap: () async {
-              await PronoSocialService.declineFriendRequest(
-                requestId: requestId,
-              );
+              try {
+                await PronoSocialService.declineFriendRequest(
+                  requestId: requestId,
+                );
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(PronoSocialService.friendFlowMessage(e)),
+                    ),
+                  );
+                }
+              }
             },
             child: Text(
               'REFUSER',
@@ -1091,12 +1103,14 @@ class _PronoSheet extends StatefulWidget {
   final Map<String, dynamic> match;
   final String uid;
   final String displayName;
+  final LiveHubState hub;
 
   const _PronoSheet({
     required this.matchId,
     required this.match,
     required this.uid,
     required this.displayName,
+    this.hub = LiveHubState.empty,
   });
   @override
   State<_PronoSheet> createState() => _PronoSheetState();
@@ -1132,10 +1146,21 @@ class _PronoSheetState extends State<_PronoSheet> {
     if (mounted) setState(() => _loaded = true);
   }
 
+  bool get _broadcastLive {
+    final status = (widget.match['status'] ?? 'upcoming').toString();
+    return isMatchPronoClosedByLive(
+      status: status,
+      matchId: widget.matchId,
+      hubLive: widget.hub.isMatchLive,
+      hubMatchId: widget.hub.liveMatchId,
+    );
+  }
+
   Future<void> _save() async {
     final kickoff = widget.match['date'];
     final when = kickoff is Timestamp ? kickoff.toDate() : null;
-    if (when != null && isMatchPronoLocked(when)) {
+    final timeLocked = when != null && isMatchPronoLocked(when);
+    if (timeLocked || _broadcastLive) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -1237,17 +1262,25 @@ class _PronoSheetState extends State<_PronoSheet> {
     final res2 = MatchModel.parseScoreField(
       widget.match['score2'] ?? widget.match['awayScore'],
     );
-    final locked = isMatchPronoLocked(kickoff);
-    final inPlay = isMatchPronoInPlay(
-      kickoff,
+    final timeLocked = isMatchPronoLocked(kickoff);
+    final closedByLive = isMatchPronoClosedByLive(
       status: status,
-      score1: res1,
-      score2: res2,
+      matchId: widget.matchId,
+      hubLive: widget.hub.isMatchLive,
+      hubMatchId: widget.hub.liveMatchId,
     );
+    final locked = timeLocked || closedByLive;
+    final inPlay = closedByLive ||
+        isMatchPronoInPlay(
+          kickoff,
+          status: status,
+          score1: res1,
+          score2: res2,
+        );
     final kicker = DateFormat("EEEE d MMMM · HH'h'mm", 'fr_FR')
         .format(kickoff);
     final stamp = !locked
-        ? (_editing ? 'Prono posé' : null)
+        ? (_editing ? 'Prono posé' : 'Ouvert')
         : (inPlay ? 'Match en cours' : 'Verrouillé');
     final cta = pronoCtaLabel(
       matchDate: kickoff,
@@ -1303,6 +1336,7 @@ class _PronoSheetState extends State<_PronoSheet> {
                       uid: widget.uid,
                       displayName: widget.displayName,
                       match: widget.match,
+                      forceLocked: locked,
                     ),
                     _PronoSheetXiBlock(
                       matchId: widget.matchId,
@@ -1330,7 +1364,7 @@ class _PronoSheetState extends State<_PronoSheet> {
           ),
         ),
         _PredictActionBar(
-          label: cta,
+          label: locked ? 'Prono verrouillé' : cta,
           busy: _saving,
           onTap: locked ? null : _save,
         ),
@@ -1394,6 +1428,8 @@ class _PronoSheetXiBlock extends StatelessWidget {
     if (!MatchCompetition.isPronoEligible(
       model.competition,
       matchId: model.id,
+      team1: model.team1,
+      team2: model.team2,
     )) {
       return const SizedBox.shrink();
     }
@@ -1482,7 +1518,12 @@ class PronoMatchPredictScreen extends StatefulWidget {
 class _PronoMatchPredictScreenState extends State<PronoMatchPredictScreen> {
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+    return StreamBuilder<LiveHubState>(
+      stream: LiveStateService.watch(),
+      initialData: LiveStateService.latest,
+      builder: (context, hubSnap) {
+        final hub = hubSnap.data ?? LiveHubState.empty;
+        return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: FirebaseFirestore.instance
           .collection('matches')
           .doc(widget.matchId)
@@ -1497,33 +1538,12 @@ class _PronoMatchPredictScreenState extends State<PronoMatchPredictScreen> {
           backgroundColor: PronoArenaTheme.scaffoldTop,
           // L’app bar prolonge la scène d’encre : tout le haut de l’écran est
           // un tableau d’affichage, du statut système jusqu’aux chiffres.
-          appBar: AppBar(
-            backgroundColor: PronoArenaTheme.ink,
-            foregroundColor: Colors.white,
-            elevation: 0,
-            scrolledUnderElevation: 0,
-            surfaceTintColor: Colors.transparent,
-            toolbarHeight: 52,
-            titleSpacing: 0,
-            leading: IconButton(
-              icon: const Icon(
-                Icons.arrow_back_rounded,
-                size: 20,
-                color: Colors.white,
-              ),
-              onPressed: () => Navigator.pop(context),
-            ),
-            title: Row(
-              children: [
-                Container(
-                  width: 3,
-                  height: 16,
-                  color: PronoArenaTheme.gold,
-                ),
-                const SizedBox(width: 9),
-                Text('PRONOSTIC', style: PronoType.nameplate),
-              ],
-            ),
+          appBar: PronoPageHeader.asAppBar(
+            context: context,
+            title: 'Pronostic',
+            kicker: 'Équipe première',
+            subtitle: 'Score et compo, même feuille.',
+            pageAccent: PronoPageAccent.accueil,
           ),
           body: waiting
               ? const Center(
@@ -1548,8 +1568,11 @@ class _PronoMatchPredictScreenState extends State<PronoMatchPredictScreen> {
                       match: match,
                       uid: widget.uid,
                       displayName: widget.displayName,
+                      hub: hub,
                     ),
         );
+      },
+    );
       },
     );
   }

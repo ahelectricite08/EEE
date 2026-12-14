@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../models/match_lineup.dart';
 import '../models/match_stats_schema.dart';
 import '../navigation/main_shell_insets.dart';
 import '../models/match_model.dart';
@@ -8,22 +11,42 @@ import '../models/user_role.dart';
 import '../services/live_state_service.dart';
 import '../services/seed_service.dart';
 import '../services/user_service.dart';
+import 'match_lineup_editor_sheet.dart';
+
+/// Rayon haut des feuilles live — même langage que les feuilles Accueil (24).
+const double liveSheetTopRadius = 24;
+
+const ShapeBorder liveSheetShape = RoundedRectangleBorder(
+  borderRadius: BorderRadius.vertical(top: Radius.circular(liveSheetTopRadius)),
+);
+
+enum LiveStatsSheetSection { stats, compo }
 
 /// Ouvre le menu stats live (buts, cartons, chiffres) depuis la carte match ou ailleurs.
-void showLiveStatsBottomSheet(BuildContext context) {
+///
+/// [initialSection] `compo` ouvre directement la composition, dans cette feuille.
+void showLiveStatsBottomSheet(
+  BuildContext context, {
+  LiveStatsSheetSection initialSection = LiveStatsSheetSection.stats,
+}) {
   showDvcrModalBottomSheet<void>(
     context: context,
     backgroundColor: Colors.white,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+    clipBehavior: Clip.antiAlias,
+    shape: liveSheetShape,
+    builder: (sheetContext) => _LiveStatsSheetStream(
+      initialSection: initialSection,
     ),
-    builder: (sheetContext) => const _LiveStatsSheetStream(),
   );
 }
 
 /// Écoute `live/current` + `matches/{matchId}` pour refléter les saisies admin en direct.
 class _LiveStatsSheetStream extends StatefulWidget {
-  const _LiveStatsSheetStream();
+  final LiveStatsSheetSection initialSection;
+
+  const _LiveStatsSheetStream({
+    this.initialSection = LiveStatsSheetSection.stats,
+  });
 
   @override
   State<_LiveStatsSheetStream> createState() => _LiveStatsSheetStreamState();
@@ -43,7 +66,8 @@ class _LiveStatsSheetStreamState extends State<_LiveStatsSheetStream> {
     if (!mounted) return;
     setState(() {
       _staffControls = roles.contains(UserRole.admin) ||
-          roles.contains(UserRole.communityManager);
+          roles.contains(UserRole.communityManager) ||
+          roles.contains(UserRole.statisticien);
     });
   }
 
@@ -122,9 +146,23 @@ class _LiveStatsSheetStreamState extends State<_LiveStatsSheetStream> {
       events: events,
       statsDisabled: !statsEnabled && events.isEmpty,
       showStaffControls: _staffControls,
+      lineups: _lineupsOf(live, match),
+      initialSection: widget.initialSection,
     );
   }
 
+  MatchLineups _lineupsOf(
+    Map<String, dynamic> live,
+    Map<String, dynamic>? match,
+  ) {
+    final liveL = MatchLineups.fromDoc(live);
+    final matchL = MatchLineups.fromDoc(match);
+    return MatchLineups(
+      home: liveL.home.hasContent ? liveL.home : matchL.home,
+      away: liveL.away.hasContent ? liveL.away : matchL.away,
+      showOnCard: liveL.showOnCard,
+    );
+  }
 }
 
 class LiveStatsSheet extends StatefulWidget {
@@ -135,6 +173,8 @@ class LiveStatsSheet extends StatefulWidget {
   final List<Map<String, dynamic>> events;
   final bool statsDisabled;
   final bool showStaffControls;
+  final MatchLineups lineups;
+  final LiveStatsSheetSection initialSection;
   const LiveStatsSheet({
     required this.stats,
     required this.team1,
@@ -150,6 +190,8 @@ class LiveStatsSheet extends StatefulWidget {
     this.events = const [],
     this.statsDisabled = false,
     this.showStaffControls = false,
+    this.lineups = const MatchLineups(),
+    this.initialSection = LiveStatsSheetSection.stats,
   });
 
   @override
@@ -158,6 +200,40 @@ class LiveStatsSheet extends StatefulWidget {
 
 class _LiveStatsSheetState extends State<LiveStatsSheet> {
   bool _resetting = false;
+  late LiveStatsSheetSection _section;
+  Future<void> Function()? _flushLineup;
+  bool _popReady = false;
+  bool _closing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _section = widget.initialSection;
+  }
+
+  Future<void> _selectSection(LiveStatsSheetSection next) async {
+    if (next == _section) return;
+    if (_section == LiveStatsSheetSection.compo) {
+      final flush = _flushLineup;
+      _flushLineup = null;
+      await flush?.call();
+    }
+    if (!mounted) return;
+    setState(() => _section = next);
+  }
+
+  Future<void> _requestPop() async {
+    if (_closing) return;
+    _closing = true;
+    try {
+      await _flushLineup?.call();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _popReady = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).pop();
+    });
+  }
 
   static const _green = Color(0xFF0A4438);
   static const _gold = Color(0xFFC8A436);
@@ -402,13 +478,26 @@ class _LiveStatsSheetState extends State<LiveStatsSheet> {
     final reds2 = _typedEvents('red', false, t1, t2);
     final hasNumericStats = !MatchStatsSchema.isEmpty(s);
 
-    return DraggableScrollableSheet(
-      initialChildSize: 0.65,
+    final staff = widget.showStaffControls;
+    final showCompo = staff && _section == LiveStatsSheetSection.compo;
+    final openOnCompo =
+        widget.initialSection == LiveStatsSheetSection.compo;
+
+    return PopScope(
+      canPop: _popReady || _flushLineup == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop || _popReady) return;
+        unawaited(_requestPop());
+      },
+      child: DraggableScrollableSheet(
+      initialChildSize: openOnCompo ? 0.9 : 0.65,
       minChildSize: 0.4,
-      maxChildSize: 0.92,
+      maxChildSize: 0.94,
       expand: false,
       builder: (_, ctrl) => Material(
         color: Colors.white,
+        clipBehavior: Clip.antiAlias,
+        shape: liveSheetShape,
         child: Column(
         children: [
           Container(
@@ -437,7 +526,7 @@ class _LiveStatsSheetState extends State<LiveStatsSheet> {
                 ),
                 const Spacer(),
                 GestureDetector(
-                  onTap: () => Navigator.pop(context),
+                  onTap: _requestPop,
                   child: const Icon(
                     Icons.close_rounded,
                     size: 22,
@@ -531,9 +620,26 @@ class _LiveStatsSheetState extends State<LiveStatsSheet> {
               ],
             ),
           ),
+          if (staff) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+              child: _staffActions(),
+            ),
+            _sectionSwitch(),
+          ],
           const Divider(height: 1, color: _track),
           Expanded(
-            child: ListView(
+            child: showCompo
+                ? MatchLineupEditorBody(
+                    team1Label: t1,
+                    team2Label: t2,
+                    initial: widget.lineups,
+                    onFlushReady: (flush) {
+                      _flushLineup = flush;
+                      if (mounted) setState(() {});
+                    },
+                  )
+                : ListView(
               controller: ctrl,
               padding: EdgeInsets.fromLTRB(
                 20,
@@ -542,54 +648,6 @@ class _LiveStatsSheetState extends State<LiveStatsSheet> {
                 MainShellInsets.sheetBottom(context, extra: 16),
               ),
               children: [
-                if (widget.showStaffControls) ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _resetting
-                              ? null
-                              : () => _confirmReset(waitingMode: true),
-                          icon: const Icon(Icons.hourglass_empty_rounded, size: 16),
-                          label: Text(
-                            'Mode attente',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _green,
-                            side: const BorderSide(color: _green),
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _resetting
-                              ? null
-                              : () => _confirmReset(waitingMode: false),
-                          icon: const Icon(Icons.restart_alt_rounded, size: 16),
-                          label: Text(
-                            'Vider chiffres',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _muted,
-                            side: const BorderSide(color: _track),
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                ],
                 if (goals1.isNotEmpty || goals2.isNotEmpty) ...[
                   _sectionLabel(
                     'BUTS',
@@ -669,6 +727,101 @@ class _LiveStatsSheetState extends State<LiveStatsSheet> {
           ),
         ],
       ),
+      ),
+      ),
+    );
+  }
+
+  Widget _staffActions() {
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: _resetting
+                ? null
+                : () => _confirmReset(waitingMode: true),
+            icon: const Icon(Icons.hourglass_empty_rounded, size: 16),
+            label: Text(
+              'Mode attente',
+              style: GoogleFonts.inter(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _green,
+              side: const BorderSide(color: _green),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: _resetting
+                ? null
+                : () => _confirmReset(waitingMode: false),
+            icon: const Icon(Icons.restart_alt_rounded, size: 16),
+            label: Text(
+              'Vider chiffres',
+              style: GoogleFonts.inter(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _muted,
+              side: const BorderSide(color: _track),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _sectionSwitch() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+      child: Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: _scoreBg,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: _track),
+        ),
+        child: Row(
+          children: [
+            _sectionChip('Stats', LiveStatsSheetSection.stats),
+            _sectionChip('Compo', LiveStatsSheetSection.compo),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionChip(String label, LiveStatsSheetSection section) {
+    final selected = _section == section;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => _selectSection(section),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? _green : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Text(
+            label,
+            style: GoogleFonts.inter(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: selected ? Colors.white : _muted,
+            ),
+          ),
+        ),
       ),
     );
   }

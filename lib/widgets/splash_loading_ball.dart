@@ -64,15 +64,16 @@ class _SplashLoadingBallState extends State<SplashLoadingBall>
                 ],
               );
             },
-            child: const RepaintBoundary(
+            child: RepaintBoundary(
               child: ClipOval(
-                child: Image(
-                  image: AssetImage(_asset),
+                child: Image.asset(
+                  _asset,
                   width: ball,
                   height: ball,
                   fit: BoxFit.contain,
-                  filterQuality: FilterQuality.high,
+                  filterQuality: FilterQuality.low,
                   gaplessPlayback: true,
+                  cacheWidth: 144,
                 ),
               ),
             ),

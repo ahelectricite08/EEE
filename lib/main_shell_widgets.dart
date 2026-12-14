@@ -1,4 +1,4 @@
-﻿part of 'main.dart';
+part of 'main.dart';
 
 class _LiquidGlassBorderPainter extends CustomPainter {
   final double radius;
@@ -33,16 +33,6 @@ class _LiquidGlassBorderPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _LiquidGlassBorderPainter old) =>
       old.radius != radius;
-}
-
-/// Placeholder sous-jacent aux onglets verrouillés en mode invité.
-class _GuestLockedTabPane extends StatelessWidget {
-  const _GuestLockedTabPane();
-
-  @override
-  Widget build(BuildContext context) {
-    return const ColoredBox(color: AppColorsLight.scaffold);
-  }
 }
 
 class _Tab {
@@ -99,7 +89,9 @@ class _SplashScreenState extends State<_SplashScreen>
         fit: StackFit.expand,
         children: [
           const ColoredBox(color: AppColors.green),
-          // Photo avec légère animation de zoom
+          // JPEG seulement si le probe a déjà dit « pas petit ».
+          // Sinon le splash natif a déjà montré la photo : on ne la décode pas deux fois.
+          if (!AndroidRuntimeProfile.lowRam)
           AnimatedBuilder(
             animation: _ctrl,
             builder: (_, child) => Transform.scale(
@@ -153,61 +145,87 @@ class _SplashScreenState extends State<_SplashScreen>
   }
 }
 
-/// Widget flottant draggable qui enveloppe [_PodcastMiniPlayer].
-/// Se positionne en bas-centre par défaut ; mémorise la position via [onPositionChanged].
-class _DraggablePodcastPlayer extends StatefulWidget {
-  final Offset? initialPos;
-  final ValueChanged<Offset> onPositionChanged;
+/// Lecteur podcast flottant — même carte PiP que la vidéo DVCR TV
+/// ([DvcrPipDock] : glisser pour le déplacer, calé à gauche ou à droite).
+class _DraggablePodcastPlayer extends StatelessWidget {
+  final double navClearance;
 
-  const _DraggablePodcastPlayer({
-    required this.initialPos,
-    required this.onPositionChanged,
-  });
+  const _DraggablePodcastPlayer({this.navClearance = 88});
 
-  @override
-  State<_DraggablePodcastPlayer> createState() =>
-      _DraggablePodcastPlayerState();
-}
+  static const _fallbackArt = 'assets/images/IMG_0377.JPG';
 
-class _DraggablePodcastPlayerState extends State<_DraggablePodcastPlayer> {
-  static const _playerWidth = 340.0;
-  Offset? _pos;
-
-  Offset _defaultPos(Size screen) => Offset(
-        (screen.width - _playerWidth) / 2,
-        screen.height - 160,
-      );
+  Widget _artwork(BuildContext context, PodcastEpisode ep) {
+    final w = dvcrImageCacheWidth(context, 204, max: 480);
+    final fallback = Image.asset(
+      _fallbackArt,
+      fit: BoxFit.cover,
+      alignment: const Alignment(0.1, -0.3),
+      cacheWidth: w,
+    );
+    final url = ep.imageUrl?.trim() ?? '';
+    if (url.isEmpty) return fallback;
+    return DvcrNetworkImage(
+      url,
+      fit: BoxFit.cover,
+      cacheWidth: w,
+      errorBuilder: (_, __, ___) => fallback,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: PodcastController.instance,
       builder: (context, _) {
-        if (PodcastController.instance.currentEpisode == null) {
-          return const SizedBox.shrink();
-        }
-
-        final screen = MediaQuery.of(context).size;
-        _pos ??= widget.initialPos ?? _defaultPos(screen);
-
-        return Positioned(
-          left: _pos!.dx,
-          top: _pos!.dy,
-          width: _playerWidth,
-          child: GestureDetector(
-            // Drag pour déplacer
-            onPanUpdate: (d) {
-              final next = Offset(
-                (_pos!.dx + d.delta.dx)
-                    .clamp(0.0, screen.width - _playerWidth),
-                (_pos!.dy + d.delta.dy)
-                    .clamp(0.0, screen.height - 100),
-              );
-              setState(() => _pos = next);
-              widget.onPositionChanged(next);
-            },
-            child: _PodcastMiniPlayer(),
-          ),
+        final ctrl = PodcastController.instance;
+        final ep = ctrl.currentEpisode;
+        return DvcrPipDock(
+          visible: ep != null,
+          navClearance: navClearance,
+          child: ep == null
+              ? const SizedBox.shrink()
+              : DvcrPipCard(
+                  media: DvcrPipAudioMedia(
+                    artwork: _artwork(context, ep),
+                    kicker: 'PODCAST DVCR',
+                    title: ep.title,
+                    kickerStyle: GoogleFonts.inter(
+                      fontSize: 8.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.4,
+                      color: const Color(0xFFC8A436),
+                    ),
+                    titleStyle: GoogleFonts.barlowCondensed(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      height: 1.02,
+                      color: Colors.white,
+                    ),
+                  ),
+                  semanticLabel: 'Ouvrir le podcast ${ep.title}',
+                  onTap: () => _openPodcastNowPlaying(context),
+                  progress: ctrl.progress,
+                  actions: [
+                    DvcrPipAction(
+                      icon: Icons.close_rounded,
+                      label: 'Fermer le podcast',
+                      onTap: () => ctrl.dismiss(),
+                    ),
+                    DvcrPipAction(
+                      icon: ctrl.isPlaying
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                      label: ctrl.isPlaying ? 'Pause' : 'Lecture',
+                      onTap: () =>
+                          ctrl.isPlaying ? ctrl.pause() : ctrl.resume(),
+                    ),
+                    DvcrPipAction(
+                      icon: Icons.forward_10_rounded,
+                      label: 'Avancer de 15 secondes',
+                      onTap: () => ctrl.skipBy(const Duration(seconds: 15)),
+                    ),
+                  ],
+                ),
         );
       },
     );
@@ -232,153 +250,6 @@ void _openPodcastNowPlaying(BuildContext context) {
     ),
     builder: (_) => const _PodcastNowPlayingSheet(),
   );
-}
-
-class _PodcastMiniPlayer extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: PodcastController.instance,
-      builder: (context, _) {
-        final ctrl = PodcastController.instance;
-        final ep = ctrl.currentEpisode;
-        if (ep == null) return const SizedBox.shrink();
-
-        final progress = ctrl.progress.clamp(0.0, 1.0);
-
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
-          child: Material(
-            color: _kPodPaper,
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(6),
-              side: const BorderSide(color: _kPodHair, width: 1),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 8, 8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      GestureDetector(
-                        onTap: () => _openPodcastNowPlaying(context),
-                        behavior: HitTestBehavior.opaque,
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 3,
-                              height: 16,
-                              color: _kPodGreen,
-                            ),
-                            const SizedBox(width: 8),
-                          ],
-                        ),
-                      ),
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: () => _openPodcastNowPlaying(context),
-                          behavior: HitTestBehavior.opaque,
-                          child: Text(
-                            ep.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.barlowCondensed(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: _kPodInk,
-                            ),
-                          ),
-                        ),
-                      ),
-                      _MiniPlayerBtn(
-                        icon: Icons.replay_10_rounded,
-                        onTap: () =>
-                            ctrl.skipBy(const Duration(seconds: -15)),
-                      ),
-                      GestureDetector(
-                        onTap: () =>
-                            ctrl.isPlaying ? ctrl.pause() : ctrl.resume(),
-                        child: Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: _kPodInk,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                          child: Icon(
-                            ctrl.isPlaying
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            size: 20,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                      _MiniPlayerBtn(
-                        icon: Icons.forward_10_rounded,
-                        onTap: () =>
-                            ctrl.skipBy(const Duration(seconds: 15)),
-                      ),
-                      _MiniPlayerBtn(
-                        icon: Icons.close_rounded,
-                        onTap: () => ctrl.dismiss(),
-                        size: 16,
-                      ),
-                    ],
-                  ),
-                  Row(
-                    children: [
-                      Text(
-                        ctrl.positionLabel,
-                        style: GoogleFonts.inter(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w500,
-                          color: _kPodMuted,
-                        ),
-                      ),
-                      Expanded(
-                        child: SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: 2,
-                            thumbShape: const RoundSliderThumbShape(
-                              enabledThumbRadius: 5,
-                            ),
-                            overlayShape: const RoundSliderOverlayShape(
-                              overlayRadius: 12,
-                            ),
-                            activeTrackColor: _kPodGreen,
-                            inactiveTrackColor: _kPodHair,
-                            thumbColor: _kPodInk,
-                            overlayColor: _kPodGreen.withAlpha(40),
-                          ),
-                          child: Slider(
-                            value: progress,
-                            onChanged: ctrl.effectiveDuration > Duration.zero
-                                ? ctrl.seekToFraction
-                                : null,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        ctrl.durationLabel,
-                        style: GoogleFonts.inter(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w500,
-                          color: _kPodMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
 }
 
 class _PodcastNowPlayingSheet extends StatelessWidget {

@@ -50,12 +50,37 @@ class _MainNavigationState extends State<MainNavigation>
   Timer? _navScaleResetTimer;
   double _navScrollAccum = 0;
 
-  // Position du lecteur podcast flottant (initialisée au premier build)
-  Offset? _playerPos;
   Timer? _guestActusSignupTimer;
   bool _guestSignupPromptShown = false;
+  bool _guestSheetOpen = false;
 
-  Widget _guestLockedTabChild() => const _GuestLockedTabPane();
+  Widget _guestLockedTabChild(_MainNavSemantic semantic) {
+    return GuestLockedGate(
+      eyebrow: _guestGateKicker(semantic),
+      body: _guestGateBody(semantic),
+      onCreateAccount: widget.onRequestSignIn,
+      onLogin: () => Navigator.of(context).pushNamed('/login'),
+    );
+  }
+
+  void _presentGuestGate(_MainNavSemantic semantic) {
+    if (!mounted || _guestSheetOpen) return;
+    _guestSheetOpen = true;
+    HapticFeedback.lightImpact();
+    showGuestConnectSheet(
+      context,
+      kicker: _guestGateKicker(semantic),
+      title: 'Connecte-toi',
+      body: _guestGateBody(semantic),
+      primaryLabel: 'CRÉER UN COMPTE',
+      onPrimary: () => widget.onRequestSignIn?.call(),
+      secondaryLabel: 'SE CONNECTER',
+      onSecondary: () => Navigator.of(context).pushNamed('/login'),
+      footnote: 'Les actus restent lisibles sans compte.',
+    ).whenComplete(() {
+      _guestSheetOpen = false;
+    });
+  }
 
   List<_NavEntry> _navEntries() {
     final guest = widget.guestMode;
@@ -63,7 +88,9 @@ class _MainNavigationState extends State<MainNavigation>
     final entries = <_NavEntry>[
       _NavEntry(
         semantic: _MainNavSemantic.home,
-        child: guest ? _guestLockedTabChild() : _homeNavigatorChild(),
+        child: guest
+            ? _guestLockedTabChild(_MainNavSemantic.home)
+            : _homeNavigatorChild(),
         guestLocked: guest,
         tab: const _Tab(
           icon: Icons.home_rounded,
@@ -73,7 +100,9 @@ class _MainNavigationState extends State<MainNavigation>
       ),
       _NavEntry(
         semantic: _MainNavSemantic.live,
-        child: guest ? _guestLockedTabChild() : const LiveScreen(),
+        child: guest
+            ? _guestLockedTabChild(_MainNavSemantic.live)
+            : const DvcrTvTab(),
         guestLocked: guest,
         tab: const _Tab(
           icon: Icons.live_tv_outlined,
@@ -83,7 +112,9 @@ class _MainNavigationState extends State<MainNavigation>
       ),
       _NavEntry(
         semantic: _MainNavSemantic.matches,
-        child: guest ? _guestLockedTabChild() : _matchesScreenChild(),
+        child: guest
+            ? _guestLockedTabChild(_MainNavSemantic.matches)
+            : _matchesScreenChild(),
         guestLocked: guest,
         tab: const _Tab(
           icon: Icons.emoji_events_outlined,
@@ -115,7 +146,9 @@ class _MainNavigationState extends State<MainNavigation>
       entries.add(
         _NavEntry(
           semantic: _MainNavSemantic.chat,
-          child: guest ? _guestLockedTabChild() : const ChatScreen(),
+          child: guest
+              ? _guestLockedTabChild(_MainNavSemantic.chat)
+              : const TribunePage(),
           guestLocked: guest,
           tab: const _Tab(
             icon: Icons.people_outline,
@@ -135,7 +168,9 @@ class _MainNavigationState extends State<MainNavigation>
       entries.add(
         _NavEntry(
           semantic: _MainNavSemantic.prono,
-          child: guest ? _guestLockedTabChild() : const PronoRootShell(),
+          child: guest
+              ? _guestLockedTabChild(_MainNavSemantic.prono)
+              : const PronoRootShell(),
           guestLocked: guest,
           tab: const _Tab(
             icon: Icons.stadium_outlined,
@@ -216,15 +251,16 @@ class _MainNavigationState extends State<MainNavigation>
     }
     _tabSwitchAnim = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 300),
+      duration: const Duration(milliseconds: 220),
     )..value = 1.0;
     final curve = CurvedAnimation(
       parent: _tabSwitchAnim,
       curve: Curves.easeOutCubic,
     );
-    _tabSwitchFade = Tween<double>(begin: 1.0, end: 1.0).animate(curve);
+    // Micro crossfade onglets : masque le 1er build LazyTab sans « effet ».
+    _tabSwitchFade = Tween<double>(begin: 0.92, end: 1.0).animate(curve);
     _tabSwitchSlide = Tween<Offset>(
-      begin: Offset.zero,
+      begin: const Offset(0, 0.008),
       end: Offset.zero,
     ).animate(curve);
     _startHeroImageWarming();
@@ -260,7 +296,7 @@ class _MainNavigationState extends State<MainNavigation>
       case _MainNavSemantic.home:
         return HubHeroSlot.home;
       case _MainNavSemantic.live:
-        return HubHeroSlot.tv;
+        return null;
       case _MainNavSemantic.matches:
         return HubHeroSlot.calendar;
       case _MainNavSemantic.articles:
@@ -424,6 +460,14 @@ class _MainNavigationState extends State<MainNavigation>
   List<_Tab> _bottomTabs() => _navEntries().map((e) => e.tab).toList(growable: false);
 
   void _setMainTab(int i, {int? matchesSubTab, int? pronoSubTab}) {
+    final entries = _navEntries();
+    if (widget.guestMode &&
+        i >= 0 &&
+        i < entries.length &&
+        entries[i].guestLocked) {
+      _presentGuestGate(entries[i].semantic);
+      return;
+    }
     final tabs = _bottomTabs();
     final maxIdx = tabs.length - 1;
     final iSafe = i.clamp(0, maxIdx);
@@ -516,9 +560,12 @@ class _MainNavigationState extends State<MainNavigation>
             // ── Lecteur podcast flottant & déplaçable
             if (!widget.guestMode)
               _DraggablePodcastPlayer(
-                initialPos: _playerPos,
-                onPositionChanged: (p) => _playerPos = p,
+                navClearance: _hideFloatingNav ? 16 : 88,
               ),
+            // ── Mini-lecteur DVCR TV (exclusif avec le podcast)
+            HomeVideoMiniPlayerHost(
+              navClearance: _hideFloatingNav ? 16 : 88,
+            ),
             if (_globalSearchOpen)
               Positioned.fill(
                 child: GlobalSearchScreen(
@@ -673,11 +720,28 @@ class _MainNavigationState extends State<MainNavigation>
     final entries = _navEntries();
     if (i < 0 || i >= entries.length) return;
     if (widget.guestMode && entries[i].guestLocked) {
-      HapticFeedback.lightImpact();
-      widget.onRequestSignIn?.call();
+      _presentGuestGate(entries[i].semantic);
       return;
     }
     _setMainTab(i);
+    if (_semanticAt(i) == _MainNavSemantic.matches) {
+      _openCalendarOnList();
+    }
+  }
+
+  /// L’onglet bas Calendrier ouvre toujours la liste « À venir »
+  /// (Favoris si une équipe est choisie, sinon Régional 1).
+  void _openCalendarOnList() {
+    final state = _matchesScreenKey.currentState;
+    if (state != null) {
+      state.showListLanding();
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_semanticAt(_index) != _MainNavSemantic.matches) return;
+      _matchesScreenKey.currentState?.showListLanding();
+    });
   }
 
   Widget _navTabIcon(_Tab tab, {required bool selected, required bool locked}) {
@@ -689,10 +753,7 @@ class _MainNavigationState extends State<MainNavigation>
           : (selected ? AppColors.green : AppColorsLight.textMuted),
     );
     if (locked) {
-      icon = ImageFiltered(
-        imageFilter: ImageFilter.blur(sigmaX: 2.6, sigmaY: 2.6),
-        child: Opacity(opacity: 0.72, child: icon),
-      );
+      icon = Opacity(opacity: 0.4, child: icon);
     }
     return icon;
   }

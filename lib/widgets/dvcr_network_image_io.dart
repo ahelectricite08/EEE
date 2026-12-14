@@ -10,7 +10,7 @@ final CacheManager dvcrImageCacheManager = CacheManager(
   Config(
     'dvcrImageCache',
     stalePeriod: const Duration(days: 14),
-    maxNrOfCacheObjects: 220,
+    maxNrOfCacheObjects: 90,
   ),
 );
 

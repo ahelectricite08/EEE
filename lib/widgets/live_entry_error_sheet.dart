@@ -13,8 +13,9 @@ Future<bool> showLiveEntryErrorConfirm(
     context: context,
     useRootNavigator: true,
     backgroundColor: adminStyle ? adminCard : homeSurface,
+    clipBehavior: Clip.antiAlias,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
     builder: (ctx) {
       final surface = adminStyle ? adminCard : homeSurface;

@@ -16,6 +16,7 @@ import '../../services/auth_service.dart';
 import '../../services/feature_flags_service.dart';
 import '../../services/live_match_activity_service.dart';
 import '../../services/live_activity_push_sync.dart';
+import '../../services/fcm_token_service.dart';
 import '../../services/notification_prefs_service.dart';
 import '../../services/referral_service.dart';
 import '../../services/team_dvcr_members_service.dart';
@@ -194,6 +195,7 @@ class _ProfileAccountScreenState extends State<ProfileAccountScreen> {
     }
     final f = FirebaseMessaging.instance;
     if (v) {
+      unawaited(FcmTokenService.requestPermissionIfNotDetermined());
       await f.subscribeToTopic(topic);
     } else {
       await f.unsubscribeFromTopic(topic);
@@ -611,6 +613,8 @@ class _ProfileAccountScreenState extends State<ProfileAccountScreen> {
                       _switchRow(
                         icon: Icons.flag_outlined,
                         label: 'Mi-temps et fin de match',
+                        subtitle:
+                            'Coupe vraiment ces bannières. Les buts restent sur l’autre interrupteur.',
                         value: _notifAlerts,
                         onChanged: _toggleAlerts,
                       ),

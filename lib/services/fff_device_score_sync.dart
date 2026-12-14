@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/fff_season_config.dart';
+import '../utils/fff_match_sync_rules.dart';
 import 'season_config_service.dart';
 
 Object? _decodeFffJsonSync(String body) => jsonDecode(body);
@@ -42,10 +43,37 @@ class FffDeviceScoreSync {
 
   /// Dernier pull scores R1 + R2 (fiches `matches` / `matches_r2` écrites).
   int lastScoreWrites = 0;
+
+  /// Détail du dernier pull : fiches créées / corrigées (date, score, statut…).
+  int lastCreated = 0;
+  int lastUpdated = 0;
+
+  /// Requêtes FFF du run en cours (remis à zéro par [resetHttpStats]).
+  int httpOk = 0;
+  int httpFail = 0;
+  final List<String> httpErrors = [];
+
+  void resetHttpStats() {
+    httpOk = 0;
+    httpFail = 0;
+    httpErrors.clear();
+  }
+
+  void _noteHttp(int status, String url) {
+    if (status == 200) {
+      httpOk += 1;
+      return;
+    }
+    httpFail += 1;
+    if (httpErrors.length < 6) {
+      httpErrors.add('HTTP $status ${url.replaceFirst('$_host/api', '')}');
+    }
+  }
+  /// Pas de User-Agent « navigateur » : le WAF FFF (Akamai) renvoie 403 quand
+  /// un UA Chrome arrive avec l’empreinte TLS de dart:io. L’UA par défaut
+  /// `Dart/x (dart:io)` passe.
   static const _headers = {
     'Accept': 'application/ld+json, application/json',
-    'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
     'Origin': 'https://epreuves.fff.fr',
     'Referer': 'https://epreuves.fff.fr/',
     'Accept-Language': 'fr-FR,fr;q=0.9',
@@ -142,6 +170,8 @@ class FffDeviceScoreSync {
   /// est publié mais encore vide en base. Retourne le nombre de docs écrits.
   Future<int> pullAndWriteScores({FffSeasonConfig? config}) async {
     lastScoreWrites = 0;
+    lastCreated = 0;
+    lastUpdated = 0;
     final cfg = config ?? await SeasonConfigService.getCurrent();
     var n = await _syncCompetition(
       cp: cfg.fffCompetitionId,
@@ -287,76 +317,164 @@ class FffDeviceScoreSync {
     final team2 = _sideName(raw['away']);
     if (sedanOnly && !_isSedanCssa(team1, team2)) return false;
 
+    if (team1.isEmpty || team2.isEmpty) return false;
+
     final s1 = _fffSideScore(raw, 'home');
     final s2 = _fffSideScore(raw, 'away');
+    final apiScored = s1 != null && s2 != null;
     final journee = _matchJournee(raw);
+    // Null = match reporté sans nouvelle date : on garde la date connue.
+    final kickoff = fffKickoffParis(raw['date'], raw['time']);
+    final now = DateTime.now();
     final id = '$pfx$maNo';
     final found = await _existingFffMatch(
       col: col,
       docId: id,
       maNo: maNo,
     );
-    final ref = found.ref;
-    final snapExists = found.data != null;
-    if (snapExists && found.data?['manual'] == true) return false;
+    var ref = found.ref;
+    var snapExists = found.data != null;
+    var cur = Map<String, dynamic>.from(found.data ?? const {});
+    var linkedFromManualTwin = false;
 
     if (!snapExists) {
-      if (!createMissing || team1.isEmpty || team2.isEmpty) return false;
-      final when = _parseMatchDate(raw['date'], raw['time']);
-      final finished = s1 != null && s2 != null;
-      await ref.set({
-        'team1': team1,
-        'team2': team2,
-        'logo1': _logoOf(raw['home']),
-        'logo2': _logoOf(raw['away']),
-        'score1': s1,
-        'score2': s2,
-        'date': Timestamp.fromDate(when),
-        'competition': competitionLabel ?? 'Régional 2',
-        'status': finished || when.isBefore(DateTime.now())
-            ? 'finished'
-            : 'upcoming',
-        'fffId': maNo,
-        if (journee != null) 'journee': journee,
-        if (seasonLabel != null && seasonLabel.isNotEmpty)
-          'fffSeason': seasonLabel,
-        if (benevoleType != null) 'benevoleType': benevoleType,
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-      return true;
+      if (_isSedanCssa(team1, team2) && kickoff != null) {
+        final twin = await _findManualTwinDoc(col, team1, team2, kickoff);
+        if (twin != null) {
+          // Rattache la fiche staff (pronos) au ma_no FFF au lieu d’en créer une 2e.
+          ref = twin.reference;
+          cur = twin.data();
+          snapExists = true;
+          linkedFromManualTwin = true;
+        }
+      }
+      if (!snapExists) {
+        if (!createMissing || kickoff == null) return false;
+        await ref.set({
+          'team1': team1,
+          'team2': team2,
+          'logo1': _logoOf(raw['home']),
+          'logo2': _logoOf(raw['away']),
+          'score1': s1,
+          'score2': s2,
+          'date': Timestamp.fromDate(kickoff),
+          'competition': competitionLabel ?? 'Régional 2',
+          'status': fffDeriveMatchStatus(
+            apiScored: apiScored,
+            prevScored: false,
+            kickoff: kickoff,
+            now: now,
+          ),
+          'fffId': maNo,
+          if (journee != null) 'journee': journee,
+          if (seasonLabel != null && seasonLabel.isNotEmpty)
+            'fffSeason': seasonLabel,
+          if (benevoleType != null) 'benevoleType': benevoleType,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+        lastCreated += 1;
+        return true;
+      }
     }
 
-    final cur = found.data ?? {};
-    final needsJournee =
-        journee != null && _asInt(cur['journee']) != journee;
-    final needsComp = competitionLabel != null &&
+    // `manual` protège le score seulement. Le reste de la fiche suit la FFF.
+    // Exception : premier rattachement d’une fiche staff sans fffId (doublon).
+    final scoreLocked = cur['manual'] == true && !linkedFromManualTwin;
+
+    // Fiche existante (ou staff fraîchement liée) : aligne sur la FFF sans
+    // jamais remettre un score à null.
+    final curS1 = _asInt(cur['score1']);
+    final curS2 = _asInt(cur['score2']);
+    final curDate = cur['date'] is Timestamp
+        ? (cur['date'] as Timestamp).toDate()
+        : null;
+    final curStatus = cur['status']?.toString();
+    final update = <String, dynamic>{};
+    if ('${cur['team1'] ?? ''}' != team1) update['team1'] = team1;
+    if ('${cur['team2'] ?? ''}' != team2) update['team2'] = team2;
+    final logo1 = _logoOf(raw['home']);
+    final logo2 = _logoOf(raw['away']);
+    if (logo1 != null && '${cur['logo1'] ?? ''}' != logo1) {
+      update['logo1'] = logo1;
+    }
+    if (logo2 != null && '${cur['logo2'] ?? ''}' != logo2) {
+      update['logo2'] = logo2;
+    }
+    if (kickoff != null &&
+        curDate?.millisecondsSinceEpoch != kickoff.millisecondsSinceEpoch) {
+      update['date'] = Timestamp.fromDate(kickoff);
+    }
+    final dateTbd = kickoff == null;
+    if (dateTbd && cur['fffDateTbd'] != true) update['fffDateTbd'] = true;
+    if (!dateTbd && cur['fffDateTbd'] == true) update['fffDateTbd'] = false;
+    if (!scoreLocked && apiScored && (curS1 != s1 || curS2 != s2)) {
+      update['score1'] = s1;
+      update['score2'] = s2;
+    }
+    final status = fffDeriveMatchStatus(
+      apiScored: apiScored,
+      prevScored: curS1 != null && curS2 != null,
+      prevStatus: curStatus,
+      kickoff: kickoff,
+      now: now,
+    );
+    if (status != (curStatus ?? 'upcoming')) update['status'] = status;
+    if (journee != null && _asInt(cur['journee']) != journee) {
+      update['journee'] = journee;
+    }
+    if (competitionLabel != null &&
         competitionLabel.isNotEmpty &&
-        '${cur['competition'] ?? ''}' != competitionLabel;
-    if (s1 == null || s2 == null) {
-      if (!needsJournee && !needsComp) return false;
-      await ref.set({
-        if (needsJournee) 'journee': journee,
-        if (needsComp) 'competition': competitionLabel,
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-      return true;
+        '${cur['competition'] ?? ''}' != competitionLabel) {
+      update['competition'] = competitionLabel;
     }
-    if (cur['score1'] == s1 &&
-        cur['score2'] == s2 &&
-        cur['status'] == 'finished' &&
-        !needsJournee &&
-        !needsComp) {
-      return false;
+    if (seasonLabel != null &&
+        seasonLabel.isNotEmpty &&
+        '${cur['fffSeason'] ?? ''}'.isEmpty) {
+      update['fffSeason'] = seasonLabel;
     }
-    await ref.set({
-      'score1': s1,
-      'score2': s2,
-      'status': 'finished',
-      if (journee != null) 'journee': journee,
-      if (needsComp) 'competition': competitionLabel,
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    if ('${cur['fffId'] ?? ''}'.trim() != maNo) update['fffId'] = maNo;
+    if (linkedFromManualTwin) {
+      update['manual'] = false;
+    }
+    if (update.isEmpty) return false;
+    update['updatedAt'] = FieldValue.serverTimestamp();
+    await ref.set(update, SetOptions(merge: true));
+    lastUpdated += 1;
     return true;
+  }
+
+  /// Fiche staff (sans fffId) pour la même affiche à ±40 h.
+  Future<QueryDocumentSnapshot<Map<String, dynamic>>?> _findManualTwinDoc(
+    CollectionReference<Map<String, dynamic>> col,
+    String team1,
+    String team2,
+    DateTime kickoff,
+  ) async {
+    const window = Duration(hours: 40);
+    try {
+      final snap = await col
+          .where(
+            'date',
+            isGreaterThanOrEqualTo: Timestamp.fromDate(kickoff.subtract(window)),
+          )
+          .where('date', isLessThanOrEqualTo: Timestamp.fromDate(kickoff.add(window)))
+          .get();
+      for (final d in snap.docs) {
+        final data = d.data();
+        if ('${data['fffId'] ?? ''}'.trim().isNotEmpty) continue;
+        if (fffSameFixtureTeams(
+          '${data['team1'] ?? ''}',
+          '${data['team2'] ?? ''}',
+          team1,
+          team2,
+        )) {
+          return d;
+        }
+      }
+    } catch (e) {
+      debugPrint('[FffDeviceScoreSync] doublon manuel: $e');
+    }
+    return null;
   }
 
   /// Même `ma_no` FFF → on met à jour la fiche existante, on n’en crée pas une 2e.
@@ -374,11 +492,19 @@ class FffDeviceScoreSync {
     try {
       final alt = await col.where('fffId', isEqualTo: maNo).limit(3).get();
       if (alt.docs.isEmpty) return (ref: direct, data: null);
-      var pick = alt.docs.first;
+      QueryDocumentSnapshot<Map<String, dynamic>> pick = alt.docs.first;
       for (final d in alt.docs) {
-        if (d.id == docId || d.id.startsWith('fff_')) {
+        if (d.id == docId) {
           pick = d;
           break;
+        }
+      }
+      if (pick.id != docId) {
+        for (final d in alt.docs) {
+          if (!d.id.startsWith('fff_')) {
+            pick = d;
+            break;
+          }
         }
       }
       return (ref: pick.reference, data: pick.data());
@@ -487,13 +613,32 @@ class FffDeviceScoreSync {
       });
       written += 1;
     }
+    await _keepDisplacedRankingSeasons(
+      db: db,
+      collection: collection,
+      incomingSeason: season,
+      existing: existing.docs,
+    );
     for (final doc in existing.docs) {
       if (!keep.contains(doc.id)) {
         batch.delete(doc.reference);
         written += 1;
       }
     }
-    if (written > 0) await batch.commit();
+    if (written > 0) {
+      await batch.commit();
+      if (collection == 'ranking') {
+        // `competition/meta` est réservé au serveur dans les règles : best effort.
+        try {
+          await db.collection('competition').doc('meta').set({
+            'journee': picked.journee,
+            'fffSyncedAt': FieldValue.serverTimestamp(),
+            'rankingTeamCount': picked.rows.length,
+            'rankingSource': 'fff_classement_journees',
+          }, SetOptions(merge: true));
+        } catch (_) {}
+      }
+    }
     return FffRankingSyncReport(
       writes: written,
       journee: picked.journee,
@@ -534,6 +679,82 @@ class FffDeviceScoreSync {
     }
   }
 
+  /// Copie une saison déjà dans le tableau live avant que la sync ne l'écrase.
+  /// `rows` / `rowsR2` déjà remplis ne sont pas remplacés.
+  Future<void> _keepDisplacedRankingSeasons({
+    required FirebaseFirestore db,
+    required String collection,
+    required String incomingSeason,
+    required List<QueryDocumentSnapshot<Map<String, dynamic>>> existing,
+  }) async {
+    final rowsField = collection == 'ranking'
+        ? 'rows'
+        : collection == 'ranking_r2'
+            ? 'rowsR2'
+            : '';
+    if (rowsField.isEmpty) return;
+    final isR2 = rowsField == 'rowsR2';
+    final incoming = incomingSeason.trim();
+    final bySeason = <String, List<Map<String, dynamic>>>{};
+    for (final doc in existing) {
+      final data = doc.data();
+      final label = '${data['season'] ?? ''}'.trim();
+      if (label.isEmpty || label == incoming) continue;
+      bySeason.putIfAbsent(label, () => []).add(data);
+    }
+    for (final entry in bySeason.entries) {
+      if (entry.value.length < 8) continue;
+      final ref = db.collection('ranking_archive').doc(entry.key);
+      try {
+        final prev = await ref.get();
+        final already = prev.data()?[rowsField];
+        if (already is List && already.length >= 8) continue;
+        final rows = [...entry.value]..sort((a, b) {
+            final ap = _asInt(a['position']) ?? 999;
+            final bp = _asInt(b['position']) ?? 999;
+            return ap.compareTo(bp);
+          });
+        var journee = 0;
+        for (final row in rows) {
+          final j = _asInt(row['journee']) ?? 0;
+          if (j > journee) journee = j;
+        }
+        final mapped = [
+          for (final d in rows)
+            {
+              'position': _asInt(d['position']) ?? 0,
+              'team': '${d['team'] ?? ''}',
+              'logo': d['logo'],
+              'mj': _asInt(d['mj']) ?? 0,
+              'v': _asInt(d['v']) ?? 0,
+              'n': _asInt(d['n']) ?? 0,
+              'd': _asInt(d['d']) ?? 0,
+              'bf': _asInt(d['bf']) ?? 0,
+              'bc': _asInt(d['bc']) ?? 0,
+              'pts': _asInt(d['pts']) ?? 0,
+              'forme': '${d['forme'] ?? ''}',
+              'journee': _asInt(d['journee']) ?? 0,
+            },
+        ];
+        await ref.set({
+          'seasonLabel': entry.key,
+          'rankingSource': 'fff_classement_journees',
+          if (prev.data()?['archivedAt'] == null)
+            'archivedAt': FieldValue.serverTimestamp(),
+          rowsField: mapped,
+          if (isR2) 'journeeR2': journee,
+          if (!isR2) 'journee': journee,
+          if (isR2) 'leagueLabelR2': 'Régional 2',
+          if (!isR2) 'leagueLabel': 'Régional 1',
+        }, SetOptions(merge: true));
+      } catch (e) {
+        debugPrint(
+          '[FffDeviceScoreSync] archive ranking_archive/${entry.key}.$rowsField: $e',
+        );
+      }
+    }
+  }
+
   static bool _rankingStoredEquals(
     Map<String, dynamic> prev,
     Map<String, dynamic> next,
@@ -552,8 +773,33 @@ class FffDeviceScoreSync {
         n(prev['journee']) == n(next['journee']);
   }
 
+  /// GET FFF avec 2 retries (réseau / 429 / 5xx), jamais d’exception.
+  Future<http.Response?> _get(String url) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        final res = await http
+            .get(Uri.parse(url), headers: _headers)
+            .timeout(const Duration(seconds: 20));
+        final retry = res.statusCode == 429 || res.statusCode >= 500;
+        if (!retry || attempt == 2) {
+          _noteHttp(res.statusCode, url);
+          return res;
+        }
+      } catch (e) {
+        if (attempt == 2) {
+          _noteHttp(0, url);
+          debugPrint('[FffDeviceScoreSync] réseau $url: $e');
+          return null;
+        }
+      }
+      await Future<void>.delayed(Duration(milliseconds: 800 * (1 << attempt)));
+    }
+    return null;
+  }
+
   Future<List<dynamic>> _fetchHydraMembers(String startUrl) async {
-    final firstRes = await http.get(Uri.parse(startUrl), headers: _headers);
+    final firstRes = await _get(startUrl);
+    if (firstRes == null) return [];
     if (firstRes.statusCode != 200) {
       debugPrint('[FffDeviceScoreSync] HTTP ${firstRes.statusCode} $startUrl');
       return [];
@@ -571,9 +817,9 @@ class FffDeviceScoreSync {
           fffUrlWithPage(startUrl, p),
       ];
       final pages = await Future.wait(urls.map((u) async {
-        final res = await http.get(Uri.parse(u), headers: _headers);
-        if (res.statusCode != 200) {
-          debugPrint('[FffDeviceScoreSync] HTTP ${res.statusCode} $u');
+        final res = await _get(u);
+        if (res == null || res.statusCode != 200) {
+          debugPrint('[FffDeviceScoreSync] HTTP ${res?.statusCode} $u');
           return const <dynamic>[];
         }
         final data = await _decodeFffJson(res.body);
@@ -591,9 +837,9 @@ class FffDeviceScoreSync {
 
     var next = fffHydraNextUrl(firstData);
     while (next != null) {
-      final res = await http.get(Uri.parse(next), headers: _headers);
-      if (res.statusCode != 200) {
-        debugPrint('[FffDeviceScoreSync] HTTP ${res.statusCode} $next');
+      final res = await _get(next);
+      if (res == null || res.statusCode != 200) {
+        debugPrint('[FffDeviceScoreSync] HTTP ${res?.statusCode} $next');
         break;
       }
       final data = await _decodeFffJson(res.body);
@@ -673,25 +919,6 @@ class FffDeviceScoreSync {
     return u.isEmpty ? null : u;
   }
 
-  static DateTime _parseMatchDate(dynamic dateRaw, dynamic timeRaw) {
-    final dateStr = '${dateRaw ?? ''}';
-    final parts = RegExp(r'(\d{4})-(\d{2})-(\d{2})').firstMatch(dateStr);
-    if (parts == null) {
-      return DateTime.tryParse(dateStr) ?? DateTime.now();
-    }
-    final y = int.parse(parts.group(1)!);
-    final mo = int.parse(parts.group(2)!);
-    final day = int.parse(parts.group(3)!);
-    var h = 15;
-    var min = 0;
-    final tm = RegExp(r'(\d+)H(\d+)', caseSensitive: false)
-        .firstMatch('${timeRaw ?? ''}');
-    if (tm != null) {
-      h = int.parse(tm.group(1)!);
-      min = int.parse(tm.group(2)!);
-    }
-    return DateTime(y, mo, day, h, min);
-  }
 }
 
 class FffRankingSyncReport {
