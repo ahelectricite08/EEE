@@ -32,6 +32,16 @@ function _liveJsonEq(a, b) {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
+/** Mode test admin (`live/current.isTest` ou matchId `test_*`). */
+function _isTestLiveDoc(doc) {
+  if (!doc || typeof doc !== 'object') return false;
+  if (doc.isTest === true || doc.isTest === 1 || doc.isTest === '1' || doc.isTest === 'true') {
+    return true;
+  }
+  const mid = String(doc.matchId || '').trim();
+  return mid.startsWith('test_');
+}
+
 /** Empêche 2 bannières but (lastEventAlert + score) dans la même instance. */
 const _recentLiveBanners = new Map();
 function _consumeLiveBannerDedupe(key) {
@@ -113,6 +123,7 @@ function _liveActivityFcmData(after, extra = {}) {
   }
   return {
     syncLiveActivity: '1',
+    isTest: _isTestLiveDoc(after) ? '1' : '0',
     matchId: String(after?.matchId || ''),
     scoreHome: String(after?.scoreHome ?? 0),
     scoreAway: String(after?.scoreAway ?? 0),
@@ -191,6 +202,12 @@ async function _sendLiveCardSyncFcm(db, after, extra = {}, logLabel = 'live card
 }
 
 async function _sendLiveEndFcm(db, match = {}) {
+  // Sandbox : pas de FCM / kit / clear tokens (sinon coupe la LA des fans).
+  // L’admin dismiss via Firestore delete → LiveMatchActivityService.
+  if (_isTestLiveDoc(match)) {
+    console.log('[live end] skip FCM/LA kit/tokens — isTest sandbox');
+    return;
+  }
   const team1 = String(match.team1 || 'Domicile').trim();
   const team2 = String(match.team2 || 'Extérieur').trim();
   const h = match.scoreHome ?? 0;
@@ -199,6 +216,7 @@ async function _sendLiveEndFcm(db, match = {}) {
   const body = `${team1} ${h} - ${a} ${team2}`;
   const payload = {
     syncLiveActivity: '1',
+    isTest: '0',
     type: 'live_end',
     endLive: '1',
     notifyVisible: '1',
@@ -296,7 +314,8 @@ async function _sendLiveEventNotifyFcm(db, after, opts) {
     });
     return;
   }
-  const pushBanner = opts.alsoPushBanner !== false;
+  // Match test admin : sync Live Activity silencieuse, pas de bannière fans.
+  const pushBanner = opts.alsoPushBanner !== false && !_isTestLiveDoc(after);
   const bannerTopic = String(opts.bannerTopic || LIVE_VISIBLE_BANNER_TOPIC).trim()
     || LIVE_VISIBLE_BANNER_TOPIC;
   const headsUpOnSync = opts.headsUpOnSync !== false && pushBanner;
@@ -379,6 +398,12 @@ async function _sendLiveLaSyncBothTopics(
   logLabel = 'live sync',
   androidHeadsUp = null,
 ) {
+  // Sandbox admin : aucun FCM / ActivityKit topic (sinon LA sur tous les tél).
+  // L’admin sync via Firestore → LiveMatchActivityService.
+  if (_isTestLiveDoc(after)) {
+    console.log(`[${logLabel}] skip FCM/LA kit — isTest sandbox`);
+    return;
+  }
   const alertTitle = String(extra.alertTitle || '').trim();
   const alertBody = String(extra.alertShortBody || extra.alertBody || extra.lastEventLine || '').trim();
   const events = Array.isArray(after?.events) ? after.events : [];
@@ -584,6 +609,15 @@ exports.notifyGoal = onDocumentWritten('live/current', async (event) => {
 
   // ── Début de match (document créé) ──
   if (!before && after) {
+    if (_isTestLiveDoc(after)) {
+      console.log('[live start] skip kickoff FCM — isTest sandbox');
+      return;
+    }
+    // Restore après sandbox admin : ne pas renvoyer « EN LIVE » aux fans.
+    if (after._restoredFromBackup === true || after._restoredFromBackup === '1') {
+      console.log('[live start] skip kickoff FCM — restored backup');
+      return;
+    }
     const db = getFirestore();
     const team1 = after.team1 || 'Domicile';
     const team2 = after.team2 || 'Extérieur';

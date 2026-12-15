@@ -170,4 +170,12 @@ void main() {
     );
     expect(pickLeagueInviteCode(secret: '', joinCodeId: ''), '');
   });
+
+  test('normalizeLeagueInviteCode : espaces, tirets, casse', () {
+    expect(normalizeLeagueInviteCode(null), '');
+    expect(normalizeLeagueInviteCode(''), '');
+    expect(normalizeLeagueInviteCode(' ab c-12 '), 'ABC12');
+    expect(normalizeLeagueInviteCode('hprbu4'), 'HPRBU4');
+    expect(normalizeLeagueInviteCode('HPRBU4'), 'HPRBU4');
+  });
 }

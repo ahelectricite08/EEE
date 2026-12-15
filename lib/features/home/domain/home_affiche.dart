@@ -531,10 +531,15 @@ HomeAfficheState resolveHomeAffiche({
   required DateTime now,
   List<CalendarEvent> events = const [],
   List<CalendarCategory> categories = kDefaultCalendarCategories,
+  /// Admin sandbox : affiche le hub `isTest` (invisible pour les lambda).
+  bool includeTestLive = false,
 }) {
   final catalog = [...upcoming, ...results];
 
-  if (hub.isMatchLive) {
+  // Mode test : hub sandbox masqué sauf si [includeTestLive] (compte admin).
+  final hubVisible =
+      hub.isMatchLive && (!hub.isTestLive || includeTestLive);
+  if (hubVisible) {
     MatchModel? found;
     final id = hub.liveMatchId.trim();
     for (final m in catalog) {

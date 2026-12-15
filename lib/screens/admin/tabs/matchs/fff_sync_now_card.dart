@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../services/fff_sync_service.dart';
+import '../../../../widgets/dvcr_toast.dart';
 import '../../admin_palette.dart';
 
 /// Bandeau « Synchroniser maintenant » (Admin › Matchs).
@@ -37,23 +38,16 @@ class _FffSyncNowCardState extends State<FffSyncNowCard> {
         source: 'admin_button',
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            fffAdminSyncSnackMessage(report),
-            style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-          ),
-          backgroundColor: report.ok ? adminGreenAccent : adminRed,
-        ),
+      showDvcrToast(
+        context,
+        fffAdminSyncSnackMessage(report),
+        variant: report.ok
+            ? DvcrToastVariant.success
+            : DvcrToastVariant.error,
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Synchro FFF impossible : $e'),
-          backgroundColor: adminRed,
-        ),
-      );
+      showDvcrErrorToast(context, 'Synchro FFF impossible : $e');
     } finally {
       if (mounted) setState(() => _running = false);
     }

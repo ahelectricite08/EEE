@@ -25,8 +25,15 @@ function isLeagueMemberOrOwner(data, uid) {
   return leagueOwnerUid(data) === me;
 }
 
+/**
+ * Code salon collé / saisi : majuscules, sans espaces ni tirets.
+ * « ab c-12 » → « ABC12 ».
+ */
 function normalizeInviteCode(value) {
-  return String(value || '').trim().toUpperCase();
+  return String(value || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
 }
 
 function randomLeagueInviteCode(randomFn) {

@@ -4,19 +4,19 @@ import 'package:intl/intl.dart';
 
 import '../../../../models/lineup_prediction.dart';
 import '../../../../models/lineup_xi_verdict.dart';
-import '../../../../utils/match_competition.dart';
 import '../../../../models/match_lineup.dart';
 import '../../../../models/match_model.dart';
 import '../../../../models/sedan_squad.dart';
 import '../../../../services/lineup_prediction_service.dart';
 import '../../../../services/sedan_squad_service.dart';
+import '../../../../utils/open_compo_for_match.dart';
+import '../../../../widgets/lineup_lock_countdown.dart';
+import '../../domain/prono_lock.dart';
 import '../theme/prono_theme.dart';
 import '../theme/prono_type.dart';
 import '../widgets/prono_date_header.dart';
 import '../widgets/prono_predict_stage.dart';
 import '../widgets/prono_ui.dart';
-import 'prono_xi_play_page.dart';
-import '../../../../widgets/lineup_lock_countdown.dart';
 
 /// XI probable jouable depuis l’Accueil Pronos — sans passer par la fiche match.
 class PronoHomeXiPanel extends StatelessWidget {
@@ -58,6 +58,7 @@ class PronoHomeXiPanel extends StatelessWidget {
   List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
 ) {
   QueryDocumentSnapshot<Map<String, dynamic>>? open;
+  QueryDocumentSnapshot<Map<String, dynamic>>? soon;
   QueryDocumentSnapshot<Map<String, dynamic>>? nearest;
   for (final doc in docs) {
     MatchModel match;
@@ -66,30 +67,22 @@ class PronoHomeXiPanel extends StatelessWidget {
     } catch (_) {
       continue;
     }
-    if (!LineupPredictionService.isSedanMatch(match)) continue;
-    if (!MatchCompetition.isPronoEligible(
-      match.competition,
-      matchId: match.id,
-      team1: match.team1,
-      team2: match.team2,
-    )) {
-      continue;
-    }
+    if (!LineupPredictionService.isCompoEligibleMatch(match)) continue;
     nearest ??= doc;
     final data = doc.data();
     final lineups = MatchLineups.fromDoc(data);
-    final locked = LineupPredictionService.isPredictionLockedFromMatchDoc(
-      data,
-      match: match,
-      lineups: lineups,
-    );
-    if (LineupPredictionService.showsXiProbableGame(lineups, match) &&
-        !locked) {
+    if (!LineupPredictionService.showsXiProbableGame(lineups, match)) {
+      continue;
+    }
+    if (LineupPredictionService.showsCompoShortcut(match)) {
       open = doc;
       break;
     }
+    if (LineupPredictionService.showsCompoComingSoon(match)) {
+      soon ??= doc;
+    }
   }
-  final chosen = open ?? nearest;
+  final chosen = open ?? soon ?? nearest;
   if (chosen == null) return null;
   try {
     return (match: MatchModel.fromFirestore(chosen), data: chosen.data());
@@ -118,13 +111,11 @@ class _XiPlayCard extends StatelessWidget {
         lineups: _lineups,
       );
 
-  void _openGame(BuildContext context) {
-    Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => PronoXiPlayPage(match: match),
-      ),
-    );
-  }
+  bool get _tooEarly =>
+      LineupPredictionService.isPredictionTooEarly(match);
+
+  bool get _canPlay =>
+      LineupPredictionService.showsCompoShortcut(match) && !_locked;
 
   @override
   Widget build(BuildContext context) {
@@ -144,6 +135,8 @@ class _XiPlayCard extends StatelessWidget {
               match,
             );
             final locked = _locked || pred?.awarded == true || official;
+            final tooEarly = _tooEarly;
+            final canPlay = _canPlay && !official && pred?.awarded != true;
             final names = pred?.playerNames ?? const <String>[];
             final picked = LineupPredictionService.playersFromPrediction(
               squad,
@@ -193,6 +186,11 @@ class _XiPlayCard extends StatelessWidget {
               centerValue = '—';
               centerSub = null;
               statusLine = 'Composition officielle publiée.';
+            } else if (tooEarly) {
+              centerKicker = 'BIENTÔT';
+              centerValue = '—';
+              centerSub = null;
+              statusLine = compoOpensInLabel(match.date);
             } else if (locked) {
               centerKicker = 'TON XI';
               centerValue = filled > 0 ? '$filled/$max' : '—';
@@ -234,7 +232,7 @@ class _XiPlayCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   Text(statusLine, style: PronoType.caption),
-                  if (!locked) ...[
+                  if (canPlay) ...[
                     const SizedBox(height: 6),
                     LineupLockCountdown(
                       kickoff: match.date,
@@ -246,23 +244,30 @@ class _XiPlayCard extends StatelessWidget {
                     '9/11 +1  ·  10/11 +2  ·  11/11 +3',
                     style: PronoType.kickerGoldPaper,
                   ),
-                  if (!locked && !squad.isEmpty) ...[
+                  if (tooEarly) ...[
+                    const SizedBox(height: 16),
+                    PronoInkCta(
+                      label: compoOpensInLabel(match.date),
+                      icon: Icons.schedule_rounded,
+                      onTap: () => openCompoForMatch(context, match),
+                    ),
+                  ] else if (canPlay && !squad.isEmpty) ...[
                     const SizedBox(height: 16),
                     PronoInkCta(
                       label: filled >= max
                           ? 'Modifier mes 11'
                           : 'Composer mes 11',
                       icon: Icons.groups_rounded,
-                      onTap: () => _openGame(context),
+                      onTap: () => openCompoForMatch(context, match),
                     ),
                   ] else if (locked && names.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     PronoInkCta(
                       label: 'Voir mon XI',
                       icon: Icons.groups_rounded,
-                      onTap: () => _openGame(context),
+                      onTap: () => openCompoForMatch(context, match),
                     ),
-                  ] else if (!locked && squad.isEmpty) ...[
+                  ] else if (canPlay && squad.isEmpty) ...[
                     const SizedBox(height: 12),
                     Text(
                       'L’effectif Sedan n’est pas encore en ligne.',

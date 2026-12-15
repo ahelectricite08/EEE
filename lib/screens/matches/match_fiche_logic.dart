@@ -109,21 +109,33 @@ String ficheStatusRow(FichePhase phase) => switch (phase) {
     };
 
 /// Raccourcis du résumé. Même éligibilité que les cartes calendrier :
-/// prono hors R2, compo Sedan R1 avant verrou, rappel Sedan à venir.
+/// prono hors R2, compo Sedan R1, rappel Sedan à venir.
+/// Trop tôt (avant J-7) : le bloc reste visible avec countdown, non cliquable.
 class FicheShortcuts {
   final bool rappel;
   final bool prono;
   final bool compo;
 
-  /// « Faire mon prono » avant le coup d’envoi (hors direct),
-  /// « Voir mon prono » ensuite.
+  /// `true` si on peut ouvrir le flux prono (jouer ou relire).
+  final bool pronoEnabled;
+
+  /// `true` si la fenêtre compo est ouverte (pas « bientôt »).
+  final bool compoEnabled;
+
+  /// « Faire mon prono » / « Voir mon prono » / « Prono dans X j ».
   final String pronoLabel;
+
+  /// « Faire ma compo » / « Compo dans X j ».
+  final String compoLabel;
 
   const FicheShortcuts({
     required this.rappel,
     required this.prono,
     required this.compo,
+    required this.pronoEnabled,
+    required this.compoEnabled,
     required this.pronoLabel,
+    required this.compoLabel,
   });
 }
 
@@ -140,15 +152,32 @@ FicheShortcuts ficheShortcuts(
     hub: hub,
   );
   final canStart = pronoHubOpen && actions.pronoCanStart;
+  final tooEarly = pronoHubOpen &&
+      actions.pronoEligible &&
+      isMatchPronoTooEarly(match.date, now: now);
   final canReview = pronoHubOpen &&
       actions.pronoEligible &&
       !actions.pronoCanStart &&
+      !tooEarly &&
       isMatchPronoViewable(match.date, now: now);
+  final compoOpen = pronoHubOpen && actions.compoCanStart;
+  final compoSoon = pronoHubOpen && actions.compoSoon;
   return FicheShortcuts(
     rappel: actions.reminder,
-    prono: canStart || canReview,
-    compo: pronoHubOpen && actions.compo,
-    pronoLabel: canStart ? 'Faire mon prono' : 'Voir mon prono',
+    prono: canStart || canReview || tooEarly,
+    compo: compoOpen || compoSoon,
+    pronoEnabled: canStart || canReview,
+    compoEnabled: compoOpen,
+    pronoLabel: canStart
+        ? 'Faire mon prono'
+        : tooEarly
+            ? pronoOpensInLabel(match.date, now: now)
+            : 'Voir mon prono',
+    compoLabel: compoOpen
+        ? 'Faire ma compo'
+        : (compoSoon
+            ? compoOpensInLabel(match.date, now: now)
+            : 'Faire ma compo'),
   );
 }
 

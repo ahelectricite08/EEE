@@ -351,24 +351,16 @@ class SeasonPalmares {
     return value.toStringAsFixed(1).replaceAll('.', ',');
   }
 
-  /// Typos fréquents (OCR / saisie) trop loin pour Levenshtein ≤ 2.
-  /// Canonical = orthographe cible ; appliqué aux jetons de [_hdmKey].
-  static const Map<String, String> _playerTokenAliases = {
-    'nbadogot': 'ngabakoto',
-  };
-
-  static String _canonicalPlayerToken(String token) =>
-      _playerTokenAliases[token] ?? token;
-
   /// Clé d’agrégation : ignore n° de maillot et l’ordre des mots.
   /// « 28 Julien Masson » et « Masson Julien » → même clé de base.
+  /// Alias OCR via [canonicalPlayerToken] (Nbadogot → Ngbakoto).
   static String _hdmKey(String name) {
     final norm = normalizePlayerName(name);
     if (norm.isEmpty) return '';
     final parts = norm
         .split(' ')
         .where((e) => e.isNotEmpty)
-        .map(_canonicalPlayerToken)
+        .map(canonicalPlayerToken)
         .toList()
       ..sort();
     return parts.join(' ');
@@ -406,8 +398,8 @@ class SeasonPalmares {
   /// Exact, alias, Levenshtein (noms ≥ 3), ou initiale (1 lettre ↔ prénom).
   static bool _playerTokensMatch(String a, String b) {
     if (a == b) return true;
-    final ca = _canonicalPlayerToken(a);
-    final cb = _canonicalPlayerToken(b);
+    final ca = canonicalPlayerToken(a);
+    final cb = canonicalPlayerToken(b);
     if (ca == cb) return true;
     if (lastNamesResemble(ca, cb)) return true;
     if (a.length == 1 && b.startsWith(a)) return true;
@@ -582,7 +574,10 @@ class SeasonPalmares {
         sedanSide: true,
         playerId: playerId,
       );
-      if (hit != null && _positionIsStaff(hit.position)) return true;
+      if (hit != null &&
+          (hit.isCoach || _positionIsStaff(hit.position))) {
+        return true;
+      }
     }
     return false;
   }

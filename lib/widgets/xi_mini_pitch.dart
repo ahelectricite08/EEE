@@ -44,10 +44,39 @@ List<SedanSquadPlayer?> xiFormationSlots(List<SedanSquadPlayer> picked) {
   ];
 }
 
+/// Fond studio des portraits cs-sedan (vert CSSA / `homeGreen`).
+///
+/// Derrière la photo dans le disque : les coins du cadre carré baked-in se
+/// fondent au lieu de laisser voir le papier ivoire du cercle.
+const Color kSedanPortraitStudioFill = Color(0xFF0A4438);
+
+/// Zoom portrait pour sortir le matte carré (~15–20 % des bords).
+/// Complété par [kSedanPortraitStudioFill] — pas besoin d’un crop extrême.
+const double kSedanPortraitCropZoom = 1.22;
+
+/// Cadre portrait : club (filet vert) ou podium métallique héritage DVCR.
+enum SedanPlayerFrameStyle {
+  /// Anneau club (vert / sélection / verdict) — XI, listes.
+  club,
+
+  /// Filet or soft métallique — portraits premium hors podium.
+  prestige,
+
+  /// Homme du match / rang 1.
+  gold,
+
+  /// Rang 2.
+  silver,
+
+  /// Rang 3.
+  bronze,
+}
+
 /// Disque joueur journal : papier ivoire, anneau, photo clipée.
 ///
 /// Pas d’aplat vert (maillot CSSA + disque vert = illisible). Numéro / initiale
-/// si l’admin n’a pas mis de `photoUrl`.
+/// si l’admin n’a pas mis de `photoUrl`. Cadres [SedanPlayerFrameStyle] or /
+/// argent / bronze = filet métallique subtil (pas chrome SaaS).
 class SedanPlayerFace extends StatelessWidget {
   final SedanSquadPlayer? player;
   final double size;
@@ -59,6 +88,8 @@ class SedanPlayerFace extends StatelessWidget {
   final bool selected;
   /// `true` = validé, `false` = pas validé, `null` = pas de verdict.
   final bool? validated;
+  /// Podium / prestige ; ignore [border] sauf pour [SedanPlayerFrameStyle.club].
+  final SedanPlayerFrameStyle frame;
 
   const SedanPlayerFace({
     super.key,
@@ -71,7 +102,47 @@ class SedanPlayerFace extends StatelessWidget {
     this.occupied = true,
     this.selected = false,
     this.validated,
+    this.frame = SedanPlayerFrameStyle.club,
   });
+
+  static SedanPlayerFrameStyle frameForRank(int? rank) {
+    return switch (rank) {
+      1 => SedanPlayerFrameStyle.gold,
+      2 => SedanPlayerFrameStyle.silver,
+      3 => SedanPlayerFrameStyle.bronze,
+      _ => SedanPlayerFrameStyle.prestige,
+    };
+  }
+
+  static List<Color> _metalStops(SedanPlayerFrameStyle style) {
+    return switch (style) {
+      SedanPlayerFrameStyle.gold || SedanPlayerFrameStyle.prestige => const [
+          Color(0xFFF6E7B0),
+          Color(0xFFC8A436),
+          Color(0xFF8A6A18),
+          Color(0xFFE4D08A),
+          Color(0xFFC8A436),
+          Color(0xFFF6E7B0),
+        ],
+      SedanPlayerFrameStyle.silver => const [
+          Color(0xFFF2EEE6),
+          Color(0xFFB0AAA0),
+          Color(0xFF6E6A62),
+          Color(0xFFD8D3C8),
+          Color(0xFF9A958B),
+          Color(0xFFF2EEE6),
+        ],
+      SedanPlayerFrameStyle.bronze => const [
+          Color(0xFFEBD0B0),
+          Color(0xFFB07A4A),
+          Color(0xFF7A4E2E),
+          Color(0xFFD4A878),
+          Color(0xFFB07A4A),
+          Color(0xFFEBD0B0),
+        ],
+      SedanPlayerFrameStyle.club => const [],
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -83,7 +154,11 @@ class SedanPlayerFace extends StatelessWidget {
     final url = player?.photoUrl?.trim() ?? '';
     final showPhoto = player != null && player!.hasPhoto && url.isNotEmpty;
 
-    final ringW = borderWidth ?? (selected ? 2.5 : (occupied ? 1.5 : 1.0));
+    final metallic = frame != SedanPlayerFrameStyle.club;
+    final ringW = borderWidth ??
+        (metallic
+            ? (size >= 48 ? 2.75 : 2.25)
+            : (selected ? 2.5 : (occupied ? 1.5 : 1.0)));
     final fill = background ?? PronoArenaTheme.surface;
     final ring = border ??
         (validated == true
@@ -107,7 +182,92 @@ class SedanPlayerFace extends StatelessWidget {
           ),
         );
 
+    // Portraits cs-sedan : cadre carré baked-in (~15–20 % des bords).
+    // Fond studio CSSA + zoom modéré + ClipOval pour fondre / sortir le matte.
     final inner = (size - ringW * 2).clamp(8.0, size);
+    final photoExtent = inner * kSedanPortraitCropZoom;
+    Widget face() {
+      final content = showPhoto
+          ? ColoredBox(
+              color: kSedanPortraitStudioFill,
+              child: OverflowBox(
+                maxWidth: photoExtent,
+                maxHeight: photoExtent,
+                alignment: Alignment.center,
+                child: DvcrNetworkImage(
+                  url,
+                  fit: BoxFit.cover,
+                  width: photoExtent,
+                  height: photoExtent,
+                  cacheWidth: dvcrImageCacheWidth(context, photoExtent),
+                  errorBuilder: (_, __, ___) => Center(child: fallback()),
+                  placeholder: Center(child: fallback()),
+                ),
+              ),
+            )
+          : Center(child: fallback());
+      return ClipOval(
+        clipBehavior: Clip.hardEdge,
+        child: SizedBox(
+          width: inner,
+          height: inner,
+          child: content,
+        ),
+      );
+    }
+
+    final disc = Container(
+      width: size,
+      height: size,
+      decoration: metallic
+          ? BoxDecoration(
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: _metalStops(frame)[1].withValues(alpha: 0.22),
+                  blurRadius: size >= 48 ? 6 : 3,
+                  offset: const Offset(0, 1),
+                ),
+              ],
+            )
+          : null,
+      child: ClipOval(
+        clipBehavior: Clip.hardEdge,
+        child: metallic
+            ? DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: SweepGradient(colors: _metalStops(frame)),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(ringW),
+                  child: ColoredBox(
+                    color: fill,
+                    child: face(),
+                  ),
+                ),
+              )
+            : ColoredBox(
+                color: fill,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.all(ringW),
+                      child: face(),
+                    ),
+                    IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: ring, width: ringW),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+      ),
+    );
 
     return SizedBox(
       width: size,
@@ -115,37 +275,7 @@ class SedanPlayerFace extends StatelessWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Container(
-            width: size,
-            height: size,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: fill,
-              border: Border.all(color: ring, width: ringW),
-            ),
-            child: Padding(
-              padding: EdgeInsets.all(ringW),
-              child: ClipOval(
-                child: SizedBox(
-                  width: inner,
-                  height: inner,
-                  child: showPhoto
-                      ? DvcrNetworkImage(
-                          url,
-                          fit: BoxFit.cover,
-                          width: inner,
-                          height: inner,
-                          cacheWidth: dvcrImageCacheWidth(context, inner),
-                          errorBuilder: (_, __, ___) =>
-                              Center(child: fallback()),
-                          placeholder: Center(child: fallback()),
-                        )
-                      : Center(child: fallback()),
-                ),
-              ),
-            ),
-          ),
+          disc,
           if (validated != null)
             Positioned(
               right: -2,

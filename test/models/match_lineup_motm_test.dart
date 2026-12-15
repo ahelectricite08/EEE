@@ -4,7 +4,7 @@ import 'package:dvcr/models/match_lineup.dart';
 import 'package:dvcr/services/motm_vote_service.dart';
 
 void main() {
-  test('MOTM names are XI + bench, never coach or staff labels', () {
+  test('MOTM names are XI + bench + coach nommé, sans libellés staff', () {
     const side = MatchLineupSide(
       coach: 'Jean Staffeur',
       starters: ['1 Dupont', 'Entraîneur', '2 Martin'],
@@ -13,8 +13,9 @@ void main() {
 
     expect(
       side.playerNamesForMotm,
-      ['1 Dupont', '2 Martin', '12 Bernard'],
+      ['1 Dupont', '2 Martin', '12 Bernard', 'Jean Staffeur'],
     );
+    expect(side.isCoachCandidate('Jean Staffeur'), isTrue);
   });
 
   test('fromDoc accepts untyped Firestore maps', () {
@@ -34,7 +35,10 @@ void main() {
       },
     });
 
-    expect(lineups.home.playerNamesForMotm, ['9 Koffi', '10 Lopez', '16 Ndiaye']);
+    expect(
+      lineups.home.playerNamesForMotm,
+      ['9 Koffi', '10 Lopez', '16 Ndiaye', 'Dupont'],
+    );
     expect(lineups.away.playerNamesForMotm, ['A', 'B']);
     expect(lineups.readyForMotmVote, isTrue);
   });
@@ -69,8 +73,13 @@ void main() {
       live,
       matchData: match,
     );
-    expect(resolved.team1Players, ['1 Gardien', '4 Stoppeur', '12 Banc']);
-    expect(resolved.team2Players, ['Adversaire 1']);
+    expect(
+      resolved.team1Players,
+      ['1 Gardien', '4 Stoppeur', '12 Banc', 'Tissier'],
+    );
+    expect(resolved.team2Players, ['Adversaire 1', 'Visiteur']);
+    expect(resolved.team1Coach, 'Tissier');
+    expect(resolved.team2Coach, 'Visiteur');
     expect(resolved.ready, isTrue);
   });
 
@@ -78,6 +87,54 @@ void main() {
     final resolved = MotmVoteService.playersFromLineups(const {});
     expect(resolved.team1Players, isEmpty);
     expect(resolved.team2Players, isEmpty);
+    expect(resolved.team1Coach, isEmpty);
     expect(resolved.ready, isFalse);
+  });
+
+  test('candidateIsCoach / winnerIsCoach read flags from vote payload', () {
+    expect(
+      MotmVoteService.candidateIsCoach({
+        'id': 'team_1_player_12',
+        'name': 'Jean Staffeur',
+        'isCoach': true,
+        'role': 'coach',
+      }),
+      isTrue,
+    );
+    expect(
+      MotmVoteService.candidateIsCoach({
+        'id': 'team_1_player_1',
+        'name': '1 Dupont',
+      }),
+      isFalse,
+    );
+
+    final closed = {
+      'motmVoteWinnerId': 'team_1_player_12',
+      'motmVoteWinnerName': 'Jean Staffeur',
+      'motmVoteCandidates': [
+        {
+          'id': 'team_1_player_1',
+          'name': '1 Dupont',
+          'teamId': 'team_1',
+        },
+        {
+          'id': 'team_1_player_12',
+          'name': 'Jean Staffeur',
+          'teamId': 'team_1',
+          'isCoach': true,
+          'role': 'coach',
+        },
+      ],
+    };
+    expect(MotmVoteService.winnerIsCoach(closed), isTrue);
+    expect(
+      MotmVoteService.winnerIsCoach({
+        ...closed,
+        'motmVoteWinnerId': 'team_1_player_1',
+        'motmVoteWinnerName': '1 Dupont',
+      }),
+      isFalse,
+    );
   });
 }

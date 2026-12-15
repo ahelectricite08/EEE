@@ -6,6 +6,7 @@ import '../../../../services/app_settings_service.dart';
 import '../../../../services/xp_service.dart';
 import '../../../../utils/remote_image_url.dart';
 import '../../../../widgets/dvcr_network_image.dart';
+import '../../../../widgets/dvcr_toast.dart';
 import '../../../../widgets/profile_catalog_avatar.dart';
 import '../../domain/prono_xp_scale.dart';
 import '../theme/prono_theme.dart';
@@ -1434,12 +1435,7 @@ class PronoInviteStub extends StatelessWidget {
                   ? null
                   : () {
                       Clipboard.setData(ClipboardData(text: clean));
-                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                        SnackBar(
-                          content: Text('Code $clean copié.'),
-                          backgroundColor: PronoArenaTheme.ink,
-                        ),
-                      );
+                      showDvcrSuccessToast(context, 'Code $clean copié.');
                     },
               child: Padding(
                 padding: EdgeInsets.symmetric(vertical: prominent ? 16 : 13),
@@ -1537,12 +1533,7 @@ class PronoCodeStamp extends StatelessWidget {
     return GestureDetector(
       onTap: () {
         Clipboard.setData(ClipboardData(text: clean));
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(
-            content: Text('Code $clean copié.'),
-            backgroundColor: PronoArenaTheme.ink,
-          ),
-        );
+        showDvcrSuccessToast(context, 'Code $clean copié.');
       },
       behavior: HitTestBehavior.opaque,
       child: box,

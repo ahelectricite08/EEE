@@ -7,6 +7,7 @@ import '../../features/home/domain/home_calendar_event.dart';
 import '../matches/matches_helpers.dart';
 import '../../services/calendar_events_service.dart';
 import '../../services/manual_notification_queue.dart';
+import '../../widgets/dvcr_toast.dart';
 import 'profile_palette.dart';
 import 'profile_type.dart';
 
@@ -272,29 +273,14 @@ class _ProfileSendNotifSheetState extends State<ProfileSendNotifSheet> {
         } catch (_) {}
       }
       if (!mounted) return;
+      final overlay = Overlay.maybeOf(context, rootOverlay: true);
       Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Notification mise en file.',
-            style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-          ),
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: profileGreen,
-        ),
-      );
+      if (overlay != null) {
+        showDvcrToastOn(overlay, 'Notification mise en file.');
+      }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Envoi impossible : $e',
-            style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-          ),
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: profileRed,
-        ),
-      );
+      showDvcrErrorToast(context, 'Envoi impossible : $e');
     } finally {
       if (mounted) setState(() => _sending = false);
     }

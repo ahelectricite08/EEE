@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../models/best_scorer_challenge_config.dart';
 import '../../../../services/best_scorer_challenge_service.dart';
+import '../../../../widgets/dvcr_toast.dart';
 import '../theme/prono_theme.dart';
 import '../theme/prono_tokens.dart';
 import '../theme/prono_type.dart';
@@ -60,26 +61,15 @@ class _BestScorerChallengeGatePageState
         player: player,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: PronoTokens.accentDeep,
-          content: Text(
-            'C’est noté — ton pari : ${player.name}',
-            style: PronoType.body.copyWith(
-              fontWeight: FontWeight.w600,
-              color: PronoTokens.onAccent,
-            ),
-          ),
-        ),
+      showDvcrSuccessToast(
+        context,
+        'C’est noté — ton pari : ${player.name}',
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(BestScorerChallengeService.userFacingWriteError(e)),
-          backgroundColor: PronoTokens.danger,
-        ),
+      showDvcrErrorToast(
+        context,
+        BestScorerChallengeService.userFacingWriteError(e),
       );
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -95,11 +85,9 @@ class _BestScorerChallengeGatePageState
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(BestScorerChallengeService.userFacingWriteError(e)),
-          backgroundColor: PronoTokens.danger,
-        ),
+      showDvcrErrorToast(
+        context,
+        BestScorerChallengeService.userFacingWriteError(e),
       );
     } finally {
       if (mounted) setState(() => _saving = false);

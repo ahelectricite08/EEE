@@ -146,6 +146,7 @@ CalendarV2Hooks _hooks() => CalendarV2Hooks(
         palmares: fakeRecapPalmaresR1(),
         scope: SeasonRecapScope.r1,
       ),
+      effectif: (_, __) => const Center(child: Text('EFFECTIF PREVIEW')),
     );
 
 Future<ByteData> _fileBytes(String path) async {

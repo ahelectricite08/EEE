@@ -41,9 +41,36 @@ MatchLineups _lineups({
 }
 
 void main() {
-  test('XI probable lock window is 24 h', () {
+  test('XI probable opens at J-7 and locks 24 h before kickoff', () {
+    expect(LineupPrediction.openBeforeKickoff, const Duration(days: 7));
     expect(LineupPrediction.lockBeforeKickoff, const Duration(hours: 24));
     expect(LineupPrediction.lockWindowLabel, '24 h avant le match');
+    expect(LineupPrediction.openWindowLabel, '7 jours avant le match');
+
+    final kickoff = DateTime(2026, 10, 10, 15);
+    final openAt = LineupPrediction.openAt(kickoff);
+    final lockAt = LineupPrediction.lockAt(kickoff);
+
+    expect(
+      LineupPrediction.isTooEarly(
+        kickoff,
+        now: openAt.subtract(const Duration(seconds: 1)),
+      ),
+      isTrue,
+    );
+    expect(LineupPrediction.isWindowOpen(kickoff, now: openAt), isTrue);
+    expect(
+      LineupPrediction.isWindowOpen(
+        kickoff,
+        now: lockAt.subtract(const Duration(seconds: 1)),
+      ),
+      isTrue,
+    );
+    expect(LineupPrediction.isWindowOpen(kickoff, now: lockAt), isFalse);
+    expect(
+      LineupPrediction.isWindowOpen(kickoff, now: kickoff),
+      isFalse,
+    );
   });
 
   test('compte à rebours jusqu’au verrou, pas le libellé fixe 2 j 12 h', () {

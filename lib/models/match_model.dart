@@ -56,6 +56,9 @@ class MatchModel {
   /// Fiche créée / modifiée à la main dans l’admin (pas uniquement sync FFF).
   final bool manual;
 
+  /// Match fictif admin (Live Activity / régie) — hors calendrier public.
+  final bool isTest;
+
   /// Retransmission (fiche match + radio). `false` = match non retransmis.
   /// Absent en Firestore = retransmis (logos club si les URLs réseaux existent).
   final bool streamBroadcast;
@@ -110,6 +113,7 @@ class MatchModel {
     this.showStats,
     this.fffSeason,
     this.manual = false,
+    this.isTest = false,
     this.streamBroadcast = true,
   });
 
@@ -225,6 +229,9 @@ class MatchModel {
       showStats: d['showStats'] as bool?,
       fffSeason: d['fffSeason']?.toString(),
       manual: d['manual'] == true,
+      isTest: d['isTest'] == true ||
+          doc.id.startsWith('test_') ||
+          (d['competition']?.toString().trim().toUpperCase() == 'TEST'),
       streamBroadcast: d['streamBroadcast'] != false,
     );
   }
@@ -258,6 +265,8 @@ class MatchModel {
     'statsState': statsState,
     'showStats': showStats,
     'fffSeason': fffSeason,
+    'manual': manual,
+    'isTest': isTest,
     'streamBroadcast': streamBroadcast,
   };
 
@@ -304,6 +313,9 @@ class MatchModel {
       showStats: d['showStats'] as bool?,
       fffSeason: d['fffSeason']?.toString(),
       manual: d['manual'] == true,
+      isTest: d['isTest'] == true ||
+          (d['id']?.toString().startsWith('test_') ?? false) ||
+          (d['competition']?.toString().trim().toUpperCase() == 'TEST'),
       streamBroadcast: d['streamBroadcast'] != false,
     );
   }

@@ -15,8 +15,17 @@ abstract final class MatchCalendarFilter {
   }
 
   /// Admin Live : Sedan (domicile ou extérieur) ou fiche ajoutée à la main.
+  /// Exclut les fiches `isTest` / id `test_*` (Mode test Live Activity).
   static bool isLivePickerCandidate(MatchModel match) {
+    if (isAdminTestMatch(match)) return false;
     return match.manual || involvesSedan(match);
+  }
+
+  /// Match fictif admin (`isTest`, id `test_*`, compétition TEST).
+  static bool isAdminTestMatch(MatchModel match) {
+    if (match.isTest) return true;
+    if (match.id.trim().startsWith('test_')) return true;
+    return match.competition.trim().toUpperCase() == 'TEST';
   }
 
   static bool isListedCompetition(String? competition) {
@@ -91,6 +100,7 @@ abstract final class MatchCalendarFilter {
     bool hideStaleUpcoming = true,
     bool requireSedan = true,
   }) {
+    if (isAdminTestMatch(match)) return false;
     if (requireSedan && !involvesSedan(match)) return false;
     if (match.manual) {
       if (!_manualCompetitionOk(match)) return false;

@@ -7,6 +7,7 @@ import '../../../../features/home/domain/home_affiche.dart'
 import '../../../../features/home/domain/home_calendar_event.dart';
 import '../../../../services/calendar_events_service.dart';
 import '../../../../utils/youtube_parser.dart';
+import '../../../../widgets/dvcr_toast.dart';
 import '../../admin_form_widgets.dart';
 import '../../admin_palette.dart';
 
@@ -150,10 +151,45 @@ class CalendarEventsAdminSection extends StatelessWidget {
   Future<void> _edit(BuildContext context, CalendarEvent? event) async {
     final saved = await showCalendarEventEditor(context, event: event);
     if (saved == true && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Événement enregistré.')),
-      );
+      showDvcrSuccessToast(context, 'Événement enregistré.');
     }
+  }
+
+  /// Raccourci CM : Effectif R1 / R2 → événement calendrier avec lien club.
+  Future<void> _addEffectifEvent(
+    BuildContext context, {
+    required String title,
+    required String linkUrl,
+  }) async {
+    final cats = await CalendarEventsService.fetchCategories()
+        .catchError((_) => kDefaultCalendarCategories);
+    final hasEffectif = cats.any((c) => c.key == 'effectif');
+    if (!hasEffectif) {
+      await CalendarEventsService.saveCategories([
+        ...cats,
+        const CalendarCategory(
+          key: 'effectif',
+          label: 'Effectif',
+          colorHex: '#0A4438',
+        ),
+      ]);
+    }
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day, 18);
+    await CalendarEventsService.save(
+      CalendarEvent(
+        id: '',
+        title: title,
+        category: 'effectif',
+        startsAt: start,
+        endsAt: start.add(const Duration(hours: 2)),
+        linkUrl: linkUrl,
+        description: 'Effectif CSSA — ouvrir le lien pour la page club.',
+        published: true,
+      ),
+    );
+    if (!context.mounted) return;
+    showDvcrSuccessToast(context, '$title ajouté au calendrier Accueil.');
   }
 
   Future<void> _delete(BuildContext context, CalendarEvent e) async {
@@ -179,9 +215,7 @@ class CalendarEventsAdminSection extends StatelessWidget {
       await CalendarEventsService.delete(e.id);
     } catch (err) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erreur : $err')),
-        );
+        showDvcrErrorToast(context, 'Erreur : $err');
       }
     }
   }
@@ -213,6 +247,31 @@ class CalendarEventsAdminSection extends StatelessWidget {
           'Avec un lien YouTube, l’événement passe sur la carte À l’affiche '
           'pendant le direct — sauf si un match du CSSA est en cours.',
           style: _help(),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () => _addEffectifEvent(
+                context,
+                title: 'Effectif R1',
+                linkUrl: kEffectifCalendarLinkR1,
+              ),
+              icon: const Icon(Icons.groups_rounded, size: 16),
+              label: const Text('Effectif R1'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => _addEffectifEvent(
+                context,
+                title: 'Effectif R2',
+                linkUrl: kEffectifCalendarLinkR2,
+              ),
+              icon: const Icon(Icons.groups_outlined, size: 16),
+              label: const Text('Effectif R2'),
+            ),
+          ],
         ),
         const SizedBox(height: 12),
         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(

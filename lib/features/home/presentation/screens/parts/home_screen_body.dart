@@ -37,13 +37,16 @@ mixin _HomeScreenBodyMixin on _HomeScreenController {
                   onOpenLiveMatch: (tab) =>
                       _openLiveMatch(context, initialTab: tab),
                   canManage: canEditHomeCalendarEvents(_roles),
+                  includeTestLive: _roles.contains(UserRole.admin),
                 ),
               ),
             ),
             SliverToBoxAdapter(
               child: HomeReveal(
                 delay: const Duration(milliseconds: 34),
-                child: const LiveInteractionHomeSlot(),
+                child: LiveInteractionHomeSlot(
+                  isAdmin: _roles.contains(UserRole.admin),
+                ),
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: 22)),

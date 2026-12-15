@@ -2,14 +2,18 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 /// Prono XI Sedan — `lineup_predictions/{matchId_uid}`.
 ///
-/// Verrouillage (défaut documenté) :
-/// - ouvert tant qu’aucune compo Sedan officielle (≥11 titulaires)
-///   n’est publiée et qu’on est à plus de 24 h du coup d’envoi ;
-/// - fermé **24 h (1 journée) avant le coup d’envoi**, ou dès publication
-///   de la compo. Un direct lancé sur un match ne ferme pas les autres ;
+/// Fenêtre (défaut documenté) :
+/// - **ouvre** 7 jours avant le coup d’envoi ;
+/// - **ferme** 24 h (1 journée) avant le coup d’envoi, ou dès publication
+///   de la compo officielle Sedan (≥11 titulaires) ;
+/// - `now ∈ [kickoff − 7j, kickoff − 1j)` ;
+/// - un direct lancé sur un match ne ferme pas les autres ;
 /// - scoring Cloud Function idempotent (`awarded`) à la publication de la compo.
 class LineupPrediction {
   static const int requiredPlayers = 11;
+
+  /// Même ouverture que le prono score : 7 jours avant le coup d’envoi.
+  static const Duration openBeforeKickoff = Duration(days: 7);
 
   /// Anti-triche : plus de saisie à partir de 24 h avant le coup d’envoi.
   static const Duration lockBeforeKickoff = Duration(hours: 24);
@@ -18,9 +22,24 @@ class LineupPrediction {
   static const String lockWindowLabel = '24 h avant le match';
   static const String lockReasonLabel =
       'La compo se ferme 1 journée avant le coup d’envoi.';
+  static const String openWindowLabel = '7 jours avant le match';
+
+  static DateTime openAt(DateTime kickoff) =>
+      kickoff.subtract(openBeforeKickoff);
 
   static DateTime lockAt(DateTime kickoff) =>
       kickoff.subtract(lockBeforeKickoff);
+
+  /// `now ∈ [kickoff − 7j, kickoff − 1j)`.
+  static bool isWindowOpen(DateTime kickoff, {DateTime? now}) {
+    final t = now ?? DateTime.now();
+    return !t.isBefore(openAt(kickoff)) && t.isBefore(lockAt(kickoff));
+  }
+
+  static bool isTooEarly(DateTime kickoff, {DateTime? now}) {
+    final t = now ?? DateTime.now();
+    return t.isBefore(openAt(kickoff));
+  }
 
   /// Compte à rebours jusqu’au verrou — pas le libellé fixe « 24 h ».
   static String lockCountdownLabel(

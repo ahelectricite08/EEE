@@ -31,6 +31,30 @@ String normalizePlayerName(String raw) {
   return s;
 }
 
+/// Typos OCR / saisie trop loin pour Levenshtein ≤ 2 (MOTM photos, palmarès).
+/// Canonical = orthographe site club (ex. Ngbakoto).
+///
+/// **Ne pas** brancher dans [normalizePlayerName] : le verdict XI doit rester
+/// aligné avec `functions/lib/lineup_name_match.js`.
+const Map<String, String> kPlayerTokenAliases = {
+  'nbadogot': 'ngbakoto',
+  'ngabakoto': 'ngbakoto',
+};
+
+String canonicalPlayerToken(String token) =>
+    kPlayerTokenAliases[token] ?? token;
+
+/// Comme [normalizePlayerName], puis alias jeton par jeton (photos / HDM).
+String normalizePlayerNameWithAliases(String raw) {
+  final norm = normalizePlayerName(raw);
+  if (norm.isEmpty) return '';
+  return norm
+      .split(' ')
+      .where((e) => e.isNotEmpty)
+      .map(canonicalPlayerToken)
+      .join(' ');
+}
+
 String lastNameToken(String normalizedFull) {
   final parts = normalizedFull
       .split(' ')

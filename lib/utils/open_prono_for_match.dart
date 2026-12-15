@@ -5,11 +5,13 @@ import 'package:google_fonts/google_fonts.dart';
 import '../navigation/prono_championship_rollout.dart';
 import 'match_competition.dart';
 import '../features/prono/data/firestore_prono_repository.dart';
+import '../features/prono/domain/prono_lock.dart';
 import '../features/prono/presentation/matches/prono_matches_feed_page.dart';
 import '../features/prono/presentation/theme/prono_tokens.dart';
 import '../screens/prono_screen.dart';
 import '../services/prono_social_service.dart';
 import '../services/user_service.dart';
+import '../widgets/dvcr_toast.dart';
 
 export '../features/prono/domain/prono_lock.dart';
 
@@ -22,13 +24,13 @@ Future<void> openPronoForMatch(
   String? team1,
   String? team2,
   bool fromR2Collection = false,
+  DateTime? matchDate,
+  DateTime? now,
 }) async {
   final u = FirebaseAuth.instance.currentUser;
   if (u == null) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Connecte-toi pour pronostiquer.')),
-      );
+      showDvcrInfoToast(context, 'Connecte-toi pour pronostiquer.');
     }
     return;
   }
@@ -44,15 +46,12 @@ Future<void> openPronoForMatch(
         fromR2Collection: fromR2Collection,
       )) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            reserve
-                ? 'Pas de prono sur les matchs de la réserve (R2).'
-                : 'Pas de prono score sur ce match '
-                    '(hors poule R1 ou coupes Sedan).',
-          ),
-        ),
+      showDvcrInfoToast(
+        context,
+        reserve
+            ? 'Pas de prono sur les matchs de la réserve (R2).'
+            : 'Pas de prono score sur ce match '
+                '(hors poule R1 ou coupes Sedan).',
       );
     }
     return;
@@ -60,12 +59,22 @@ Future<void> openPronoForMatch(
 
   if (!PronoChampionshipRollout.isHubVisible) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Les pronos championnat arrivent très bientôt — reste connecté.',
-          ),
-        ),
+      showDvcrInfoToast(
+        context,
+        'Les pronos championnat arrivent très bientôt — reste connecté.',
+      );
+    }
+    return;
+  }
+
+  final kickoff = matchDate;
+  if (kickoff != null &&
+      openSheet &&
+      isMatchPronoTooEarly(kickoff, now: now)) {
+    if (context.mounted) {
+      showDvcrInfoToast(
+        context,
+        pronoOpensInLabel(kickoff, now: now),
       );
     }
     return;

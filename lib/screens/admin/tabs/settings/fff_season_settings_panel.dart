@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../models/fff_season_config.dart';
 import '../../../../services/season_config_service.dart';
+import '../../../../widgets/dvcr_toast.dart';
 import '../../admin_palette.dart';
 import '../../admin_form_widgets.dart';
 
@@ -108,24 +109,11 @@ class _FffSeasonSettingsPanelState extends State<FffSeasonSettingsPanel> {
     try {
       await SeasonConfigService.save(_readForm());
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Configuration FFF enregistrée',
-              style: GoogleFonts.inter(),
-            ),
-            backgroundColor: adminGreenAccent,
-          ),
-        );
+        showDvcrSuccessToast(context, 'Configuration FFF enregistrée');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erreur : $e', style: GoogleFonts.inter()),
-            backgroundColor: adminRed,
-          ),
-        );
+        showDvcrErrorToast(context, 'Erreur : $e');
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -149,11 +137,10 @@ class _FffSeasonSettingsPanelState extends State<FffSeasonSettingsPanel> {
               : 'Échec HTTP ${data['status'] ?? data['matchesStatus'] ?? '?'} — ${data['url'] ?? ''}');
       if (mounted) {
         setState(() => _lastTestMessage = msg);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(msg, style: GoogleFonts.inter(fontSize: 13)),
-            backgroundColor: ok ? adminGreenAccent : adminRed,
-          ),
+        showDvcrToast(
+          context,
+          msg,
+          variant: ok ? DvcrToastVariant.success : DvcrToastVariant.error,
         );
       }
     } on FirebaseFunctionsException catch (e) {
@@ -161,21 +148,11 @@ class _FffSeasonSettingsPanelState extends State<FffSeasonSettingsPanel> {
           ? e.message!
           : e.code;
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Test API : $detail', style: GoogleFonts.inter()),
-            backgroundColor: adminRed,
-          ),
-        );
+        showDvcrErrorToast(context, 'Test API : $detail');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Test API : $e', style: GoogleFonts.inter()),
-            backgroundColor: adminRed,
-          ),
-        );
+        showDvcrErrorToast(context, 'Test API : $e');
       }
     }
   }

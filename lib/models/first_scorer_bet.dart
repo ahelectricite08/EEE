@@ -119,12 +119,12 @@ class FirstScorerResolution {
       (kind == FirstScorerBetPick.kindSedan && playerName.isNotEmpty);
 }
 
-/// Même horloge que le prono 1N2 : [isMatchPronoLocked] (`matches.date`).
+/// Même fenêtre que le prono 1N2 : hors `[kickoff − 7j, kickoff)` = verrouillé.
 bool firstScorerBetIsLocked({
   required DateTime kickoff,
   DateTime? now,
 }) =>
-    isMatchPronoLocked(kickoff, now: now);
+    !isMatchPronoWindowOpen(kickoff, now: now);
 
 bool firstScorerCssaPickHits({
   required FirstScorerBetPick pick,

@@ -27,12 +27,14 @@ import '../../features/prono/presentation/widgets/first_scorer_bet_encart.dart';
 import '../../features/prono/presentation/widgets/prono_predict_stage.dart';
 import 'prono_palette.dart';
 import 'prono_predict_extras.dart';
+import '../../models/lineup_prediction.dart';
 import '../../models/match_lineup.dart';
 import '../../models/match_model.dart';
 import '../../services/lineup_prediction_service.dart';
 import '../../services/live_state_service.dart';
 import '../../services/prono_social_service.dart';
 import '../../utils/match_competition.dart';
+import '../../widgets/dvcr_toast.dart';
 import '../../widgets/lineup_prediction_game.dart';
 import '../../services/match_service.dart';
 import '../../services/season_config_service.dart';
@@ -301,10 +303,9 @@ class _PendingFriendRow extends StatelessWidget {
                 );
               } catch (e) {
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(PronoSocialService.friendFlowMessage(e)),
-                    ),
+                  showDvcrErrorToast(
+                    context,
+                    PronoSocialService.friendFlowMessage(e),
                   );
                 }
               }
@@ -323,10 +324,9 @@ class _PendingFriendRow extends StatelessWidget {
                 );
               } catch (e) {
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(PronoSocialService.friendFlowMessage(e)),
-                    ),
+                  showDvcrErrorToast(
+                    context,
+                    PronoSocialService.friendFlowMessage(e),
                   );
                 }
               }
@@ -509,17 +509,7 @@ class _DuelHubRow extends StatelessWidget {
                         ),
                       );
                       if (saved == true && context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Score duel enregistré',
-                              style: GoogleFonts.inter(
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            backgroundColor: const Color(0xFF4CAF50),
-                          ),
-                        );
+                        showDvcrSuccessToast(context, 'Score duel enregistré');
                       }
                     },
                     child: Container(
@@ -1159,13 +1149,17 @@ class _PronoSheetState extends State<_PronoSheet> {
   Future<void> _save() async {
     final kickoff = widget.match['date'];
     final when = kickoff is Timestamp ? kickoff.toDate() : null;
-    final timeLocked = when != null && isMatchPronoLocked(when);
-    if (timeLocked || _broadcastLive) {
+    final windowOpen =
+        when != null && isMatchPronoWindowOpen(when) && !_broadcastLive;
+    if (!windowOpen) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Prono verrouillé — le match a commencé.'),
-          ),
+        final tooEarly =
+            when != null && !isMatchPronoViewable(when) && !_broadcastLive;
+        showDvcrInfoToast(
+          context,
+          tooEarly
+              ? 'Prono pas encore ouvert — reviens 7 jours avant le match.'
+              : 'Prono verrouillé — le match a commencé.',
         );
       }
       return;
@@ -1217,20 +1211,16 @@ class _PronoSheetState extends State<_PronoSheet> {
     }
 
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
     final t1 = widget.match['team1'] ?? '';
     final t2 = widget.match['team2'] ?? '';
     Navigator.of(context).pop();
-    messenger?.showSnackBar(
-      SnackBar(
-        content: Text(
-          'Prono enregistré : $t1 $_s1 - $_s2 $t2',
-          style: GoogleFonts.inter(fontSize: 13),
-        ),
-        backgroundColor: _kGreen,
-        duration: const Duration(seconds: 3),
-      ),
-    );
+    if (overlay != null) {
+      showDvcrToastOn(
+        overlay,
+        'Prono enregistré : $t1 $_s1 - $_s2 $t2',
+      );
+    }
   }
 
   @override
@@ -1262,14 +1252,15 @@ class _PronoSheetState extends State<_PronoSheet> {
     final res2 = MatchModel.parseScoreField(
       widget.match['score2'] ?? widget.match['awayScore'],
     );
-    final timeLocked = isMatchPronoLocked(kickoff);
     final closedByLive = isMatchPronoClosedByLive(
       status: status,
       matchId: widget.matchId,
       hubLive: widget.hub.isMatchLive,
       hubMatchId: widget.hub.liveMatchId,
     );
-    final locked = timeLocked || closedByLive;
+    final tooEarly = !isMatchPronoViewable(kickoff);
+    final canEdit = isMatchPronoWindowOpen(kickoff) && !closedByLive;
+    final locked = !canEdit;
     final inPlay = closedByLive ||
         isMatchPronoInPlay(
           kickoff,
@@ -1279,9 +1270,11 @@ class _PronoSheetState extends State<_PronoSheet> {
         );
     final kicker = DateFormat("EEEE d MMMM · HH'h'mm", 'fr_FR')
         .format(kickoff);
-    final stamp = !locked
+    final stamp = canEdit
         ? (_editing ? 'Prono posé' : 'Ouvert')
-        : (inPlay ? 'Match en cours' : 'Verrouillé');
+        : (tooEarly
+            ? pronoOpensInLongLabel(kickoff)
+            : (inPlay ? 'Match en cours' : 'Verrouillé'));
     final cta = pronoCtaLabel(
       matchDate: kickoff,
       hasPred: _editing,
@@ -1345,17 +1338,20 @@ class _PronoSheetState extends State<_PronoSheet> {
                     const SizedBox(height: 26),
                     PronoFootnote(
                       heading: 'Barème',
-                      text: locked
-                          ? (_editing
-                              ? (inPlay
-                                  ? 'Ton prono $_s1–$_s2 est verrouillé. '
-                                      'Les points arrivent avec le score final.'
-                                  : 'Ton prono $_s1–$_s2. '
-                                      'Match terminé — les points s’affichent dans Mes pronos.')
-                              : 'Pas de prono posé sur ce match.')
-                          : 'Score exact : 3 pts. Bon résultat 1-N-2 : 1 pt. '
-                              'Sinon 0. Tu peux modifier ton score tant que le '
-                              'match n’a pas commencé.',
+                      text: tooEarly
+                          ? 'Le prono ouvre 7 jours avant le coup d’envoi '
+                              'et se ferme à l’heure du match.'
+                          : locked
+                              ? (_editing
+                                  ? (inPlay
+                                      ? 'Ton prono $_s1–$_s2 est verrouillé. '
+                                          'Les points arrivent avec le score final.'
+                                      : 'Ton prono $_s1–$_s2. '
+                                          'Match terminé — les points s’affichent dans Mes pronos.')
+                                  : 'Pas de prono posé sur ce match.')
+                              : 'Score exact : 3 pts. Bon résultat 1-N-2 : 1 pt. '
+                                  'Sinon 0. Tu peux modifier ton score tant que le '
+                                  'match n’a pas commencé.',
                     ),
                   ]),
                 ),
@@ -1364,7 +1360,9 @@ class _PronoSheetState extends State<_PronoSheet> {
           ),
         ),
         _PredictActionBar(
-          label: locked ? 'Prono verrouillé' : cta,
+          label: tooEarly
+              ? pronoOpensInLongLabel(kickoff)
+              : (locked ? 'Prono verrouillé' : cta),
           busy: _saving,
           onTap: locked ? null : _save,
         ),
@@ -1445,23 +1443,31 @@ class _PronoSheetXiBlock extends StatelessWidget {
             style: PronoType.caption,
           ),
           const SizedBox(height: 12),
-          StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-            stream: FirebaseFirestore.instance
-                .collection('match_stats')
-                .doc(matchId)
-                .snapshots(),
-            builder: (context, statsSnap) {
-              final statsData =
-                  statsSnap.hasError ? null : statsSnap.data?.data();
-              final lineups = MatchLineups.mergeDocs(match, statsData);
-              return LineupPredictionGame(
-                match: model,
-                lineups: lineups,
-                matchDoc: match,
-                embedded: true,
-              );
-            },
-          ),
+          if (LineupPrediction.isTooEarly(model.date))
+            PronoV2LockedNote(
+              eyebrow: 'XI probable',
+              title: compoOpensInLabel(model.date),
+              body: 'La compo ouvre 7 jours avant le match '
+                  'et se ferme 1 jour avant le coup d’envoi.',
+            )
+          else
+            StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              stream: FirebaseFirestore.instance
+                  .collection('match_stats')
+                  .doc(matchId)
+                  .snapshots(),
+              builder: (context, statsSnap) {
+                final statsData =
+                    statsSnap.hasError ? null : statsSnap.data?.data();
+                final lineups = MatchLineups.mergeDocs(match, statsData);
+                return LineupPredictionGame(
+                  match: model,
+                  lineups: lineups,
+                  matchDoc: match,
+                  embedded: true,
+                );
+              },
+            ),
         ],
       ),
     );

@@ -548,7 +548,9 @@ class _EventCard extends StatelessWidget {
     final today = parisDay(now);
     final day = parisDay(e.startsAt);
     final accent = calendarCategoryColor(e.category, categories);
-    final link = (e.youtubeUrl ?? '').trim();
+    final yt = (e.youtubeUrl ?? '').trim();
+    final external = (e.linkUrl ?? '').trim();
+    final link = yt.isNotEmpty ? yt : external;
     final description = (e.description ?? '').trim();
 
     return _CardShell(

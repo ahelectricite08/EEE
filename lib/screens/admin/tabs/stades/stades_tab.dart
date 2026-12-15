@@ -22,8 +22,8 @@ class StadesTab extends StatelessWidget {
       accent: AdminModuleColors.preparation,
       items: const [
         AdminInteriorItem(
-          title: 'Effectif Sedan',
-          subtitle: 'Joueurs, photos, numéros — XI officiel.',
+          title: 'Effectifs Sedan',
+          subtitle: 'R1 / R2 — joueurs, photos, sync club.',
           icon: Icons.groups_rounded,
           group: 'Club',
           child: SedanSquadAdminSection(),

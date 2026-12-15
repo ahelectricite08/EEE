@@ -1,6 +1,7 @@
 import 'package:dvcr/features/home/domain/home_calendar_event.dart';
 import 'package:dvcr/features/home/presentation/widgets/home_palette.dart';
 import 'package:dvcr/models/match_model.dart';
+import 'package:dvcr/models/sedan_squad.dart';
 import 'package:dvcr/screens/calendar/theme/calendar_theme.dart';
 import 'package:dvcr/screens/calendar/v2/calendar_v2_logic.dart';
 import 'package:dvcr/screens/calendar/v2/calendar_v2_style.dart';
@@ -426,6 +427,12 @@ void main() {
       expect(calendarTabShowsClassement(CalendarCat.coupe), isFalse);
       expect(calendarTabShowsClassement(CalendarCat.favoris), isFalse);
       expect(calendarTabShowsClassement(CalendarCat.tous), isFalse);
+      expect(calendarTabShowsEffectif(CalendarCat.r1), isTrue);
+      expect(calendarTabShowsEffectif(CalendarCat.r2), isTrue);
+      expect(calendarTabShowsEffectif(CalendarCat.coupe), isFalse);
+      expect(calendarTabShowsEffectif(CalendarCat.favoris), isFalse);
+      expect(calendarEffectifTeamForTab(CalendarCat.r1), SedanSquadTeam.r1);
+      expect(calendarEffectifTeamForTab(CalendarCat.r2), SedanSquadTeam.r2);
     });
   });
 
@@ -442,6 +449,33 @@ void main() {
       expect(a.pronoEligible, isTrue);
       expect(a.pronoCanStart, isTrue);
       expect(a.compo, isTrue);
+    });
+
+    test('trop tôt (avant J-7) : countdown visible, pas encore jouable', () {
+      final m = fixtureMatch(
+        'far',
+        sedan,
+        'Épinal',
+        paris(2027, 1, 16, 18),
+      );
+      final a = calendarMatchActions(m, now: fixtureNow);
+      expect(a.pronoEligible, isTrue);
+      expect(a.pronoCanStart, isFalse);
+      expect(a.pronoSoon, isTrue);
+      expect(a.compoCanStart, isFalse);
+      expect(a.compoSoon, isTrue);
+      expect(a.compo, isTrue);
+      expect(a.reminder, isTrue);
+    });
+
+    test('compo fermée 24 h avant, prono encore ouvert', () {
+      final kickoff = fixtureNow.add(const Duration(hours: 20));
+      final m = fixtureMatch('soon', sedan, 'Thaon ES', kickoff);
+      final a = calendarMatchActions(m, now: fixtureNow);
+      expect(a.pronoCanStart, isTrue);
+      expect(a.compoCanStart, isFalse);
+      expect(a.compoSoon, isFalse);
+      expect(a.compo, isFalse);
     });
 
     test('autre club R1 : prono score oui, rappel/compo non', () {

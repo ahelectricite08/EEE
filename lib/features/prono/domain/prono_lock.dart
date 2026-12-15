@@ -23,17 +23,71 @@ bool isMatchPronoClosedByLive({
   return hubLive && id.isNotEmpty && mine.isNotEmpty && id == mine;
 }
 
-/// Fenêtre prono ouverte : du 7e jour avant le match jusqu’au coup d’envoi.
+/// Ouverture prono / compo : exactement 7 jours avant le coup d’envoi.
+const Duration pronoOpenBeforeKickoff = Duration(days: 7);
+
+DateTime matchPronoOpenAt(DateTime matchDate) =>
+    matchDate.subtract(pronoOpenBeforeKickoff);
+
+/// Avant l’ouverture J-7 (le bloc reste visible avec un countdown).
+bool isMatchPronoTooEarly(DateTime matchDate, {DateTime? now}) {
+  final t = now ?? DateTime.now();
+  return t.isBefore(matchPronoOpenAt(matchDate));
+}
+
+/// Fenêtre prono ouverte : `now ∈ [kickoff − 7j, kickoff)`.
 bool isMatchPronoWindowOpen(DateTime matchDate, {DateTime? now}) {
   final t = now ?? DateTime.now();
-  final openAt = matchDate.subtract(const Duration(days: 7));
-  return t.isAfter(openAt) && !isMatchPronoLocked(matchDate, now: t);
+  return !t.isBefore(matchPronoOpenAt(matchDate)) &&
+      !isMatchPronoLocked(matchDate, now: t);
 }
 
 /// Feuille visible (poser ou relire un prono) : dès J-7, y compris match en cours.
 bool isMatchPronoViewable(DateTime matchDate, {DateTime? now}) {
   final t = now ?? DateTime.now();
-  return !t.isBefore(matchDate.subtract(const Duration(days: 7)));
+  return !t.isBefore(matchPronoOpenAt(matchDate));
+}
+
+/// Durée relative FR jusqu’à une échéance (`26 j`, `3 h`, `12 min`).
+String formatRelativeOpenIn(Duration left) {
+  if (left <= Duration.zero) return '0 min';
+  if (left.inDays >= 1) {
+    final d = left.inDays;
+    return d == 1 ? '1 j' : '$d j';
+  }
+  if (left.inHours >= 1) {
+    final h = left.inHours;
+    return h == 1 ? '1 h' : '$h h';
+  }
+  final m = left.inMinutes < 1 ? 1 : left.inMinutes;
+  return m == 1 ? '1 min' : '$m min';
+}
+
+Duration? _timeUntilOpen(DateTime matchDate, DateTime now) {
+  final openAt = matchPronoOpenAt(matchDate);
+  if (!now.isBefore(openAt)) return null;
+  return openAt.difference(now);
+}
+
+/// Compact (fiche, calendrier, liste) : `Prono dans 26 j`.
+String pronoOpensInLabel(DateTime matchDate, {DateTime? now}) {
+  final left = _timeUntilOpen(matchDate, now ?? DateTime.now());
+  if (left == null) return 'Faire mon prono';
+  return 'Prono dans ${formatRelativeOpenIn(left)}';
+}
+
+/// Long (écran prédiction) : `Prono ouvert dans 26 j`.
+String pronoOpensInLongLabel(DateTime matchDate, {DateTime? now}) {
+  final left = _timeUntilOpen(matchDate, now ?? DateTime.now());
+  if (left == null) return 'Faire mon prono';
+  return 'Prono ouvert dans ${formatRelativeOpenIn(left)}';
+}
+
+/// Compact compo : `Compo dans 26 j` (même horloge d’ouverture J-7).
+String compoOpensInLabel(DateTime matchDate, {DateTime? now}) {
+  final left = _timeUntilOpen(matchDate, now ?? DateTime.now());
+  if (left == null) return 'Faire ma compo';
+  return 'Compo dans ${formatRelativeOpenIn(left)}';
 }
 
 bool isMatchPronoSettled({
@@ -74,7 +128,9 @@ String pronoCtaLabel({
   final t = now ?? DateTime.now();
   if (!isMatchPronoLocked(matchDate, now: t)) {
     if (!isMatchPronoWindowOpen(matchDate, now: t)) {
-      return 'Bientôt';
+      return compact
+          ? pronoOpensInLabel(matchDate, now: t)
+          : pronoOpensInLongLabel(matchDate, now: t);
     }
     if (hasPred) {
       return compact ? 'Modifier' : 'Modifier mon prono';

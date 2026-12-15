@@ -298,8 +298,9 @@ class _MotmVoteHomeCardState extends State<MotmVoteHomeCard> {
     const fallbackAsset =
         'assets/images/deee5e84-aacd-4f95-9c55-ed6b9e26841d.jpg';
 
+    final squadTeam = SedanSquadService.teamForLive(widget.liveData);
     return StreamBuilder<SedanSquad>(
-      stream: SedanSquadService.watch(),
+      stream: SedanSquadService.watch(squadTeam),
       builder: (context, squadSnap) {
         final squad = squadSnap.hasError
             ? SedanSquad.empty
@@ -498,17 +499,23 @@ class _MotmVoteHomeCardState extends State<MotmVoteHomeCard> {
                                     (candidate['id'] as String? ?? '').trim();
                                 final candidateName =
                                     (candidate['name'] as String? ?? '').trim();
+                                final isCoach =
+                                    MotmVoteService.candidateIsCoach(candidate);
                                 final selected =
                                     selectedCandidateId == candidateId &&
                                         candidateId.isNotEmpty;
+                                final displayName = candidateName.isEmpty
+                                    ? 'Joueur ${idx + 1}'
+                                    : candidateName;
                                 return LiveInteractionChoiceRow(
                                   letter: '${idx + 1}',
-                                  label: candidateName.isEmpty
-                                      ? 'Joueur ${idx + 1}'
-                                      : candidateName,
-                                  hint: selected
-                                      ? 'Ton vote est enregistré'
-                                      : null,
+                                  // Coach : titre « Entraîneur », nom en dessous.
+                                  label: isCoach ? 'Entraîneur' : displayName,
+                                  hint: isCoach
+                                      ? displayName
+                                      : (selected
+                                          ? 'Ton vote est enregistré'
+                                          : null),
                                   selected: selected,
                                   enabled: isActive && !_sending,
                                   onTap: () => _vote(candidateId),
@@ -614,7 +621,7 @@ class _MotmWinnerEncarte extends StatelessWidget {
               player: sedanPlayer,
               size: 56,
               occupied: true,
-              selected: true,
+              frame: SedanPlayerFrameStyle.gold,
             ),
             const SizedBox(width: 14),
           ] else ...[
@@ -840,6 +847,7 @@ class _MotmSedanCandidateCell extends StatelessWidget {
       rawName.isEmpty ? player.name : rawName,
     );
     final caption = split.name.isNotEmpty ? split.name : rawName;
+    final isCoach = player.isCoach || MotmVoteService.candidateIsCoach(candidate);
 
     return SizedBox(
       width: 72,
@@ -857,23 +865,52 @@ class _MotmSedanCandidateCell extends StatelessWidget {
                   player: player,
                   size: 52,
                   occupied: true,
-                  selected: selected,
+                  frame: selected
+                      ? SedanPlayerFrameStyle.gold
+                      : SedanPlayerFrameStyle.prestige,
                 ),
                 const SizedBox(height: 6),
-                Text(
-                  caption.isEmpty ? 'Joueur' : caption,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.barlowCondensed(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    height: 1.1,
-                    color: selected
-                        ? AppColorsLight.textPrimary
-                        : AppColorsLight.textSecondary,
+                if (isCoach) ...[
+                  Text(
+                    'Entraîneur',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.inter(
+                      fontSize: 9,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.4,
+                      color: _kGold,
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 2),
+                  Text(
+                    caption.isEmpty ? 'Coach' : caption,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.barlowCondensed(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      height: 1.1,
+                      color: selected
+                          ? AppColorsLight.textPrimary
+                          : AppColorsLight.textSecondary,
+                    ),
+                  ),
+                ] else
+                  Text(
+                    caption.isEmpty ? 'Joueur' : caption,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.barlowCondensed(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      height: 1.1,
+                      color: selected
+                          ? AppColorsLight.textPrimary
+                          : AppColorsLight.textSecondary,
+                    ),
+                  ),
               ],
             ),
           ),

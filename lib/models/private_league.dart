@@ -158,10 +158,17 @@ bool canEditPrivateLeagueEmblem(Map<String, dynamic>? data, String uid) {
   return !leagueHasUsableOwnerOrAdmin(data);
 }
 
+/// Normalise un code collé / saisi : majuscules, lettres et chiffres seuls.
+/// « ab c-12 » → « ABC12 ».
+String normalizeLeagueInviteCode(String? raw) {
+  if (raw == null || raw.isEmpty) return '';
+  return raw.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+}
+
 /// Code salon : secret `join` en priorité, sinon l’id du doc `league_join_codes`.
 /// Jamais le champ `code` du parent (lisible par tout user auth).
 String pickLeagueInviteCode({String? secret, String? joinCodeId}) {
-  final fromSecret = (secret ?? '').trim();
-  if (fromSecret.isNotEmpty) return fromSecret.toUpperCase();
-  return (joinCodeId ?? '').trim().toUpperCase();
+  final fromSecret = normalizeLeagueInviteCode(secret);
+  if (fromSecret.isNotEmpty) return fromSecret;
+  return normalizeLeagueInviteCode(joinCodeId);
 }

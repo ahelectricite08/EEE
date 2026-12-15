@@ -609,12 +609,15 @@ service cloud.firestore {
     // ── Matchs (lecture publique, écriture alignée rôle STAT/CM/admin) ──────────
     match /matches/{id} {
       allow read: if true;
-      allow create, delete: if canWriteMatchOperations();
+      // Fiches `test_*` : Mode test Live Activity — admin only.
+      allow create, delete: if id.matches('^test_.*')
+        ? isAdmin()
+        : canWriteMatchOperations();
       allow update: if isMatchRatingMirrorOnMatchDoc()
         || isBestGoalVoteCounterUpdate()
         || isMatchPostMediaMetaUpdate()
         || (
-          canWriteMatchOperations()
+          (id.matches('^test_.*') ? isAdmin() : canWriteMatchOperations())
           && (
             isEndLiveMatchUpdate()
             || isMatchStatsStaffUpdate()
@@ -744,10 +747,29 @@ service cloud.firestore {
     // ── Live (idem) ───────────────────────────────────────────────────────────
     match /live/{id} {
       allow read: if true;
-      allow write: if canWriteLiveStudio()
-        || isMotmVoteCounterUpdate()
+      // Backup sandbox admin (`current_backup`) : admin only.
+      allow delete: if id == 'current_backup'
+        ? isAdmin()
+        : canWriteLiveStudio();
+      // Créer / MAJ un live `isTest` ou matchId `test_*` : admin only.
+      // `current_backup` : admin only (snapshot live prod pendant le test).
+      allow create, update: if isMotmVoteCounterUpdate()
         || isMatchRatingCounterUpdate()
-        || isEmissionPollCounterUpdate();
+        || isEmissionPollCounterUpdate()
+        || (
+          id == 'current_backup'
+            ? isAdmin()
+            : (
+              canWriteLiveStudio()
+              && (
+                (
+                  request.resource.data.get('isTest', false) != true
+                  && !request.resource.data.get('matchId', '').matches('^test_.*')
+                )
+                || isAdmin()
+              )
+            )
+        );
 
       match /pollVotes/{vid} {
         allow read: if isAuth() && (isAdmin() || vid == request.auth.uid);
@@ -1255,12 +1277,14 @@ service cloud.firestore {
 
     // ── Prédictions pronos matchs ─────────────────────────────────────────────
     match /predictions/{predId} {
+      // Fenêtre prono score : [kickoff − 7j, kickoff).
       function pronoKickoffOpen(matchId) {
         let m = /databases/$(database)/documents/matches/$(matchId);
         return matchId is string
           && matchId.size() > 0
           && exists(m)
           && get(m).data.date is timestamp
+          && request.time >= get(m).data.date - duration.value(7, 'd')
           && request.time < get(m).data.date;
       }
       allow read: if isAuth() && (
@@ -1298,7 +1322,7 @@ service cloud.firestore {
 
     // ── Prono XI probable Sedan ─────────────────────────────────────────────
     // Doc id = `{matchId}_{uid}`. Points / awarded : Cloud Functions only.
-    // Verrouillage : 24 h avant le coup d’envoi de CE match
+    // Fenêtre : [kickoff − 7j, kickoff − 24 h)
     // + pas de compo Sedan officielle (≥11 titulaires).
     // Un direct sur un autre match ne ferme pas celui-ci.
     match /lineup_predictions/{predId} {
@@ -1331,6 +1355,7 @@ service cloud.firestore {
         let mid = request.resource.data.matchId;
         let m = get(/databases/$(database)/documents/matches/$(mid)).data;
         return m.date is timestamp
+          && request.time >= (m.date - duration.value(7, 'd'))
           && request.time < (m.date - duration.value(24, 'h'))
           && !lineupPredHasOfficialSedanXi(m);
       }
@@ -1357,7 +1382,7 @@ service cloud.firestore {
 
     // ── Pari 1er buteur du match ─────────────────────────────────────────────
     // Doc id = `{matchId}_{uid}`. Points / awarded : Cloud Functions only.
-    // Même horloge que le prono 1N2 : ouvert tant que request.time < matches.date.
+    // Même fenêtre que le prono 1N2 : [kickoff − 7j, kickoff).
     // Le statut live/finished ne ferme pas avant le coup d’envoi.
     match /first_scorer_bets/{predId} {
       function firstScorerOwnerOk() {
@@ -1385,6 +1410,7 @@ service cloud.firestore {
         let matchPath = /databases/$(database)/documents/matches/$(mid);
         return exists(matchPath)
           && get(matchPath).data.date is timestamp
+          && request.time >= get(matchPath).data.date - duration.value(7, 'd')
           && request.time < get(matchPath).data.date;
       }
       allow read: if isAuth() && (
@@ -1784,9 +1810,18 @@ service cloud.firestore {
     }
 
     match /league_join_codes/{code} {
-      // Membres déjà dans la ligue : lecture du code. Pas les non-membres
-      // (join = callable). OwnerUid seul ne suffisait pas si le champ est vide.
-      allow read: if isAdmin() || canManageCommunityOps()
+      // get d’un doc absent : `resource` est null — sans ce cas, permission-denied
+      // sur le test d’existence à la création (même pattern que benevole_responses).
+      // Docs existants : membres / owner uniquement (join = callable Admin SDK).
+      // 2026-12-15 : split get/list pour autoriser le probe d’existence.
+      allow get: if isAuth() && (
+        resource == null
+        || isAdmin()
+        || canManageCommunityOps()
+        || resource.data.get('ownerUid', '') == request.auth.uid
+        || isMemberOfPrivateLeague(resource.data.get('leagueId', ''))
+      );
+      allow list: if isAdmin() || canManageCommunityOps()
         || (isAuth() && resource.data.get('ownerUid', '') == request.auth.uid)
         || isMemberOfPrivateLeague(resource.data.get('leagueId', ''));
       allow create: if isAuth()

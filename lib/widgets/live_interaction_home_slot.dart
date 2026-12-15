@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../services/live_state_service.dart';
+import '../services/live_test_match_service.dart';
 import '../services/match_rating_service.dart';
 import '../services/motm_vote_service.dart';
 import 'match_rating_home_card.dart';
@@ -20,6 +21,11 @@ class LiveInteractionHomeSlot extends StatelessWidget {
       builder: (context, snap) {
         final data = snap.data?.data();
         if (data == null) return const SizedBox.shrink();
+
+        // Sandbox admin : MOTM / note invisibles pour les lambda.
+        if (LiveTestMatchService.isSandboxHiddenFromPublic(data) && !isAdmin) {
+          return const SizedBox.shrink();
+        }
 
         // Fin de match : note du match (prioritaire sur homme du match).
         if (MatchRatingService.takesPriorityOverMotm(data)) {

@@ -9,6 +9,7 @@ import '../../services/ranking_season_service.dart';
 import '../../services/user_preferences_service.dart';
 import '../../services/user_service.dart';
 import '../../widgets/cssa_favorite_ranking_share_button.dart';
+import '../../widgets/dvcr_toast.dart';
 import '../calendar/theme/calendar_theme.dart';
 import '../calendar/theme/calendar_type.dart';
 import '../calendar/widgets/calendar_ui.dart';
@@ -106,16 +107,16 @@ class _MatchesRankingTabState extends State<MatchesRankingTab> {
         source: 'admin_button',
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(fffAdminSyncSnackMessage(report))),
+      showDvcrToast(
+        context,
+        fffAdminSyncSnackMessage(report),
+        variant: report.ok
+            ? DvcrToastVariant.success
+            : DvcrToastVariant.error,
       );
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Sync classement impossible. Réessaie.'),
-        ),
-      );
+      showDvcrErrorToast(context, 'Sync classement impossible. Réessaie.');
     } finally {
       if (mounted) setState(() => _syncingRanking = false);
     }

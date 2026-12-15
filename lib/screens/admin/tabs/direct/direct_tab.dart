@@ -40,7 +40,9 @@ import 'direct_poste_desk.dart';
 import 'direct_sticky_actions.dart';
 import 'dugauguez_place_admin_section.dart';
 import 'lineup_cinematic_admin_section.dart';
+import 'live_test_match_admin_section.dart';
 import '../stats/live_stats_display_control.dart';
+import '../../../../models/user_role.dart';
 
 // -------------------------------------------------------------------------------
 // ONGLET DIRECT
@@ -117,6 +119,22 @@ class _DirectTabState extends State<DirectTab> {
           icon: Icons.movie_rounded,
           group: g(DirectLivePart.cinematic),
           child: const LineupCinematicAdminSection(),
+        ),
+      );
+    }
+    final isAdmin = AdminController.maybeOf(context)
+            ?.userRoles
+            .contains(UserRole.admin) ??
+        false;
+    if (isAdmin) {
+      items.add(
+        AdminInteriorItem(
+          title: 'Mode test match',
+          subtitle:
+              'Sandbox admin — LIVE, score, MOTM, compo, stats, LA. ID test_admin_live.',
+          icon: Icons.science_rounded,
+          group: desk.adminView ? 'Régie · CM' : 'Match',
+          child: LiveTestMatchAdminSection(liveData: data),
         ),
       );
     }

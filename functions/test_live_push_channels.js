@@ -55,4 +55,18 @@ assert.strictEqual(hybrid.apns.headers['apns-push-type'], 'background');
 assert.strictEqual(hybrid.apns.payload.aps['content-available'], 1);
 assert.strictEqual(hybrid.apns.payload.aps.sound, undefined);
 
+/** Aligné sur `_isTestLiveDoc` dans live_push.js (pas d’import Functions). */
+function isTestLiveDoc(doc) {
+  if (!doc || typeof doc !== 'object') return false;
+  if (doc.isTest === true || doc.isTest === 1 || doc.isTest === '1' || doc.isTest === 'true') {
+    return true;
+  }
+  return String(doc.matchId || '').trim().startsWith('test_');
+}
+assert.strictEqual(isTestLiveDoc({ isTest: true }), true);
+assert.strictEqual(isTestLiveDoc({ matchId: 'test_admin_live' }), true);
+assert.strictEqual(isTestLiveDoc({ matchId: 'fff_1' }), false);
+assert.strictEqual(isTestLiveDoc(null), false);
+// Sandbox : aucun FCM topic / kit (aligné live_push _sendLiveLaSyncBothTopics).
+
 console.log('test_live_push_channels.js ok');

@@ -5,6 +5,7 @@ import '../screens/matches/matches_helpers.dart';
 import '../services/dvcr_share_service.dart';
 import '../screens/matches/matches_palette.dart';
 import '../utils/share_helper.dart';
+import 'dvcr_toast.dart';
 
 /// Icône partage : classement Firestore de l’équipe favorite (calendrier + onglet classement matchs).
 enum CssaRankingShareStyle {
@@ -103,22 +104,16 @@ class CssaFavoriteRankingShareButton extends StatelessWidget {
         green ? Colors.white.withValues(alpha: 0.85) : kMatchesMuted;
 
     void noFavoriteSnack() {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Choisis ton équipe favorite dans ton profil pour partager son classement.',
-          ),
-        ),
+      showDvcrInfoToast(
+        context,
+        'Choisis ton équipe favorite dans ton profil pour partager son classement.',
       );
     }
 
     void notInTableSnack() {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Ton club n’apparaît pas dans ce classement pour l’instant.',
-          ),
-        ),
+      showDvcrInfoToast(
+        context,
+        'Ton club n’apparaît pas dans ce classement pour l’instant.',
       );
     }
 

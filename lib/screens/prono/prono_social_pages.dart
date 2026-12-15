@@ -1011,17 +1011,7 @@ class _ClubDuelRow extends StatelessWidget {
                       ),
                     );
                     if (saved == true && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Score duel enregistré',
-                            style: PronoType.label.copyWith(
-                              color: Colors.white,
-                            ),
-                          ),
-                          backgroundColor: const Color(0xFF4CAF50),
-                        ),
-                      );
+                      showDvcrSuccessToast(context, 'Score duel enregistré');
                     }
                   },
                 ),
@@ -2079,61 +2069,63 @@ class _PronoLeaguesPageState extends State<PronoLeaguesPage> {
   Future<void> _createLeague() async {
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) return;
-    final code = await PronoSocialService.createLeague(
-      ownerUid: widget.currentUid,
-      ownerName: widget.displayName,
-      name: name,
-      avatarId: _avatarId,
-    );
-    if (!mounted) return;
-    if (code == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Ce nom de ligue est déjà utilisé (même nom, espaces ignorés, insensible à la casse).',
-          ),
-          backgroundColor: _kRed,
-        ),
+    try {
+      final code = await PronoSocialService.createLeague(
+        ownerUid: widget.currentUid,
+        ownerName: widget.displayName,
+        name: name,
+        avatarId: _avatarId,
       );
-      return;
+      if (!mounted) return;
+      if (code == null) {
+        showDvcrErrorToast(
+          context,
+          'Ce nom de ligue est déjà utilisé (même nom, espaces ignorés, insensible à la casse).',
+        );
+        return;
+      }
+      _nameCtrl.clear();
+      setState(() => _avatarId = '');
+      showDvcrSuccessToast(context, 'Ligue créée. Code invitation : $code');
+    } catch (_) {
+      if (!mounted) return;
+      showDvcrErrorToast(
+        context,
+        'Impossible de créer la ligue pour le moment. Réessaie.',
+      );
     }
-    _nameCtrl.clear();
-    setState(() => _avatarId = '');
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Ligue créée. Code invitation : $code'),
-        backgroundColor: _kGreen,
-      ),
-    );
   }
 
   Future<void> _joinLeague() async {
-    final code = _codeCtrl.text.trim().toUpperCase();
+    final code = normalizeLeagueInviteCode(_codeCtrl.text);
     if (code.isEmpty || _joining) return;
     setState(() => _joining = true);
     try {
-      final ok = await PronoSocialService.joinLeague(
+      final result = await PronoSocialService.joinLeague(
         uid: widget.currentUid,
         displayName: widget.displayName,
         code: code,
       );
-      if (ok) _codeCtrl.clear();
+      if (result.success) _codeCtrl.clear();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            ok ? 'Ligue rejointe avec succès.' : 'Code de ligue introuvable.',
-          ),
-          backgroundColor: ok ? _kGreen : _kRed,
-        ),
-      );
+      if (result.success) {
+        showDvcrSuccessToast(context, result.message);
+      } else {
+        showDvcrErrorToast(context, result.message);
+      }
     } on FirebaseFunctionsException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message ?? 'Impossible de rejoindre la ligue.'),
-          backgroundColor: _kRed,
-        ),
+      showDvcrErrorToast(
+        context,
+        (e.message ?? '').trim().isNotEmpty
+            ? e.message!.trim()
+            : 'Impossible de rejoindre la ligue. Réessaie.',
+      );
+    } catch (_) {
+      if (!mounted) return;
+      showDvcrErrorToast(
+        context,
+        'Impossible de rejoindre la ligue. Vérifie ta connexion et réessaie.',
       );
     } finally {
       if (mounted) setState(() => _joining = false);

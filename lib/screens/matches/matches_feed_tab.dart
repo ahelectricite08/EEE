@@ -7,7 +7,6 @@ import 'package:intl/intl.dart';
 import '../../navigation/main_shell_insets.dart';
 import '../../models/fff_season_config.dart';
 import '../../models/match_model.dart';
-import '../../models/video_model.dart';
 import '../../services/match_service.dart';
 import '../../services/season_config_service.dart';
 import '../../utils/match_calendar_filter.dart';
@@ -22,8 +21,8 @@ import '../calendar/widgets/calendar_date_header.dart';
 import '../calendar/widgets/calendar_fixture_tile.dart';
 import '../calendar/widgets/calendar_prono_line.dart';
 import '../calendar/widgets/calendar_ui.dart';
+import '../../features/home/presentation/screens/home_videos_page.dart';
 import '../match_detail_screen.dart';
-import '../video_web_screen.dart';
 import 'matches_division_bar.dart';
 import 'matches_helpers.dart';
 
@@ -603,20 +602,12 @@ class _MatchesEventCard extends StatelessWidget {
   }
 
   void _openReplay(BuildContext context, MatchModel match) {
-    final youtubeId = match.replayVideoId;
-    if (youtubeId == null || youtubeId.isEmpty) return;
-    final video = VideoModel(
-      id: match.id,
-      title: '${match.team1} - ${match.team2}',
-      youtubeId: youtubeId,
-      duration: '',
-      date: match.date,
-      category: 'resume',
-    );
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => VideoWebScreen(video: video)),
-    );
+    var youtubeId = (match.replayVideoId ?? '').trim();
+    if (youtubeId.isEmpty) {
+      youtubeId = YoutubeParser.extractId(match.youtubeUrl ?? '')?.trim() ?? '';
+    }
+    if (youtubeId.isEmpty) return;
+    unawaited(openHomeVideosPage(context, videoId: youtubeId));
   }
 
   void _editReplay(BuildContext context, MatchModel match) {

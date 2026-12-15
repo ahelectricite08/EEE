@@ -3,19 +3,22 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../models/sedan_squad.dart';
 import '../../../../services/sedan_squad_service.dart';
 import '../../../../utils/pick_image_bytes.dart';
 import '../../../../utils/remote_image_url.dart';
 import '../../../../widgets/dvcr_network_image.dart';
+import '../../../../widgets/dvcr_toast.dart';
 import '../../admin_form_widgets.dart';
 import '../../admin_module_colors.dart';
 import '../../admin_palette.dart';
 import '../settings/settings_card.dart';
 
-/// Admin — effectif Sedan (`app_config/sedan_squad`).
-/// Utilisé pour les faits de jeu live, la composition et le jeu « XI probable ».
+/// Admin — effectifs Sedan R1 / R2.
+/// R1 : `app_config/sedan_squad` (XI probable, live R1).
+/// R2 : `app_config/sedan_squad_r2` (live réserve).
 class SedanSquadAdminSection extends StatefulWidget {
   const SedanSquadAdminSection({super.key});
 
@@ -29,19 +32,34 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
   final _positionCtrl = TextEditingController();
   bool _loading = true;
   bool _saving = false;
+  bool _syncing = false;
   String? _photoBusyId;
+  SedanSquadTeam _team = SedanSquadTeam.r1;
+  DateTime? _syncedAt;
   List<SedanSquadPlayer> _players = [];
   StreamSubscription<SedanSquad>? _sub;
 
-  static const _positions = ['GB', 'DEF', 'MIL', 'ATT'];
+  static const _positions = ['GB', 'DEF', 'MIL', 'ATT', 'ENT'];
 
   @override
   void initState() {
     super.initState();
-    _sub = SedanSquadService.watch().listen((squad) {
-      if (!mounted) return;
+    _listenTeam(_team);
+  }
+
+  void _listenTeam(SedanSquadTeam team) {
+    _sub?.cancel();
+    setState(() {
+      _team = team;
+      _loading = true;
+      _players = [];
+      _syncedAt = null;
+    });
+    _sub = SedanSquadService.watch(team).listen((squad) {
+      if (!mounted || _team != team) return;
       setState(() {
         _players = List<SedanSquadPlayer>.from(squad.players);
+        _syncedAt = squad.syncedAt;
         _loading = false;
       });
     });
@@ -59,24 +77,51 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
   Future<void> _save() async {
     setState(() => _saving = true);
     try {
-      await SedanSquadService.save(SedanSquad(players: _players));
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Effectif Sedan enregistré (${_players.length} joueur${_players.length > 1 ? 's' : ''}).',
-            style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-          ),
-          backgroundColor: adminGreenAccent,
+      await SedanSquadService.save(
+        SedanSquad(
+          players: _players,
+          team: _team,
+          syncedAt: _syncedAt,
+          source: 'manual',
         ),
+        team: _team,
+      );
+      if (!mounted) return;
+      showDvcrSuccessToast(
+        context,
+        'Effectif ${_team.label} enregistré '
+        '(${_players.length} joueur${_players.length > 1 ? 's' : ''}).',
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erreur : $e'), backgroundColor: adminRed),
-      );
+      showDvcrErrorToast(context, 'Erreur : $e');
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _syncFromClub() async {
+    if (_syncing) return;
+    setState(() => _syncing = true);
+    try {
+      final res = await SedanSquadService.syncFromClubSite();
+      if (!mounted) return;
+      final r1 = res['r1'];
+      final r2 = res['r2'];
+      final n1 = r1 is Map ? (r1['count'] ?? 0) : 0;
+      final n2 = r2 is Map ? (r2['count'] ?? 0) : 0;
+      final p1 = r1 is Map ? (r1['photosUploaded'] ?? 0) : 0;
+      final p2 = r2 is Map ? (r2['photosUploaded'] ?? 0) : 0;
+      showDvcrSuccessToast(
+        context,
+        'Sync club OK — R1: $n1 ($p1 photos), '
+        'R2: $n2 ($p2 photos) — joueurs + staff.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      showDvcrErrorToast(context, 'Sync effectifs : $e');
+    } finally {
+      if (mounted) setState(() => _syncing = false);
     }
   }
 
@@ -87,16 +132,16 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
       (p) => p.name.toLowerCase() == name.toLowerCase(),
     );
     if (exists) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Ce joueur est déjà dans l’effectif.'),
-          backgroundColor: adminRed,
-        ),
-      );
+      showDvcrErrorToast(context, 'Ce joueur / coach est déjà dans l’effectif.');
       return;
     }
     final number = int.tryParse(_numberCtrl.text.trim());
-    final position = _positionCtrl.text.trim().toUpperCase();
+    final rawPos = _positionCtrl.text.trim();
+    final isCoach = rawPos.toUpperCase() == 'ENT' ||
+        SedanSquadPositions.isStaffPosition(rawPos) ||
+        rawPos.toLowerCase().contains('entraîneur') ||
+        rawPos.toLowerCase().contains('entraineur') ||
+        rawPos.toLowerCase().contains('coach');
     setState(() {
       _players = [
         ..._players,
@@ -104,7 +149,13 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
           id: SedanSquadService.newPlayerId(name),
           name: name,
           number: (number != null && number > 0) ? number : null,
-          position: position.isEmpty ? null : position,
+          position: rawPos.isEmpty
+              ? (isCoach ? 'Entraîneur' : null)
+              : (isCoach
+                  ? (rawPos.toUpperCase() == 'ENT' ? 'Entraîneur' : rawPos)
+                  : rawPos.toUpperCase()),
+          manual: true,
+          role: isCoach ? SedanSquadRole.coach : SedanSquadRole.player,
         ),
       ];
       _nameCtrl.clear();
@@ -141,9 +192,7 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
       picked = result;
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_photoError(e)), backgroundColor: adminRed),
-      );
+      showDvcrErrorToast(context, _photoError(e));
       return;
     }
     setState(() => _photoBusyId = player.id);
@@ -152,18 +201,20 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
         playerId: player.id,
         bytes: picked.bytes,
         extension: picked.extension,
+        team: _team,
       );
       if (!mounted) return;
       final next = _players
           .map((p) => p.id == player.id ? p.copyWith(photoUrl: url) : p)
           .toList();
       setState(() => _players = next);
-      await SedanSquadService.save(SedanSquad(players: next));
+      await SedanSquadService.save(
+        SedanSquad(players: next, team: _team, syncedAt: _syncedAt),
+        team: _team,
+      );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_photoError(e)), backgroundColor: adminRed),
-      );
+      showDvcrErrorToast(context, _photoError(e));
     } finally {
       if (mounted) setState(() => _photoBusyId = null);
     }
@@ -200,7 +251,7 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
             const SizedBox(height: 10),
             AdminField(
               ctrl: positionCtrl,
-              label: 'Poste (GB / DEF / MIL / ATT)',
+              label: 'Poste (GB / DEF / MIL / ATT / ENT)',
             ),
             const SizedBox(height: 10),
             AdminField(
@@ -234,7 +285,7 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
     }
     final name = nameCtrl.text.trim();
     final number = int.tryParse(numberCtrl.text.trim());
-    final position = positionCtrl.text.trim().toUpperCase();
+    final rawPos = positionCtrl.text.trim();
     final photoRaw = photoCtrl.text.trim();
     nameCtrl.dispose();
     numberCtrl.dispose();
@@ -244,13 +295,17 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
     if (photoRaw.isNotEmpty) {
       final warn = remoteImageAdminWarning(photoRaw);
       if (warn != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(warn), backgroundColor: adminRed),
-        );
+        showDvcrErrorToast(context, warn);
         return;
       }
     }
     final photo = photoRaw.isEmpty ? null : photoRaw;
+    final isCoach = rawPos.toUpperCase() == 'ENT' ||
+        SedanSquadPositions.isStaffPosition(rawPos) ||
+        rawPos.toLowerCase().contains('entraîneur') ||
+        rawPos.toLowerCase().contains('entraineur') ||
+        rawPos.toLowerCase().contains('coach') ||
+        player.isCoach;
     setState(() {
       _players = _players
           .map(
@@ -259,8 +314,19 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
                     id: p.id,
                     name: name,
                     number: (number != null && number > 0) ? number : null,
-                    position: position.isEmpty ? null : position,
+                    position: rawPos.isEmpty
+                        ? (isCoach ? 'Entraîneur' : null)
+                        : (isCoach
+                            ? (rawPos.toUpperCase() == 'ENT'
+                                ? 'Entraîneur'
+                                : rawPos)
+                            : rawPos.toUpperCase()),
                     photoUrl: photo,
+                    sourceSlug: p.sourceSlug,
+                    manual: p.manual,
+                    role: isCoach
+                        ? SedanSquadRole.coach
+                        : SedanSquadRole.player,
                   )
                 : p,
           )
@@ -271,7 +337,7 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
   @override
   Widget build(BuildContext context) {
     return SettingsCard(
-      title: 'EFFECTIF SEDAN',
+      title: 'EFFECTIFS SEDAN',
       icon: Icons.groups_rounded,
       color: AdminModuleColors.preparation,
       child: _loading
@@ -290,18 +356,72 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Liste des joueurs CSSA pour le Direct (compo & buteurs), '
-                    'et pour le jeu « XI probable » des fans. Une photo par '
-                    'joueur s’affiche sur le onze une fois les 11 posés. '
-                    'Le XI se verrouille 24 h avant le match (compos '
-                    'souvent la veille), puis à la publication de la compo '
-                    'officielle.',
+                    'R1 : Direct, compo & XI probable. R2 : Direct réserve. '
+                    'Sync depuis cs-sedan.fr/effectifs (photos → Storage).',
                     style: GoogleFonts.inter(
                       fontSize: 11,
                       height: 1.4,
                       color: adminGrey,
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  SegmentedButton<SedanSquadTeam>(
+                    segments: const [
+                      ButtonSegment(
+                        value: SedanSquadTeam.r1,
+                        label: Text('R1'),
+                        icon: Icon(Icons.looks_one_rounded, size: 16),
+                      ),
+                      ButtonSegment(
+                        value: SedanSquadTeam.r2,
+                        label: Text('R2'),
+                        icon: Icon(Icons.looks_two_rounded, size: 16),
+                      ),
+                    ],
+                    selected: {_team},
+                    onSelectionChanged: (s) {
+                      if (s.isEmpty) return;
+                      _listenTeam(s.first);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.tonalIcon(
+                        onPressed: _syncing ? null : _syncFromClub,
+                        icon: _syncing
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.cloud_download_rounded, size: 18),
+                        label: Text(
+                          _syncing ? 'Sync…' : 'Sync cs-sedan.fr',
+                          style: GoogleFonts.inter(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () {
+                          launchUrl(
+                            Uri.parse(_team.effectifsAnchorUrl),
+                            mode: LaunchMode.externalApplication,
+                          );
+                        },
+                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                        label: Text('Voir ${_team.label} sur le site'),
+                      ),
+                    ],
+                  ),
+                  if (_syncedAt != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Dernière sync : ${_syncedAt!.toLocal()}',
+                      style: GoogleFonts.inter(fontSize: 10, color: adminGrey),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -331,8 +451,8 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
                       Expanded(
                         child: AdminField(
                           ctrl: _positionCtrl,
-                          label: 'Poste (optionnel)',
-                          hint: 'ATT',
+                          label: 'Poste / rôle',
+                          hint: 'ATT ou ENT',
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -376,7 +496,8 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'JOUEURS (${_players.length})',
+                    'EFFECTIF (${_players.length}'
+                    '${_players.where((p) => p.isCoach).isEmpty ? '' : ' · ${_players.where((p) => p.isCoach).length} coachs'})',
                     style: GoogleFonts.barlowCondensed(
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
@@ -387,7 +508,7 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
                   const SizedBox(height: 8),
                   if (_players.isEmpty)
                     Text(
-                      'Aucun joueur — ajoute l’effectif pour activer les pickers.',
+                      'Aucun joueur / coach — sync club ou ajout manuel (ENT).',
                       style: GoogleFonts.inter(fontSize: 11, color: adminGrey),
                     )
                   else
@@ -424,16 +545,20 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
                                         color: adminTextPrimary,
                                       ),
                                     ),
-                                    if (p.number != null ||
+                                    if (p.isCoach ||
+                                        p.number != null ||
                                         p.position != null)
                                       Text(
                                         [
+                                          if (p.isCoach) 'Coach',
                                           if (p.number != null) '${p.number}',
                                           if (p.position != null) p.position!,
                                         ].join(' · '),
                                         style: GoogleFonts.inter(
                                           fontSize: 10,
-                                          color: adminGrey,
+                                          color: p.isCoach
+                                              ? adminGold
+                                              : adminGrey,
                                           fontWeight: FontWeight.w600,
                                         ),
                                       ),
@@ -512,7 +637,7 @@ class _SedanSquadAdminSectionState extends State<SedanSquadAdminSection> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Firestore · app_config/sedan_squad',
+                    'Firestore · app_config/${_team.firestoreDocId}',
                     style: GoogleFonts.inter(fontSize: 10, color: adminGrey),
                   ),
                 ],

@@ -24,7 +24,8 @@ void main() {
 
       expect(src.fromLineup, isTrue);
       expect(src.useSedanSquadFallback, isFalse);
-      expect(src.names, ['9 Koffi', '10 Lopez', '16 Ndiaye']);
+      expect(src.coachName, 'Tissier');
+      expect(src.names, ['9 Koffi', '10 Lopez', '16 Ndiaye', 'Tissier']);
     });
 
     test('opponent goal uses away composition when present', () {
@@ -81,6 +82,36 @@ void main() {
       expect(src.fromLineup, isFalse);
       expect(src.useSedanSquadFallback, isTrue);
       expect(src.opponentWithoutLineup, isFalse);
+      expect(src.sedanTeam.name, 'r1');
+    });
+
+    test('Sedan R2 matchId falls back to effectif R2', () {
+      final src = LiveEventPlayerSource.fromLive(
+        live: {
+          'team1': 'CSSA Sedan',
+          'team2': 'Réserve X',
+          'matchId': 'fff_r2_123',
+        },
+        selectedTeam: 'CSSA Sedan',
+      );
+
+      expect(src.useSedanSquadFallback, isTrue);
+      expect(src.sedanTeam.name, 'r2');
+    });
+
+    test('Sedan Régional 2 competition falls back to effectif R2', () {
+      final src = LiveEventPlayerSource.fromLive(
+        live: {
+          'team1': 'Sedan',
+          'team2': 'Troyes 2',
+          'matchId': 'manual_1',
+          'competition': 'Régional 2',
+        },
+        selectedTeam: 'Sedan',
+      );
+
+      expect(src.useSedanSquadFallback, isTrue);
+      expect(src.sedanTeam.name, 'r2');
     });
   });
 

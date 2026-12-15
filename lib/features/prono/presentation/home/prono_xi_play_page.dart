@@ -1,15 +1,19 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../models/lineup_prediction.dart';
 import '../../../../models/match_lineup.dart';
 import '../../../../models/match_model.dart';
 import '../../../../widgets/lineup_prediction_game.dart';
+import '../../domain/prono_lock.dart';
+import '../shell/prono_v2_chrome.dart';
 import '../theme/prono_theme.dart';
 import '../theme/prono_tokens.dart';
 import '../widgets/prono_page_header.dart';
 import '../widgets/prono_ui.dart';
 
 /// Même jeu XI que l’onglet Compo de la fiche match, ouvert depuis Pronos.
+/// Avant J-7 : écran « Compo dans X » uniquement — pas le sélecteur.
 class PronoXiPlayPage extends StatelessWidget {
   static const _pageAccent = PronoPageAccent.accueil;
 
@@ -58,6 +62,19 @@ class PronoXiPlayPage extends StatelessWidget {
                     : match;
               } catch (_) {
                 liveMatch = match;
+              }
+              // Avant J-7 : pas de sélecteur — countdown seulement.
+              // Après fermeture : le jeu reste en lecture (verrouillé).
+              if (LineupPrediction.isTooEarly(liveMatch.date)) {
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
+                  child: PronoV2LockedNote(
+                    eyebrow: 'XI probable',
+                    title: compoOpensInLabel(liveMatch.date),
+                    body: 'La compo ouvre 7 jours avant le match '
+                        'et se ferme 1 jour avant le coup d’envoi.',
+                  ),
+                );
               }
               return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
                 stream: db.collection('match_stats').doc(match.id).snapshots(),

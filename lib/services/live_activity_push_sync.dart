@@ -296,6 +296,12 @@ class LiveActivityPushSync {
     if (matchId.isEmpty) return null;
 
     final lastEvent = (data['lastEvent'] ?? '').toString();
+    final isTest = data['isTest'] == '1' ||
+        data['isTest'] == true ||
+        matchId.startsWith('test_');
+    // FCM sandbox : les non-admin ne doivent pas appliquer ce hub
+    // (LiveMatchActivityService filtre aussi ; ici on refuse tôt).
+    if (isTest) return null;
     return LiveHubState(
       isMatchLive: true,
       isEmissionLive: false,
@@ -315,6 +321,7 @@ class LiveActivityPushSync {
       isExtraFulltime: lastEvent == 'extra_fulltime',
       isExtraTimePlaying: lastEvent == 'extra_time',
       liveMatchId: matchId,
+      isTestLive: false,
     );
   }
 

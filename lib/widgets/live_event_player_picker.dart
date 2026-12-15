@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../models/live_event_player_source.dart';
@@ -7,8 +8,9 @@ import '../navigation/main_shell_insets.dart';
 import '../screens/admin/admin_palette.dart';
 import '../screens/home/home_palette.dart';
 import '../services/sedan_squad_service.dart';
+import 'dvcr_network_image.dart';
 
-/// Champ joueur live : compo du match si elle existe, sinon repli.
+/// Champ joueur live : compo du match si elle existe, sinon repli effectif R1/R2.
 class LiveEventPlayerPicker extends StatelessWidget {
   final TextEditingController controller;
   final String label;
@@ -34,10 +36,11 @@ class LiveEventPlayerPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final squadLabel = source.sedanTeam.label;
     final hint = source.hasLineupPlayers
         ? 'Compo du match ou saisie'
         : source.useSedanSquadFallback
-            ? 'Effectif ou saisie manuelle'
+            ? 'Effectif $squadLabel ou saisie manuelle'
             : LiveEventPlayerSource.quietOpponentHint;
 
     return Column(
@@ -66,17 +69,17 @@ class LiveEventPlayerPicker extends StatelessWidget {
         ),
         if (source.hasLineupPlayers) ...[
           const SizedBox(height: 10),
-          Text(
-            'COMPOSITION',
-            style: GoogleFonts.inter(
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
-              color: _muted,
+          if (source.starters.isNotEmpty) ...[
+            Text(
+              'COMPOSITION',
+              style: GoogleFonts.inter(
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.8,
+                color: _muted,
+              ),
             ),
-          ),
-          const SizedBox(height: 6),
-          if (source.starters.isNotEmpty)
+            const SizedBox(height: 6),
             _ChipWrap(
               names: source.starters,
               selected: controller.text.trim(),
@@ -86,6 +89,7 @@ class LiveEventPlayerPicker extends StatelessWidget {
               surface: _surface,
               text: _text,
             ),
+          ],
           if (source.substitutes.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
@@ -108,13 +112,35 @@ class LiveEventPlayerPicker extends StatelessWidget {
               text: _text,
             ),
           ],
+          if (source.hasCoach) ...[
+            const SizedBox(height: 8),
+            Text(
+              'ENTRAÎNEUR',
+              style: GoogleFonts.inter(
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.8,
+                color: _muted,
+              ),
+            ),
+            const SizedBox(height: 6),
+            _ChipWrap(
+              names: [source.coachName.trim()],
+              selected: controller.text.trim(),
+              onPick: _pick,
+              filet: _filet,
+              hairline: _hairline,
+              surface: _surface,
+              text: _text,
+            ),
+          ],
         ] else if (source.useSedanSquadFallback) ...[
           const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: () => _openSquadSheet(context),
             icon: Icon(Icons.groups_outlined, size: 18, color: _filet),
             label: Text(
-              'Choisir dans l’effectif',
+              'Choisir dans l’effectif ${source.sedanTeam.label}',
               style: GoogleFonts.inter(
                 fontWeight: FontWeight.w700,
                 fontSize: 12,
@@ -159,6 +185,7 @@ class LiveEventPlayerPicker extends StatelessWidget {
       builder: (ctx) => _PaperNameSheet(
         title: label,
         adminStyle: adminStyle,
+        team: source.sedanTeam,
       ),
     );
     if (picked != null && picked.isNotEmpty) {
@@ -260,10 +287,12 @@ class _PaperChip extends StatelessWidget {
 class _PaperNameSheet extends StatefulWidget {
   final String title;
   final bool adminStyle;
+  final SedanSquadTeam team;
 
   const _PaperNameSheet({
     required this.title,
     required this.adminStyle,
+    required this.team,
   });
 
   @override
@@ -273,11 +302,164 @@ class _PaperNameSheet extends StatefulWidget {
 class _PaperNameSheetState extends State<_PaperNameSheet> {
   final _filterCtrl = TextEditingController();
   String _query = '';
+  bool _adding = false;
 
   @override
   void dispose() {
     _filterCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _addManual() async {
+    if (_adding) return;
+    final nameCtrl = TextEditingController();
+    final numberCtrl = TextEditingController();
+    final positionCtrl = TextEditingController();
+    var asCoach = false;
+    final request = await showDialog<_ManualPlayerRequest>(
+      context: context,
+      builder: (ctx) {
+        final adminStyle = widget.adminStyle;
+        final text = adminStyle ? adminTextPrimary : homeText;
+        final muted = adminStyle ? adminGrey : homeMutedText;
+        final filet = adminStyle ? adminGreenAccent : homeGreen;
+        return StatefulBuilder(
+          builder: (ctx, setLocal) => AlertDialog(
+            backgroundColor: adminStyle ? adminCard : homeSurface,
+            title: Text(
+              asCoach ? 'Ajouter un entraîneur' : 'Ajouter un joueur',
+              style: GoogleFonts.barlowCondensed(
+                fontWeight: FontWeight.w800,
+                color: text,
+              ),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Effectif ${widget.team.label} — enregistrement dans le club '
+                  'pour les prochains directs.',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: muted,
+                    height: 1.35,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    'Entraîneur / coach',
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: text,
+                    ),
+                  ),
+                  value: asCoach,
+                  activeColor: filet,
+                  onChanged: (v) => setLocal(() {
+                    asCoach = v;
+                    if (v && positionCtrl.text.trim().isEmpty) {
+                      positionCtrl.text = 'Entraîneur';
+                    }
+                  }),
+                ),
+                const SizedBox(height: 4),
+                TextField(
+                  controller: nameCtrl,
+                  autofocus: true,
+                  textCapitalization: TextCapitalization.words,
+                  style: GoogleFonts.inter(color: text, fontSize: 14),
+                  decoration: InputDecoration(
+                    labelText: 'Nom *',
+                    labelStyle: GoogleFonts.inter(color: muted, fontSize: 13),
+                  ),
+                ),
+                if (!asCoach) ...[
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: numberCtrl,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    style: GoogleFonts.inter(color: text, fontSize: 14),
+                    decoration: InputDecoration(
+                      labelText: 'Numéro (optionnel)',
+                      labelStyle:
+                          GoogleFonts.inter(color: muted, fontSize: 13),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                TextField(
+                  controller: positionCtrl,
+                  textCapitalization: asCoach
+                      ? TextCapitalization.sentences
+                      : TextCapitalization.characters,
+                  style: GoogleFonts.inter(color: text, fontSize: 14),
+                  decoration: InputDecoration(
+                    labelText: asCoach
+                        ? 'Rôle (Entraîneur, adjoint…)'
+                        : 'Poste GB / DEF / MIL / ATT',
+                    labelStyle: GoogleFonts.inter(color: muted, fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text('Annuler', style: GoogleFonts.inter(color: muted)),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final name = nameCtrl.text.trim();
+                  if (name.isEmpty) return;
+                  Navigator.pop(
+                    ctx,
+                    _ManualPlayerRequest(
+                      name: name,
+                      number: int.tryParse(numberCtrl.text.trim()),
+                      position: asCoach
+                          ? positionCtrl.text.trim()
+                          : positionCtrl.text.trim().toUpperCase(),
+                      asCoach: asCoach,
+                    ),
+                  );
+                },
+                style: FilledButton.styleFrom(backgroundColor: filet),
+                child: const Text('Ajouter'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    nameCtrl.dispose();
+    numberCtrl.dispose();
+    positionCtrl.dispose();
+    if (request == null || !mounted) return;
+
+    setState(() => _adding = true);
+    try {
+      final player = await SedanSquadService.addManualPlayer(
+        name: request.name,
+        number: request.number,
+        position: request.position.isEmpty ? null : request.position,
+        role: request.asCoach ? SedanSquadRole.coach : SedanSquadRole.player,
+        team: widget.team,
+      );
+      if (!mounted) return;
+      Navigator.pop(context, player.lineupName);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Ajout impossible : $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _adding = false);
+    }
   }
 
   @override
@@ -292,7 +474,7 @@ class _PaperNameSheetState extends State<_PaperNameSheet> {
     final inset = MainShellInsets.keyboardBottom(context);
 
     return DraggableScrollableSheet(
-      initialChildSize: 0.72,
+      initialChildSize: 0.78,
       minChildSize: 0.45,
       maxChildSize: 0.94,
       builder: (context, scrollCtrl) {
@@ -318,15 +500,33 @@ class _PaperNameSheetState extends State<_PaperNameSheet> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        widget.title.toUpperCase(),
-                        style: GoogleFonts.barlowCondensed(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: text,
-                          letterSpacing: 0.4,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.title.toUpperCase(),
+                            style: GoogleFonts.barlowCondensed(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: text,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                          Text(
+                            'Effectif ${widget.team.label}',
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: filet,
+                            ),
+                          ),
+                        ],
                       ),
+                    ),
+                    IconButton(
+                      tooltip: 'Ajouter un joueur',
+                      onPressed: _adding ? null : _addManual,
+                      icon: Icon(Icons.person_add_alt_1_rounded, color: filet),
                     ),
                     IconButton(
                       onPressed: () => Navigator.pop(context),
@@ -363,9 +563,10 @@ class _PaperNameSheetState extends State<_PaperNameSheet> {
               const SizedBox(height: 8),
               Expanded(
                 child: StreamBuilder<SedanSquad>(
-                  stream: SedanSquadService.watch(),
+                  stream: SedanSquadService.watch(widget.team),
                   builder: (context, snap) {
-                    final squad = snap.data ?? SedanSquad.empty;
+                    final squad = snap.data ??
+                        SedanSquad(team: widget.team);
                     if (snap.connectionState == ConnectionState.waiting &&
                         !snap.hasData) {
                       return Center(
@@ -376,10 +577,32 @@ class _PaperNameSheetState extends State<_PaperNameSheet> {
                       return Center(
                         child: Padding(
                           padding: const EdgeInsets.all(24),
-                          child: Text(
-                            'Effectif vide — saisie manuelle possible.',
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.inter(color: muted, fontSize: 13),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Effectif ${widget.team.label} vide — '
+                                'ajoute un joueur ou saisis le nom.',
+                                textAlign: TextAlign.center,
+                                style: GoogleFonts.inter(
+                                  color: muted,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              OutlinedButton.icon(
+                                onPressed: _adding ? null : _addManual,
+                                icon: Icon(Icons.person_add_alt_1_rounded,
+                                    color: filet, size: 18),
+                                label: Text(
+                                  'Ajouter un joueur',
+                                  style: GoogleFonts.inter(
+                                    fontWeight: FontWeight.w700,
+                                    color: filet,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       );
@@ -436,8 +659,8 @@ class _PaperNameSheetState extends State<_PaperNameSheet> {
                                       Navigator.pop(context, p.lineupName),
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 10,
+                                      horizontal: 10,
+                                      vertical: 8,
                                     ),
                                     decoration: BoxDecoration(
                                       color: surface,
@@ -449,6 +672,13 @@ class _PaperNameSheetState extends State<_PaperNameSheet> {
                                     ),
                                     child: Row(
                                       children: [
+                                        _PlayerFace(
+                                          player: p,
+                                          filet: filet,
+                                          hairline: hairline,
+                                          muted: muted,
+                                        ),
+                                        const SizedBox(width: 10),
                                         SizedBox(
                                           width: 28,
                                           child: Text(
@@ -486,6 +716,30 @@ class _PaperNameSheetState extends State<_PaperNameSheet> {
                             );
                           }),
                         ],
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: _adding ? null : _addManual,
+                          icon: Icon(
+                            Icons.person_add_alt_1_rounded,
+                            size: 18,
+                            color: filet,
+                          ),
+                          label: Text(
+                            'Joueur hors effectif',
+                            style: GoogleFonts.inter(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                              color: filet,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: filet,
+                            side: BorderSide(color: hairline, width: 1),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                        ),
                       ],
                     );
                   },
@@ -495,6 +749,69 @@ class _PaperNameSheetState extends State<_PaperNameSheet> {
           ),
         );
       },
+    );
+  }
+}
+
+class _ManualPlayerRequest {
+  final String name;
+  final int? number;
+  final String position;
+  final bool asCoach;
+
+  const _ManualPlayerRequest({
+    required this.name,
+    required this.number,
+    required this.position,
+    this.asCoach = false,
+  });
+}
+
+class _PlayerFace extends StatelessWidget {
+  final SedanSquadPlayer player;
+  final Color filet;
+  final Color hairline;
+  final Color muted;
+
+  const _PlayerFace({
+    required this.player,
+    required this.filet,
+    required this.hairline,
+    required this.muted,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const size = 36.0;
+    final url = player.photoUrl?.trim();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        width: size,
+        height: size,
+        color: hairline.withValues(alpha: 0.35),
+        child: url != null && url.isNotEmpty
+            ? DvcrNetworkImage(
+                url,
+                fit: BoxFit.cover,
+                width: size,
+                height: size,
+                cacheWidth: dvcrImageCacheWidth(context, size),
+              )
+            : Center(
+                child: Text(
+                  player.number?.toString() ??
+                      (player.name.isNotEmpty
+                          ? player.name.characters.first.toUpperCase()
+                          : '?'),
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: muted,
+                  ),
+                ),
+              ),
+      ),
     );
   }
 }

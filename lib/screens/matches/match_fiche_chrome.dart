@@ -473,14 +473,20 @@ class FicheResumePanel extends StatelessWidget {
                     FicheTextAction(
                       icon: Icons.sports_soccer_rounded,
                       label: shortcuts.pronoLabel,
-                      color: _goldDeep,
+                      color: shortcuts.pronoEnabled
+                          ? _goldDeep
+                          : MatchDetailTheme.textMuted,
+                      // Trop tôt : tap → toast papier « Prono dans X ».
                       onTap: onProno,
                     ),
                   if (shortcuts.compo)
                     FicheTextAction(
                       icon: Icons.groups_rounded,
-                      label: 'Faire ma compo',
-                      color: MatchDetailTheme.ink,
+                      label: shortcuts.compoLabel,
+                      color: shortcuts.compoEnabled
+                          ? MatchDetailTheme.ink
+                          : MatchDetailTheme.textMuted,
+                      // Trop tôt : tap → toast papier « Compo dans X ».
                       onTap: onCompo,
                     ),
                 ],

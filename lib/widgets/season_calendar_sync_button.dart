@@ -5,6 +5,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../services/favorite_season_calendar.dart';
 import '../services/favorite_team_calendar_service.dart';
 import '../services/user_preferences_service.dart';
+import 'dvcr_toast.dart';
 import 'favorite_team_picker_sheet.dart';
 
 const _seasonCalendarCaption = 'Sur le calendrier de ton téléphone';
@@ -116,16 +117,9 @@ class _SeasonCalendarSyncButtonState extends State<SeasonCalendarSyncButton> {
     });
   }
 
-  void _snack(String message) {
+  void _snack(String message, {DvcrToastVariant variant = DvcrToastVariant.info}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          message,
-          style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-        ),
-      ),
-    );
+    showDvcrToast(context, message, variant: variant);
   }
 
   Future<String?> _ensureTeam() async {
@@ -174,7 +168,12 @@ class _SeasonCalendarSyncButtonState extends State<SeasonCalendarSyncButton> {
         await showSeasonCalendarAccessDialog(context);
         return;
       }
-      _snack(FavoriteTeamCalendarService.userMessage(outcome));
+      _snack(
+        FavoriteTeamCalendarService.userMessage(outcome),
+        variant: outcome.status == FavoriteTeamCalendarStatus.synced
+            ? DvcrToastVariant.success
+            : DvcrToastVariant.info,
+      );
       if (outcome.status == FavoriteTeamCalendarStatus.synced) {
         setState(() {
           _synced = true;
@@ -183,7 +182,10 @@ class _SeasonCalendarSyncButtonState extends State<SeasonCalendarSyncButton> {
       }
     } catch (_) {
       if (mounted) {
-        _snack('Impossible d’ajouter au calendrier.');
+        _snack(
+          'Impossible d’ajouter au calendrier.',
+          variant: DvcrToastVariant.error,
+        );
       }
     } finally {
       if (mounted) {

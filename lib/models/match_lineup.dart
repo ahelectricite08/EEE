@@ -17,7 +17,10 @@ class MatchLineupSide {
       starters.any((e) => e.trim().isNotEmpty) ||
       substitutes.any((e) => e.trim().isNotEmpty);
 
-  /// Titulaires + remplaçants (sans coach / staff) pour le vote homme du match.
+  /// Titulaires + remplaçants pour le vote homme du match.
+  ///
+  /// Exclut les libellés génériques (« Entraîneur », « Staff ») mais **inclut**
+  /// le coach nommé ([coach]) s’il est renseigné — candidat MOTM possible.
   List<String> get playerNamesForMotm {
     final seen = <String>{};
     final out = <String>[];
@@ -25,11 +28,26 @@ class MatchLineupSide {
     for (final raw in [...starters, ...substitutes]) {
       final name = raw.trim();
       if (name.isEmpty || seen.contains(name)) continue;
+      // Coach nommé : on le rajoute plus bas (une seule fois, en fin de liste).
+      if (coachName.isNotEmpty &&
+          name.toLowerCase() == coachName.toLowerCase()) {
+        continue;
+      }
       if (isStaffOrCoachLabel(name, coachName: coachName)) continue;
       seen.add(name);
       out.add(name);
     }
+    if (coachName.isNotEmpty && seen.add(coachName)) {
+      out.add(coachName);
+    }
     return out;
+  }
+
+  /// Vrai si [name] est le coach de ce côté (champ [coach]).
+  bool isCoachCandidate(String name) {
+    final c = coach.trim();
+    final n = name.trim();
+    return c.isNotEmpty && n.isNotEmpty && c.toLowerCase() == n.toLowerCase();
   }
 
   bool get hasMotmPlayers => playerNamesForMotm.isNotEmpty;

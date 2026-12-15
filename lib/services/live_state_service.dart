@@ -49,6 +49,9 @@ class LiveHubState {
   /// URL WHIP publish (vide en mode URL externe).
   final String radioWhipUrl;
 
+  /// `live/current.isTest` ou matchId `test_*` — Mode test admin.
+  final bool isTestLive;
+
   const LiveHubState({
     required this.isMatchLive,
     required this.isEmissionLive,
@@ -85,12 +88,14 @@ class LiveHubState {
     this.radioRoomName = '',
     this.radioHlsUrl = '',
     this.radioWhipUrl = '',
+    this.isTestLive = false,
   });
 
   static const LiveHubState empty = LiveHubState(
     isMatchLive: false,
     isEmissionLive: false,
     liveMatchId: '',
+    isTestLive: false,
   );
 
   bool get anyLive => isMatchLive || isEmissionLive;
@@ -130,6 +135,7 @@ class LiveHubState {
         radioRoomName,
         radioHlsUrl,
         radioWhipUrl,
+        isTestLive,
         timelineEvents.length,
         timelineEvents
             .map((e) => '${e['type']}|${e['player']}|${e['minute']}|${e['team']}')
@@ -188,6 +194,7 @@ class LiveHubState {
         matchIdStr.isNotEmpty &&
         !isSyntheticLiveSession;
     final emLive = emission?.exists == true;
+    final testLive = cur?['isTest'] == true || matchIdStr.startsWith('test_');
 
     final rawEvents = cur?['events'];
     final events = rawEvents is List
@@ -237,6 +244,7 @@ class LiveHubState {
       radioRoomName: (cur?['radioRoomName']?.toString() ?? '').trim(),
       radioHlsUrl: (cur?['radioHlsUrl']?.toString() ?? '').trim(),
       radioWhipUrl: (cur?['radioWhipUrl']?.toString() ?? '').trim(),
+      isTestLive: testLive,
     );
   }
 }

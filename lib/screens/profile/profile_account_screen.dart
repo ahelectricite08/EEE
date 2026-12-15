@@ -21,6 +21,7 @@ import '../../services/notification_prefs_service.dart';
 import '../../services/referral_service.dart';
 import '../../services/team_dvcr_members_service.dart';
 import '../../services/user_preferences_service.dart';
+import '../../widgets/dvcr_toast.dart';
 import '../../widgets/favorite_team_picker_sheet.dart';
 import 'profile_avatar_screen.dart';
 import 'profile_palette.dart';
@@ -279,14 +280,10 @@ class _ProfileAccountScreenState extends State<ProfileAccountScreen> {
     try {
       await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('E-mail de réinitialisation envoyé.')),
-      );
+      showDvcrSuccessToast(context, 'E-mail de réinitialisation envoyé.');
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AuthService.errorMessage(e))),
-      );
+      showDvcrErrorToast(context, AuthService.errorMessage(e));
     }
   }
 
@@ -346,9 +343,7 @@ class _ProfileAccountScreenState extends State<ProfileAccountScreen> {
     if (code.isEmpty || !mounted) return;
     await Clipboard.setData(ClipboardData(text: code));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Code parrainage copié.')),
-    );
+    showDvcrSuccessToast(context, 'Code parrainage copié.');
     setState(() => _myReferralCode = code);
   }
 
@@ -396,14 +391,10 @@ class _ProfileAccountScreenState extends State<ProfileAccountScreen> {
       await ReferralService.useCode(trimmed);
       await _loadReferralData();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Code parrainage appliqué.')),
-      );
+      showDvcrSuccessToast(context, 'Code parrainage appliqué.');
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Code invalide: $e')),
-      );
+      showDvcrErrorToast(context, 'Code invalide: $e');
     }
   }
 
@@ -914,24 +905,13 @@ class _ProfileAccountScreenState extends State<ProfileAccountScreen> {
       }
     } on FirebaseAuthException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              AuthService.errorMessage(e),
-              style: GoogleFonts.inter(fontSize: 13),
-            ),
-          ),
-        );
+        showDvcrErrorToast(context, AuthService.errorMessage(e));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Impossible de supprimer le compte. Réessaie plus tard.',
-              style: GoogleFonts.inter(fontSize: 13),
-            ),
-          ),
+        showDvcrErrorToast(
+          context,
+          'Impossible de supprimer le compte. Réessaie plus tard.',
         );
       }
     } finally {

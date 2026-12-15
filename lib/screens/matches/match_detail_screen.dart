@@ -6,17 +6,17 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../models/match_model.dart';
 import '../../models/match_stats_schema.dart';
 import '../../models/match_lineup.dart';
-import '../../models/video_model.dart';
 import '../../services/favorites_service.dart';
 import '../../services/notification_service.dart';
 import '../../features/home/domain/home_affiche.dart';
-import '../../features/prono/presentation/home/prono_xi_play_page.dart';
+import '../../utils/open_compo_for_match.dart';
 import '../../utils/open_prono_for_match.dart';
 import '../../utils/match_competition.dart';
+import '../../widgets/dvcr_toast.dart';
 import '../../navigation/prono_championship_rollout.dart';
 import '../../services/feature_flags_service.dart';
 import '../../services/match_stats_repository.dart';
-import '../video_web_screen.dart';
+import '../../features/home/presentation/screens/home_videos_page.dart';
 import '../../widgets/match_lineups_detail_card.dart';
 import '../../widgets/square_partner_logo.dart';
 import '../../widgets/match_rating_summary.dart';
@@ -38,6 +38,7 @@ import '../../services/live_state_service.dart';
 import '../../services/live_match_phase.dart';
 import '../../services/live_radio_service.dart';
 import '../../services/lineup_prediction_service.dart';
+import '../../services/motm_vote_service.dart';
 import '../../services/sedan_squad_service.dart';
 import '../../models/sedan_squad.dart';
 import '../../utils/match_device_calendar.dart';
@@ -208,11 +209,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
     if (mode == null || !mounted) return;
     final reference = FavoritesService.ref(FavoriteType.match, m.id);
     if (reference == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Connecte-toi pour activer un rappel.'),
-        ),
-      );
+      showDvcrInfoToast(context, 'Connecte-toi pour activer un rappel.');
       return;
     }
     final snap = await reference.get();
@@ -243,10 +240,9 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
       mode: mode,
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Rappel programmé ${mode.label.toLowerCase()}.'),
-      ),
+    showDvcrSuccessToast(
+      context,
+      'Rappel programmé ${mode.label.toLowerCase()}.',
     );
   }
 
@@ -344,12 +340,9 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                           mode: mode,
                         );
                         if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Rappel programme ${mode.label.toLowerCase()}.',
-                            ),
-                          ),
+                        showDvcrSuccessToast(
+                          context,
+                          'Rappel programmé ${mode.label.toLowerCase()}.',
                         );
                       } else {
                         await FavoritesService.toggle(
@@ -473,12 +466,9 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
             competition: m.competition,
             team1: m.team1,
             team2: m.team2,
+            matchDate: m.date,
           ),
-          onCompo: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => PronoXiPlayPage(match: m),
-            ),
-          ),
+          onCompo: () => openCompoForMatch(context, m),
           onRappel: () => _programReminder(m),
           onWatch: () => _openWatch(m),
         );
@@ -697,16 +687,9 @@ class _MatchHeroRadioListenButton extends StatelessWidget {
                       }
                     } catch (e) {
                       if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            LiveRadioService.userFacingMessage(e),
-                            style: GoogleFonts.inter(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          backgroundColor: MatchDetailPalette.red,
-                        ),
+                      showDvcrErrorToast(
+                        context,
+                        LiveRadioService.userFacingMessage(e),
                       );
                     }
                   },
@@ -1425,9 +1408,12 @@ class _MatchLiveSummary extends StatelessWidget {
                   player: manOfTheMatchName,
                   partnerName: manOfTheMatchPartnerName,
                   partnerLogo: manOfTheMatchPartnerLogo,
+                  isCoach: MotmVoteService.winnerIsCoach(d),
                   sedanSide: isSedanTeam(
                     (d['motmVoteWinnerTeamName'] as String? ?? '').trim(),
                   ),
+                  competition: match.competition,
+                  matchId: match.id,
                 ),
               ],
               const SizedBox(height: 8),
@@ -1486,17 +1472,27 @@ class _ManOfTheMatchCard extends StatelessWidget {
   final String player;
   final String partnerName;
   final String partnerLogo;
+  final bool isCoach;
   final bool sedanSide;
+  final String? competition;
+  final String? matchId;
 
   const _ManOfTheMatchCard({
     required this.player,
     required this.partnerName,
     required this.partnerLogo,
+    this.isCoach = false,
     this.sedanSide = false,
+    this.competition,
+    this.matchId,
   });
 
   @override
   Widget build(BuildContext context) {
+    final squadTeam = SedanSquadService.teamForMatch(
+      competition: competition,
+      matchId: matchId,
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
       child: Column(
@@ -1507,7 +1503,7 @@ class _ManOfTheMatchCard extends StatelessWidget {
             children: [
               if (sedanSide) ...[
                 StreamBuilder<SedanSquad>(
-                  stream: SedanSquadService.watch(),
+                  stream: SedanSquadService.watch(squadTeam),
                   builder: (context, snap) {
                     final squad = snap.hasError
                         ? SedanSquad.empty
@@ -1516,7 +1512,7 @@ class _ManOfTheMatchCard extends StatelessWidget {
                       player: squad.faceForVoteLabel(player),
                       size: 48,
                       occupied: true,
-                      selected: true,
+                      frame: SedanPlayerFrameStyle.gold,
                     );
                   },
                 ),
@@ -1537,6 +1533,16 @@ class _ManOfTheMatchCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (isCoach) ...[
+                      Text(
+                        'Entraîneur',
+                        style: MatchDetailType.caption.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: MatchDetailPalette.gold,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                    ],
                     Text(
                       player,
                       maxLines: 2,
@@ -1587,20 +1593,7 @@ class _ReplayBanner extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: MatchDetailTheme.chapterGap),
       child: GestureDetector(
-        onTap: () {
-          final video = VideoModel(
-            id: match.id,
-            title: '${match.team1} - ${match.team2}',
-            youtubeId: id,
-            duration: '',
-            date: match.date,
-            category: 'resume',
-          );
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => VideoWebScreen(video: video)),
-          );
-        },
+        onTap: () => openHomeVideosPage(context, videoId: id),
         child: Container(
           height: 190,
           decoration: MatchDetailTheme.paper(),
@@ -3208,6 +3201,10 @@ class _LineUpTab extends StatelessWidget {
                     }
                     return _compositionUnavailablePlaceholder();
                   }
+                  // Avant J-7 : countdown, pas le sélecteur jouable.
+                  if (LineupPrediction.isTooEarly(match.date)) {
+                    return _CompoOpensSoonPanel(kickoff: match.date);
+                  }
                   return LineupPredictionGame(
                     match: match,
                     lineups: lineups,
@@ -3250,8 +3247,12 @@ class _OfficialLineupsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final squadTeam = SedanSquadService.teamForMatch(
+      competition: match.competition,
+      matchId: match.id,
+    );
     return StreamBuilder<SedanSquad>(
-      stream: SedanSquadService.watch(),
+      stream: SedanSquadService.watch(squadTeam),
       builder: (context, squadSnap) {
         final squad = squadSnap.hasError
             ? SedanSquad.empty
@@ -3369,6 +3370,38 @@ class _OfficialLineupsView extends StatelessWidget {
           },
         );
       },
+    );
+  }
+}
+
+class _CompoOpensSoonPanel extends StatelessWidget {
+  final DateTime kickoff;
+
+  const _CompoOpensSoonPanel({required this.kickoff});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              compoOpensInLabel(kickoff),
+              textAlign: TextAlign.center,
+              style: MatchDetailType.title.copyWith(fontSize: 22),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'La compo ouvre 7 jours avant le match '
+              'et se ferme 1 jour avant le coup d’envoi.',
+              textAlign: TextAlign.center,
+              style: MatchDetailType.meta,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

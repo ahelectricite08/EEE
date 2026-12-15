@@ -426,7 +426,7 @@ class MotmVoteAdminPanel extends StatelessWidget {
             Text(
               lineupMotm.team1Players.isNotEmpty ||
                       lineupMotm.team2Players.isNotEmpty
-                  ? 'La composition (XI + remplaçants, hors entraîneurs) pré-remplit le formulaire. Tu peux encore ajouter, modifier ou retirer des joueurs.'
+                  ? 'La composition (titulaires, remplaçants et entraîneur) pré-remplit le formulaire. Tu peux encore ajouter, modifier ou retirer des noms.'
                   : 'Prépare les 2 équipes puis lance le vote. Sans composition, saisis les joueurs à la main. Chaque supporter choisira une équipe, puis un seul joueur.',
               style: GoogleFonts.inter(fontSize: 12, color: adminGrey),
             )
@@ -483,6 +483,8 @@ class MotmVoteAdminPanel extends StatelessWidget {
                               .trim();
                           final candidateName =
                               (candidate['name'] as String? ?? '').trim();
+                          final isCoach =
+                              MotmVoteService.candidateIsCoach(candidate);
                           final votes = counts[candidateId] ?? 0;
                           final percent = totalVotes == 0
                               ? 0.0
@@ -508,14 +510,41 @@ class MotmVoteAdminPanel extends StatelessWidget {
                                   Row(
                                     children: [
                                       Expanded(
-                                        child: Text(
-                                          candidateName,
-                                          style: GoogleFonts.inter(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                            color: adminTextPrimary,
-                                          ),
-                                        ),
+                                        child: isCoach
+                                            ? Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    'Entraîneur',
+                                                    style: GoogleFonts.inter(
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      letterSpacing: 0.4,
+                                                      color: adminGold,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 2),
+                                                  Text(
+                                                    candidateName,
+                                                    style: GoogleFonts.inter(
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: adminTextPrimary,
+                                                    ),
+                                                  ),
+                                                ],
+                                              )
+                                            : Text(
+                                                candidateName,
+                                                style: GoogleFonts.inter(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: adminTextPrimary,
+                                                ),
+                                              ),
                                       ),
                                       Text(
                                         '$votes vote${votes > 1 ? 's' : ''} • ${(percent * 100).round()}%',
@@ -744,6 +773,8 @@ class MotmVoteAdminPanel extends StatelessWidget {
       team2Name: team2Name,
       team1Players: team1Players,
       team2Players: team2Players,
+      team1CoachName: lineupMotm.team1Coach,
+      team2CoachName: lineupMotm.team2Coach,
       revealWinner: revealWinner,
       lineupPrefill:
           lineupMotm.team1Players.isNotEmpty ||
@@ -759,6 +790,8 @@ class MotmVoteAdminPanel extends StatelessWidget {
     required String team2Name,
     required List<String> team1Players,
     required List<String> team2Players,
+    String team1CoachName = '',
+    String team2CoachName = '',
     required bool revealWinner,
     bool lineupPrefill = false,
   }) {
@@ -780,6 +813,8 @@ class MotmVoteAdminPanel extends StatelessWidget {
         team2Name: team2Name,
         team1Players: team1Players,
         team2Players: team2Players,
+        team1CoachName: team1CoachName,
+        team2CoachName: team2CoachName,
         revealWinner: revealWinner,
         lineupPrefill: lineupPrefill,
       ),
@@ -814,6 +849,8 @@ class MotmVoteLaunchSheet extends StatefulWidget {
   final String team2Name;
   final List<String> team1Players;
   final List<String> team2Players;
+  final String team1CoachName;
+  final String team2CoachName;
   final bool revealWinner;
   final bool lineupPrefill;
   final Stream<List<Map<String, dynamic>>>? sponsorStream;
@@ -827,6 +864,8 @@ class MotmVoteLaunchSheet extends StatefulWidget {
     required this.team2Name,
     required this.team1Players,
     required this.team2Players,
+    this.team1CoachName = '',
+    this.team2CoachName = '',
     required this.revealWinner,
     this.lineupPrefill = false,
     this.sponsorStream,
@@ -938,7 +977,7 @@ class MotmVoteLaunchSheetState extends State<MotmVoteLaunchSheet> {
             const SizedBox(height: 6),
             Text(
               widget.lineupPrefill
-                  ? 'Joueurs pré-remplis depuis la composition (titulaires et remplaçants, hors entraîneurs). Tu peux modifier, ajouter ou retirer un nom avant de lancer.'
+                  ? 'Noms pré-remplis depuis la composition (titulaires, remplaçants et entraîneur). Tu peux modifier, ajouter ou retirer un nom avant de lancer.'
                   : 'Aucune composition détectée : saisis les joueurs à la main. Le supporter choisit d\'abord une équipe, puis un seul joueur.',
               style: GoogleFonts.inter(fontSize: 12, color: adminGrey),
             ),
@@ -1110,6 +1149,7 @@ class MotmVoteLaunchSheetState extends State<MotmVoteLaunchSheet> {
               title: 'EQUIPE 1',
               teamCtrl: _team1Ctrl,
               playerCtrls: _team1Ctrls,
+              coachName: widget.team1CoachName,
               onAdd: () {
                 _team1Ctrls.add(_own());
                 setState(() {});
@@ -1124,6 +1164,7 @@ class MotmVoteLaunchSheetState extends State<MotmVoteLaunchSheet> {
               title: 'EQUIPE 2',
               teamCtrl: _team2Ctrl,
               playerCtrls: _team2Ctrls,
+              coachName: widget.team2CoachName,
               onAdd: () {
                 _team2Ctrls.add(_own());
                 setState(() {});
@@ -1217,6 +1258,8 @@ class MotmVoteLaunchSheetState extends State<MotmVoteLaunchSheet> {
         team2Name: _team2Ctrl.text.trim(),
         team1Players: players1,
         team2Players: players2,
+        team1CoachName: widget.team1CoachName,
+        team2CoachName: widget.team2CoachName,
         sponsorId: _selectedSponsorId,
         sponsorName: _sponsorCtrl.text.trim(),
         sponsorLogo: _logoCtrl.text.trim(),
@@ -1252,6 +1295,7 @@ class _MotmTeamEditorBlock extends StatelessWidget {
   final String title;
   final TextEditingController teamCtrl;
   final List<TextEditingController> playerCtrls;
+  final String coachName;
   final VoidCallback onAdd;
   final ValueChanged<int> onRemove;
 
@@ -1259,9 +1303,16 @@ class _MotmTeamEditorBlock extends StatelessWidget {
     required this.title,
     required this.teamCtrl,
     required this.playerCtrls,
+    this.coachName = '',
     required this.onAdd,
     required this.onRemove,
   });
+
+  bool _isCoachField(TextEditingController ctrl) {
+    final coach = coachName.trim();
+    if (coach.isEmpty) return false;
+    return ctrl.text.trim().toLowerCase() == coach.toLowerCase();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1290,13 +1341,17 @@ class _MotmTeamEditorBlock extends StatelessWidget {
           ...playerCtrls.asMap().entries.map((entry) {
             final index = entry.key;
             final ctrl = entry.value;
+            final isCoach = _isCoachField(ctrl);
             return Padding(
               key: ObjectKey(ctrl),
               padding: const EdgeInsets.only(bottom: 8),
               child: Row(
                 children: [
                   Expanded(
-                    child: AdminField(ctrl: ctrl, label: 'Joueur ${index + 1}'),
+                    child: AdminField(
+                      ctrl: ctrl,
+                      label: isCoach ? 'Entraîneur' : 'Joueur ${index + 1}',
+                    ),
                   ),
                   if (playerCtrls.length > 2) ...[
                     const SizedBox(width: 8),

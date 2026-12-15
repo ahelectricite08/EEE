@@ -1,11 +1,11 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../services/favorite_season_calendar.dart';
 import '../../services/favorite_team_calendar_service.dart';
 import '../../services/user_preferences_service.dart';
+import '../../widgets/dvcr_toast.dart';
 import '../../widgets/favorite_team_picker_sheet.dart';
 import '../../widgets/season_calendar_sync_button.dart';
 import 'profile_palette.dart';
@@ -62,16 +62,9 @@ class _FavoriteTeamCalendarRowState extends State<FavoriteTeamCalendarRow> {
     } catch (_) {}
   }
 
-  void _snack(String message) {
+  void _snack(String message, {DvcrToastVariant variant = DvcrToastVariant.info}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          message,
-          style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-        ),
-      ),
-    );
+    showDvcrToast(context, message, variant: variant);
   }
 
   Future<String?> _pickFavoriteTeam() async {

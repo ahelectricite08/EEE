@@ -4,6 +4,7 @@
 const {
   isLeagueMemberOrOwner,
   leagueOwnerUid,
+  normalizeInviteCode,
   pickExistingInviteCode,
   randomLeagueInviteCode,
 } = require('./lib/league_invite_code');
@@ -48,6 +49,14 @@ assert(
   'secret prioritaire',
 );
 assert(randomLeagueInviteCode(() => 0).length === 6, 'code 6 caractères');
+assert(
+  normalizeInviteCode(' ab c-12 ') === 'ABC12',
+  'normalise espaces et tirets',
+);
+assert(
+  normalizeInviteCode('hprbu4') === 'HPRBU4',
+  'normalise minuscules',
+);
 
 if (failed) {
   console.error(`${failed} failure(s)`);

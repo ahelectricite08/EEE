@@ -45,18 +45,53 @@ void main() {
       );
     });
 
-    test('window opens 7 days before', () {
+    test('window opens 7 days before (inclusive) and closes at kickoff', () {
+      final openAt = kickoff.subtract(const Duration(days: 7));
       expect(
-        isMatchPronoWindowOpen(kickoff, now: DateTime(2026, 9, 26, 17, 0)),
+        isMatchPronoWindowOpen(
+          kickoff,
+          now: openAt.subtract(const Duration(seconds: 1)),
+        ),
         isFalse,
       );
+      expect(isMatchPronoWindowOpen(kickoff, now: openAt), isTrue);
       expect(
         isMatchPronoWindowOpen(kickoff, now: DateTime(2026, 9, 28, 12, 0)),
         isTrue,
       );
       expect(
+        isMatchPronoWindowOpen(
+          kickoff,
+          now: kickoff.subtract(const Duration(seconds: 1)),
+        ),
+        isTrue,
+      );
+      expect(isMatchPronoWindowOpen(kickoff, now: kickoff), isFalse);
+      expect(
         isMatchPronoViewable(kickoff, now: DateTime(2026, 10, 4, 19, 0)),
         isTrue,
+      );
+      expect(
+        pronoCtaLabel(
+          matchDate: kickoff,
+          hasPred: false,
+          now: openAt.subtract(const Duration(days: 1)),
+        ),
+        'Prono ouvert dans 1 j',
+      );
+      expect(
+        pronoOpensInLabel(
+          kickoff,
+          now: openAt.subtract(const Duration(days: 1)),
+        ),
+        'Prono dans 1 j',
+      );
+      expect(
+        compoOpensInLabel(
+          kickoff,
+          now: openAt.subtract(const Duration(days: 2, hours: 3)),
+        ),
+        'Compo dans 2 j',
       );
     });
 

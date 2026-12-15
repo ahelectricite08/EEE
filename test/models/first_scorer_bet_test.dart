@@ -11,8 +11,20 @@ void main() {
     expect(FirstScorerBetConfig.fromMap({'enabled': true}).showInApp, isTrue);
   });
 
-  test('locks at kickoff like 1N2, not when live starts early', () {
+  test('locks outside [kickoff−7j, kickoff) like 1N2', () {
     final ko = DateTime(2026, 8, 28, 20);
+    final openAt = ko.subtract(const Duration(days: 7));
+    expect(
+      firstScorerBetIsLocked(
+        kickoff: ko,
+        now: openAt.subtract(const Duration(seconds: 1)),
+      ),
+      isTrue,
+    );
+    expect(
+      firstScorerBetIsLocked(kickoff: ko, now: openAt),
+      isFalse,
+    );
     expect(
       firstScorerBetIsLocked(
         kickoff: ko,

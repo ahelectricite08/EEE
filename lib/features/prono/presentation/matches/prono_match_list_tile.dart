@@ -63,13 +63,19 @@ class PronoMatchListTile extends StatelessWidget {
         final official = pronoOfficialScoreLabel(match.score1, match.score2);
         final phase = (liveClosed || inPlay)
             ? 'EN COURS'
-            : (locked ? 'TERMINÉ' : (tooEarly ? 'BIENTÔT' : 'À JOUER'));
+            : (locked
+                ? 'TERMINÉ'
+                : (tooEarly
+                    ? pronoOpensInLabel(match.date, now: now).toUpperCase()
+                    : 'À JOUER'));
         final cta = canProno
             ? (hasPred ? 'Mon prono' : 'Faire mon prono')
             : (hasPred
                 ? 'Mon prono'
                 : (liveClosed ? 'Prono verrouillé' : playLabel));
+        // Trop tôt : tap → toast « Prono dans X » (pas d’ouverture).
         final canOpen = !tooEarly && (canProno || hasPred);
+        final canTap = canOpen || tooEarly;
         final posted = hasPred && s1 != null && s2 != null;
         final pronoLine = posted
             ? 'Ton prono ${pronoScorePair(s1, s2)}${pts == null ? '' : (pts > 0 ? ' · +$pts' : ' · 0 pt')}'
@@ -86,14 +92,16 @@ class PronoMatchListTile extends StatelessWidget {
           scoreLabel: official,
           pronoLine: pronoLine,
           cta: cta,
-          ctaEnabled: canOpen,
-          onTap: canOpen
+          ctaEnabled: canTap,
+          onTap: canTap
               ? () => openPronoForMatch(
                     context,
                     matchId: match.id,
                     competition: match.competition,
                     team1: match.team1,
                     team2: match.team2,
+                    matchDate: match.date,
+                    now: now,
                   )
               : null,
         );

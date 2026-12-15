@@ -16,6 +16,27 @@ void main() {
     expect(p.toMap()['photoUrl'], 'https://example.com/dupont.jpg');
   });
 
+  test('SedanSquadTeam doc ids et ancres club', () {
+    expect(SedanSquadTeam.r1.firestoreDocId, 'sedan_squad');
+    expect(SedanSquadTeam.r2.firestoreDocId, 'sedan_squad_r2');
+    expect(SedanSquadTeam.r2.storageFolder, 'sedan_squad_r2');
+    expect(SedanSquadTeam.r1.effectifsAnchorUrl, contains('#r1'));
+    expect(SedanSquadTeam.r2.effectifsAnchorUrl, contains('#r2'));
+  });
+
+  test('SedanSquadPlayer conserve sourceSlug et manual', () {
+    final p = SedanSquadPlayer.fromMap({
+      'id': 'r1-yanis-maronne',
+      'name': 'Yanis Maronne',
+      'sourceSlug': 'r1-yanis-maronne',
+      'manual': true,
+    });
+    expect(p.sourceSlug, 'r1-yanis-maronne');
+    expect(p.manual, isTrue);
+    expect(p.toMap()['manual'], isTrue);
+    expect(p.toMap()['sourceSlug'], 'r1-yanis-maronne');
+  });
+
   test('SedanSquadPlayer ignore une photo vide', () {
     final p = SedanSquadPlayer.fromMap({
       'id': 'x',
@@ -57,6 +78,43 @@ void main() {
     );
   });
 
+  test('matchVoteLabel : Ngabakoto / Nbadogot / n° → photo effectif', () {
+    final squad = SedanSquad(players: const [
+      SedanSquadPlayer(
+        id: 'r1-yeni-ngbakoto',
+        name: 'Yeni Ngbakoto',
+        number: 23,
+        photoUrl: 'https://cdn.example/ngbakoto.webp',
+      ),
+      SedanSquadPlayer(
+        id: 'phil',
+        name: 'Romain Philippoteaux',
+        role: SedanSquadRole.coach,
+        photoUrl: 'https://cdn.example/coach.jpg',
+      ),
+    ]);
+    expect(
+      squad.matchVoteLabel('23 Yeni Ngbakoto', sedanSide: true)?.hasPhoto,
+      isTrue,
+    );
+    expect(
+      squad.matchVoteLabel('Ngabakoto', sedanSide: true)?.id,
+      'r1-yeni-ngbakoto',
+    );
+    expect(
+      squad.matchVoteLabel('Y Nbadogot', sedanSide: true)?.photoUrl,
+      'https://cdn.example/ngbakoto.webp',
+    );
+    expect(
+      squad.faceForVoteLabel('Romain Philippoteaux').hasPhoto,
+      isTrue,
+    );
+    expect(
+      squad.faceForVoteLabel('Romain Philippoteaux').isCoach,
+      isTrue,
+    );
+  });
+
   test('matchLineupLabel : nom seul, accents, apostrophe', () {
     final squad = SedanSquad(players: const [
       SedanSquadPlayer(id: 'd', name: 'Jean Dupont', number: 9),
@@ -75,5 +133,34 @@ void main() {
     expect(p.hasPhoto, isFalse);
     expect(p.number, 9);
     expect(p.name, 'Dupont');
+  });
+
+  test('SedanSquadPlayer role coach + groupe Staff technique', () {
+    final coach = SedanSquadPlayer.fromMap({
+      'id': 'phil',
+      'name': 'Romain Philippoteaux',
+      'role': 'coach',
+      'position': 'Entraîneur principal',
+      'photoUrl': 'https://example.com/c.jpg',
+    });
+    expect(coach.isCoach, isTrue);
+    expect(coach.toMap()['role'], 'coach');
+
+    final squad = SedanSquad(players: [
+      const SedanSquadPlayer(id: 'k', name: 'Koffi', number: 9, position: 'ATT'),
+      coach,
+    ]);
+    final groups = squad.groupedByPosition();
+    expect(groups.map((g) => g.$1).toList(), ['Attaquants', 'Staff technique']);
+    expect(squad.coaches.single.id, 'phil');
+  });
+
+  test('position Entraîneur sans role explicite → coach', () {
+    final p = SedanSquadPlayer.fromMap({
+      'id': 'c1',
+      'name': 'Coach Test',
+      'position': 'Entraîneur',
+    });
+    expect(p.isCoach, isTrue);
   });
 }

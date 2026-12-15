@@ -20,6 +20,8 @@ import 'live_team_logo_resolver.dart';
 import 'live_activity_push_sync.dart';
 import 'live_activity_token_service.dart';
 import 'live_android_score_card.dart';
+import 'live_test_match_service.dart';
+import 'user_service.dart';
 
 /// Suivi score sur écran verrouillé : Live Activity (iOS) + RemoteViews (Android).
 /// Repli : notification persistante [LiveScoreStickyService].
@@ -59,6 +61,9 @@ class LiveMatchActivityService {
   static DateTime? _lastSuccessfulNativeAt;
   /// Empêche un apply / `ended` callback de recréer l’activité après Arrêter le live.
   static bool _dismissingLiveActivity = false;
+  /// Cache admin pour le sandbox `isTest` (évite un getRoles à chaque hub tick).
+  static bool? _cachedIsAdmin;
+  static DateTime? _cachedIsAdminAt;
 
   static Future<void> start() async {
     if (kIsWeb) return;
@@ -304,6 +309,23 @@ class LiveMatchActivityService {
     _enabled = prefs.getBool(_prefEnabled) ?? prefs.getBool('notif_live') ?? true;
   }
 
+  static Future<bool> _isAdminViewer() async {
+    final now = DateTime.now();
+    final cachedAt = _cachedIsAdminAt;
+    if (_cachedIsAdmin != null &&
+        cachedAt != null &&
+        now.difference(cachedAt) < const Duration(minutes: 2)) {
+      return _cachedIsAdmin!;
+    }
+    try {
+      _cachedIsAdmin = await UserService.isAdmin();
+    } catch (_) {
+      _cachedIsAdmin = false;
+    }
+    _cachedIsAdminAt = now;
+    return _cachedIsAdmin!;
+  }
+
   static Future<void> _onHub(
     LiveHubState hub, {
     bool forceChronoTick = false,
@@ -314,6 +336,14 @@ class LiveMatchActivityService {
     if (!_enabled) {
       await dismissNow();
       return;
+    }
+    // Sandbox admin : Live Activity uniquement sur le téléphone admin.
+    if (hub.isTestLive ||
+        LiveTestMatchService.isTestMatchId(hub.liveMatchId)) {
+      if (!await _isAdminViewer()) {
+        await dismissNow();
+        return;
+      }
     }
     if (!hub.isMatchLive) {
       final currentExists =

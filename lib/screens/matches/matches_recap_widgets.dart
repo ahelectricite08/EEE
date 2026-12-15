@@ -6,6 +6,7 @@ import '../../models/season_palmares.dart';
 import '../../widgets/dvcr_match_card.dart';
 import '../../widgets/dvcr_network_image.dart';
 import '../../widgets/dvcr_skinned_tab.dart';
+import '../../widgets/xi_mini_pitch.dart';
 import '../calendar/theme/calendar_theme.dart';
 import '../calendar/v2/calendar_v2_style.dart';
 import 'matches_helpers.dart';
@@ -731,12 +732,18 @@ class _PlayerAvatar extends StatelessWidget {
 
     final url = photoUrl?.trim() ?? '';
     if (url.isEmpty) return crestFallback();
+
+    // Même pipeline que [SedanPlayerFace] : fond studio CSSA + zoom + ClipOval
+    // (les portraits cs-sedan ont un cadre carré baked-in).
+    const ringW = 2.5;
+    final inner = (size - ringW * 2).clamp(8.0, size);
+    final photoExtent = inner * kSedanPortraitCropZoom;
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        border: Border.all(color: border, width: 2.5),
+        border: Border.all(color: border, width: ringW),
         boxShadow: const [
           BoxShadow(
             color: Color(0x140A1C18),
@@ -746,13 +753,24 @@ class _PlayerAvatar extends StatelessWidget {
         ],
       ),
       clipBehavior: Clip.antiAlias,
-      child: DvcrNetworkImage(
-        url,
-        fit: BoxFit.cover,
-        width: size,
-        height: size,
-        cacheWidth: dvcrCrestCacheWidth(context, size),
-        errorBuilder: (_, __, ___) => crestFallback(),
+      child: ClipOval(
+        clipBehavior: Clip.hardEdge,
+        child: ColoredBox(
+          color: kSedanPortraitStudioFill,
+          child: OverflowBox(
+            maxWidth: photoExtent,
+            maxHeight: photoExtent,
+            alignment: Alignment.center,
+            child: DvcrNetworkImage(
+              url,
+              fit: BoxFit.cover,
+              width: photoExtent,
+              height: photoExtent,
+              cacheWidth: dvcrImageCacheWidth(context, photoExtent),
+              errorBuilder: (_, __, ___) => crestFallback(),
+            ),
+          ),
+        ),
       ),
     );
   }

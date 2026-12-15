@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../models/match_model.dart';
+import '../../../../widgets/dvcr_toast.dart';
 import '../../admin_form_widgets.dart';
 import '../../admin_module_colors.dart';
 import '../../admin_navigation.dart';
@@ -43,14 +44,9 @@ Future<void> showStaffMatchScoreDialog(
 ) async {
   if (await officialScoreIsInDirect(doc.id)) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Match en direct : le score se saisit dans Direct.',
-          style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-        ),
-        backgroundColor: adminOrange,
-      ),
+    showDvcrInfoToast(
+      context,
+      'Match en direct : le score se saisit dans Direct.',
     );
     AdminNavigation.goToDirect(context);
     return;
@@ -195,29 +191,16 @@ Future<void> showStaffMatchScoreDialog(
     final n2 = int.tryParse(c2.text.trim());
     if (n1 == null || n2 == null || n1 < 0 || n2 < 0) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Score invalide — mets deux nombres (ex. 0 et 5).',
-              style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-            ),
-            backgroundColor: adminRed,
-          ),
+        showDvcrErrorToast(
+          context,
+          'Score invalide — mets deux nombres (ex. 0 et 5).',
         );
       }
       return;
     }
     await saveStaffMatchScore(doc.reference, n1, n2);
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Score enregistré : $n1–$n2',
-            style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-          ),
-          backgroundColor: const Color(0xFF4CAF50),
-        ),
-      );
+      showDvcrSuccessToast(context, 'Score enregistré : $n1–$n2');
     }
   } finally {
     c1.dispose();

@@ -6,13 +6,11 @@ import 'package:flutter/foundation.dart';
 
 import 'live_state_service.dart';
 
-/// Sons live (jingles) — signal Firestore `live/current.sfx` → lecture fans.
+/// Sons live (jingles) — signal Firestore `live/current.sfx`.
 ///
-/// TTL ~15 s pour éviter qu’un late joiner rejoue un vieux but.
-/// Staff qui déclenche : [playLocalImmediate] pour feedback immédiat (indépendant
-/// du retour casque micro) + bandeau « ne parle pas ».
-///
-/// [AudioPlayer] est créé au premier jingle — pas d’AVAudioSession au cold start iOS.
+/// Désactivé : le jingle « but » (`but_cssa.mp3`) n’est plus joué
+/// (ni auto à l’ajout de but, ni bouton staff, ni signal Firestore).
+/// L’API reste pour ne pas casser radio / bootstrap.
 class LiveSfxService extends ChangeNotifier {
   LiveSfxService._();
   static final LiveSfxService instance = LiveSfxService._();
@@ -21,6 +19,9 @@ class LiveSfxService extends ChangeNotifier {
   static const maxAge = Duration(seconds: 15);
   /// Durée visuelle de secours si onPlayerComplete ne fire pas (~durée clip).
   static const fallbackPlaying = Duration(seconds: 10);
+
+  /// Coupe toute lecture SFX live (but inclus).
+  static const bool enabled = false;
 
   AudioPlayer? _player;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _sub;
@@ -62,6 +63,7 @@ class LiveSfxService extends ChangeNotifier {
 
   /// Lecture locale immédiate (staff) — volume média système, pas le publish WHIP.
   Future<void> playLocalImmediate(String id) async {
+    if (!enabled) return;
     await start();
     final sfxId = id.trim().toLowerCase();
     if (sfxId != 'but') return;
@@ -71,6 +73,7 @@ class LiveSfxService extends ChangeNotifier {
   }
 
   void _onSnap(DocumentSnapshot<Map<String, dynamic>> snap) {
+    if (!enabled) return;
     if (!snap.exists) return;
     final data = snap.data();
     if (data == null) return;
@@ -78,6 +81,7 @@ class LiveSfxService extends ChangeNotifier {
   }
 
   Future<void> _maybePlay(dynamic raw) async {
+    if (!enabled) return;
     if (raw is! Map) return;
     final id = (raw['id'] ?? '').toString().trim().toLowerCase();
     if (id.isEmpty || id != 'but') return;
@@ -114,6 +118,7 @@ class LiveSfxService extends ChangeNotifier {
   }
 
   Future<void> _playAsset(String id) async {
+    if (!enabled) return;
     if (id != 'but') return;
     try {
       final player = await _ensurePlayer();

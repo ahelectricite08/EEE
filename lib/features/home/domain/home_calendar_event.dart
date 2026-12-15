@@ -85,7 +85,12 @@ const kDefaultCalendarCategories = <CalendarCategory>[
   CalendarCategory(key: 'emission', label: 'Émission', colorHex: '#3D6489'),
   CalendarCategory(key: 'dvcr_fc', label: 'DVCR FC', colorHex: '#C0682C'),
   CalendarCategory(key: 'coupe', label: 'Coupe', colorHex: '#8E1B32'),
+  CalendarCategory(key: 'effectif', label: 'Effectif', colorHex: '#0A4438'),
 ];
+
+/// Liens club pour événements calendrier « Effectif R1 / R2 ».
+const kEffectifCalendarLinkR1 = 'https://cs-sedan.fr/effectifs#r1';
+const kEffectifCalendarLinkR2 = 'https://cs-sedan.fr/effectifs#r2';
 
 List<CalendarCategory> parseCalendarCategories(Object? raw) {
   if (raw is! List) return kDefaultCalendarCategories;

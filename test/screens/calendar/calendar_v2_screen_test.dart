@@ -23,6 +23,9 @@ void main() {
         openUrl: (_, url) => urls.add(url),
         classement: (_, r2) => Text(r2 ? 'TABLEAU R2' : 'TABLEAU R1'),
         recap: (_, __) => const Text('RÉCAP SAISON'),
+        effectif: (_, tab) => Text(
+          tab == CalendarCat.r2 ? 'EFFECTIF R2' : 'EFFECTIF R1',
+        ),
       );
 
   Future<GlobalKey<CalendarV2ScreenState>> pump(
@@ -121,10 +124,15 @@ void main() {
     await tester.tap(find.text('Récap'));
     await tester.pumpAndSettle();
     expect(find.text('RÉCAP SAISON'), findsOneWidget);
+    expect(find.text('Effectif'), findsOneWidget);
+    await tester.tap(find.text('Effectif'));
+    await tester.pumpAndSettle();
+    expect(find.text('EFFECTIF R2'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(DvcrWordmarkTab, 'COUPES'));
     await tester.pumpAndSettle();
     expect(find.text('Classement'), findsNothing);
+    expect(find.text('Effectif'), findsNothing);
     expect(find.text('À venir'), findsOneWidget);
     expect(find.text('Passés'), findsOneWidget);
     expect(find.text('Récap'), findsOneWidget);
@@ -187,6 +195,7 @@ void main() {
                 openUrl: (_, url) => urls.add(url),
                 classement: (_, r2) => Text(r2 ? 'TABLEAU R2' : 'TABLEAU R1'),
                 recap: (_, __) => const Text('RÉCAP SAISON'),
+                effectif: (_, __) => const Text('EFFECTIF'),
                 prono: (_, __, canStart) => canStart
                     ? const Text('Faire mon prono')
                     : const SizedBox.shrink(),

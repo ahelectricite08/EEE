@@ -2,8 +2,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../models/match_lineup.dart';
+import '../models/sedan_squad.dart';
 import 'match_partner_logos_service.dart';
 import 'match_rating_service.dart';
+import 'sedan_squad_service.dart';
 import 'vote_history_service.dart';
 
 class MotmVoteService {
@@ -67,6 +69,8 @@ class MotmVoteService {
     required String team2Name,
     required List<String> team1Players,
     required List<String> team2Players,
+    String team1CoachName = '',
+    String team2CoachName = '',
     String sponsorId = '',
     String sponsorName = defaultSponsorName,
     String sponsorLogo = '',
@@ -101,19 +105,49 @@ class MotmVoteService {
     final counts = <String, int>{};
     final teams = <Map<String, dynamic>>[];
 
+    // Portraits Sedan : résoudre playerId dès le lancement (noms flous / OCR).
+    SedanSquad sedanSquad = SedanSquad.empty;
+    try {
+      final liveSnap = await _liveRef.get();
+      final live = liveSnap.data() ?? const <String, dynamic>{};
+      sedanSquad = await SedanSquadService.get(
+        SedanSquadService.teamForLive(live),
+      );
+    } catch (_) {}
+
     void addTeam({
       required String teamId,
       required String teamName,
       required List<String> players,
+      String coachName = '',
     }) {
       final candidateIds = <String>[];
-      for (var index = 0; index < players.length; index++) {
+      final coach = coachName.trim();
+      final sedanSide = isSedanTeamName(teamName);
+      // Garantit le coach comme candidat même si oublié de la liste joueurs.
+      final roster = [...players];
+      if (coach.isNotEmpty &&
+          !roster.any((p) => p.trim().toLowerCase() == coach.toLowerCase())) {
+        roster.add(coach);
+      }
+      for (var index = 0; index < roster.length; index++) {
         final candidateId = '${teamId}_player_${index + 1}';
+        final name = roster[index];
+        final isCoach = coach.isNotEmpty &&
+            name.toLowerCase() == coach.toLowerCase();
+        final squadHit = sedanSide
+            ? sedanSquad.matchVoteLabel(name, sedanSide: true)
+            : null;
+        final coachFromSquad = squadHit?.isCoach == true;
         candidates.add({
           'id': candidateId,
-          'name': players[index],
+          'name': name,
           'teamId': teamId,
           'teamName': teamName,
+          if (squadHit != null && squadHit.id.isNotEmpty)
+            'playerId': squadHit.id,
+          if (isCoach || coachFromSquad) 'role': 'coach',
+          if (isCoach || coachFromSquad) 'isCoach': true,
         });
         counts[candidateId] = 0;
         candidateIds.add(candidateId);
@@ -125,11 +159,13 @@ class MotmVoteService {
       teamId: 'team_1',
       teamName: cleanTeam1Name,
       players: cleanTeam1Players,
+      coachName: team1CoachName,
     );
     addTeam(
       teamId: 'team_2',
       teamName: cleanTeam2Name,
       players: cleanTeam2Players,
+      coachName: team2CoachName,
     );
 
     String matchId = '';
@@ -390,6 +426,8 @@ class MotmVoteService {
   }
 
   static bool hasVisibleVote(Map<String, dynamic> liveData) {
+    // Sandbox : filtré côté LiveInteractionHomeSlot (admin only).
+    // Ici on laisse true pour que l’admin voie la carte si isAdmin.
     if (MatchRatingService.takesPriorityOverMotm(liveData)) return false;
     final status = (liveData['motmVoteStatus'] as String? ?? '').trim();
     return (status == 'active' || status == 'closed') &&
@@ -580,6 +618,30 @@ class MotmVoteService {
     return null;
   }
 
+  /// Candidat coach (flag `isCoach` / `role: coach` au lancement du vote).
+  static bool candidateIsCoach(Map<String, dynamic>? candidate) {
+    if (candidate == null) return false;
+    if (candidate['isCoach'] == true) return true;
+    return (candidate['role'] as String? ?? '').trim().toLowerCase() == 'coach';
+  }
+
+  /// Vainqueur publié est-il l’entraîneur ? (fiche match / admin).
+  static bool winnerIsCoach(Map<String, dynamic> liveData) {
+    final winnerId = (liveData['motmVoteWinnerId'] as String? ?? '').trim();
+    if (winnerId.isNotEmpty) {
+      return candidateIsCoach(candidateById(liveData, winnerId));
+    }
+    final winnerName = winnerNameOf(liveData);
+    if (winnerName.isEmpty) return false;
+    for (final candidate in candidateMaps(liveData)) {
+      if ((candidate['name'] as String? ?? '').trim().toLowerCase() ==
+          winnerName.toLowerCase()) {
+        return candidateIsCoach(candidate);
+      }
+    }
+    return false;
+  }
+
   static Map<String, int> candidateCounts(Map<String, dynamic> liveData) {
     final raw = liveData['motmVoteCounts'];
     if (raw is! Map) return <String, int>{};
@@ -704,9 +766,12 @@ class MotmVoteService {
   }
 
   /// Joueurs issus de `lineupHome` / `lineupAway` (live, fiche match, stats).
+  /// Inclut le coach nommé de chaque côté s’il est renseigné.
   static ({
     List<String> team1Players,
     List<String> team2Players,
+    String team1Coach,
+    String team2Coach,
     bool ready,
   })
   playersFromLineups(
@@ -720,13 +785,21 @@ class MotmVoteService {
     return (
       team1Players: team1Players,
       team2Players: team2Players,
+      team1Coach: lineups.home.coach.trim(),
+      team2Coach: lineups.away.coach.trim(),
       ready: lineups.readyForMotmVote,
     );
   }
 
   /// Si le live a été réinitialisé, la compo peut encore être sur `matches` / `match_stats`.
   static Future<
-    ({List<String> team1Players, List<String> team2Players, bool ready})
+    ({
+      List<String> team1Players,
+      List<String> team2Players,
+      String team1Coach,
+      String team2Coach,
+      bool ready,
+    })
   >
   resolvePlayersFromLineups(Map<String, dynamic> liveData) async {
     Map<String, dynamic>? matchData;
@@ -822,6 +895,8 @@ class MotmPitchPickupView {
   final Duration remaining;
   final int? winnerPercent;
   final bool liveActive;
+  final String competition;
+  final String matchId;
 
   const MotmPitchPickupView({
     required this.phase,
@@ -830,6 +905,8 @@ class MotmPitchPickupView {
     this.remaining = Duration.zero,
     this.winnerPercent,
     this.liveActive = true,
+    this.competition = '',
+    this.matchId = '',
   });
 
   const MotmPitchPickupView.idle({this.liveActive = true})
@@ -837,7 +914,9 @@ class MotmPitchPickupView {
         playerName = '',
         teamName = '',
         remaining = Duration.zero,
-        winnerPercent = null;
+        winnerPercent = null,
+        competition = '',
+        matchId = '';
 
   bool get hasPlayer => playerName.trim().isNotEmpty;
 
@@ -864,6 +943,8 @@ class MotmPitchPickupView {
         (liveData['manOfTheMatchName'] as String? ?? '').trim();
     final name = winnerName.isNotEmpty ? winnerName : publishedName;
     final team = (liveData['motmVoteWinnerTeamName'] as String? ?? '').trim();
+    final competition = (liveData['competition'] as String? ?? '').trim();
+    final matchId = (liveData['matchId'] as String? ?? '').trim();
     final remaining = MotmVoteService.remainingVoteTime(liveData, now);
     final total = MotmVoteService.totalVotes(liveData);
     final percent = total > 0
@@ -874,6 +955,8 @@ class MotmPitchPickupView {
       return MotmPitchPickupView(
         phase: MotmPitchPickupPhase.voting,
         remaining: remaining,
+        competition: competition,
+        matchId: matchId,
       );
     }
 
@@ -886,13 +969,17 @@ class MotmPitchPickupView {
         teamName: team,
         remaining: Duration.zero,
         winnerPercent: name.isEmpty ? null : percent,
+        competition: competition,
+        matchId: matchId,
       );
     }
 
     if (status == 'closed') {
       if (name.isEmpty) {
-        return const MotmPitchPickupView(
+        return MotmPitchPickupView(
           phase: MotmPitchPickupPhase.pending,
+          competition: competition,
+          matchId: matchId,
         );
       }
       return MotmPitchPickupView(
@@ -900,6 +987,8 @@ class MotmPitchPickupView {
         playerName: name,
         teamName: team,
         winnerPercent: percent,
+        competition: competition,
+        matchId: matchId,
       );
     }
 
@@ -909,6 +998,8 @@ class MotmPitchPickupView {
         playerName: name,
         teamName: team,
         winnerPercent: percent,
+        competition: competition,
+        matchId: matchId,
       );
     }
 

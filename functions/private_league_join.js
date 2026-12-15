@@ -3,6 +3,7 @@ const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const {
   isLeagueMemberOrOwner,
   leagueOwnerUid,
+  normalizeInviteCode,
   pickExistingInviteCode,
   randomLeagueInviteCode,
 } = require('./lib/league_invite_code');
@@ -63,23 +64,10 @@ async function _ensureInviteCodeForLeague(db, leagueId, uid) {
   return code;
 }
 
-async function _lookupLeagueIdByCode(db, code) {
-  const codeSnap = await db.collection('league_join_codes').doc(code).get();
-  if (codeSnap.exists) {
-    const leagueId = String(codeSnap.data()?.leagueId || '').trim();
-    return leagueId || null;
-  }
-
-  const legacy = await db
-    .collection('private_leagues')
-    .where('code', '==', code)
-    .limit(1)
-    .get();
-  if (legacy.empty) return null;
-
-  const doc = legacy.docs[0];
+async function _migrateLegacyCodeToJoinTable(db, doc, code) {
   const leagueId = doc.id;
-  const ownerUid = String(doc.data()?.ownerUid || '');
+  const data = doc.data() || {};
+  const ownerUid = leagueOwnerUid(data);
   await db.collection('league_join_codes').doc(code).set({
     leagueId,
     ownerUid,
@@ -89,8 +77,50 @@ async function _lookupLeagueIdByCode(db, code) {
     value: code,
     updatedAt: FieldValue.serverTimestamp(),
   }, { merge: true });
-  await doc.ref.update({ code: FieldValue.delete() });
+  if (data.code) {
+    await doc.ref.update({ code: FieldValue.delete() });
+  }
   return leagueId;
+}
+
+async function _lookupLeagueIdByCode(db, code) {
+  const codeSnap = await db.collection('league_join_codes').doc(code).get();
+  if (codeSnap.exists) {
+    const leagueId = String(codeSnap.data()?.leagueId || '').trim();
+    return leagueId || null;
+  }
+
+  // Legacy : code encore sur le parent `private_leagues` (avant migration).
+  const legacy = await db
+    .collection('private_leagues')
+    .where('code', '==', code)
+    .limit(1)
+    .get();
+  if (!legacy.empty) {
+    return _migrateLegacyCodeToJoinTable(db, legacy.docs[0], code);
+  }
+
+  // Secret `join` orphelin (écrit sans ligne `league_join_codes`).
+  // Index collection group optionnel — on ignore l’échec (code introuvable).
+  try {
+    const secrets = await db
+      .collectionGroup('secrets')
+      .where('value', '==', code)
+      .limit(3)
+      .get();
+    for (const secretDoc of secrets.docs) {
+      if (secretDoc.id !== 'join') continue;
+      const leagueRef = secretDoc.ref.parent.parent;
+      if (!leagueRef || leagueRef.parent.id !== 'private_leagues') continue;
+      const leagueSnap = await leagueRef.get();
+      if (!leagueSnap.exists) continue;
+      return _migrateLegacyCodeToJoinTable(db, leagueSnap, code);
+    }
+  } catch (_) {
+    // pas d’index / permissions — le join classique reste OK
+  }
+
+  return null;
 }
 
 /**
@@ -102,15 +132,21 @@ exports.joinPrivateLeagueByCode = onCall({ cors: true }, async (request) => {
     throw new HttpsError('unauthenticated', 'Non authentifié');
   }
   const uid = request.auth.uid;
-  const code = String(request.data?.code || '').trim().toUpperCase();
+  const code = normalizeInviteCode(request.data?.code);
   if (!CODE_RE.test(code)) {
-    throw new HttpsError('invalid-argument', 'Code de ligue invalide');
+    throw new HttpsError(
+      'invalid-argument',
+      'Code invalide. Utilise le code à 4–12 caractères (lettres et chiffres), sans espaces.',
+    );
   }
 
   const db = getFirestore();
   const leagueId = await _lookupLeagueIdByCode(db, code);
   if (!leagueId) {
-    throw new HttpsError('not-found', 'Code de ligue introuvable');
+    throw new HttpsError(
+      'not-found',
+      'Code de ligue introuvable. Vérifie le code avec celui qui t’a invité.',
+    );
   }
 
   const userSnap = await db.collection('users').doc(uid).get();

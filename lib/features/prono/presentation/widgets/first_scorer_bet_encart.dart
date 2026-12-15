@@ -7,6 +7,8 @@ import '../../../../services/sedan_squad_service.dart';
 import '../../domain/prono_lock.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../../../widgets/dvcr_toast.dart';
+import '../../../../widgets/xi_mini_pitch.dart';
 import '../theme/prono_theme.dart';
 import '../theme/prono_type.dart';
 
@@ -100,15 +102,8 @@ class _FirstScorerBetBody extends StatefulWidget {
 class _FirstScorerBetBodyState extends State<_FirstScorerBetBody> {
   bool _saving = false;
 
-  void _toast(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message, style: PronoType.caption.copyWith(
-          color: PronoArenaTheme.onInk,
-        )),
-        backgroundColor: PronoArenaTheme.ink,
-      ),
-    );
+  void _toast(String message, {DvcrToastVariant variant = DvcrToastVariant.error}) {
+    showDvcrToast(context, message, variant: variant);
   }
 
   Future<void> _pickOpponent() async {
@@ -224,6 +219,7 @@ class _FirstScorerBetBodyState extends State<_FirstScorerBetBody> {
                       return _ChoiceRow(
                         selected: selected,
                         label: p.displayLabel,
+                        player: p,
                         onTap: _saving ? null : () => _pickPlayer(p),
                       );
                     }),
@@ -255,12 +251,14 @@ class _ChoiceRow extends StatelessWidget {
   final bool selected;
   final String label;
   final String? note;
+  final SedanSquadPlayer? player;
   final VoidCallback? onTap;
 
   const _ChoiceRow({
     required this.selected,
     required this.label,
     this.note,
+    this.player,
     this.onTap,
   });
 
@@ -284,6 +282,17 @@ class _ChoiceRow extends StatelessWidget {
                     : PronoArenaTheme.hairline,
               ),
               const SizedBox(width: 12),
+              if (player != null) ...[
+                SedanPlayerFace(
+                  player: player,
+                  size: 32,
+                  occupied: true,
+                  frame: selected
+                      ? SedanPlayerFrameStyle.gold
+                      : SedanPlayerFrameStyle.prestige,
+                ),
+                const SizedBox(width: 10),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

@@ -617,7 +617,13 @@ Future<void> openMatchStory(
     );
     if (!context.mounted) return;
     final matchId = MatchSheetShareService.storyMatchIdOf(merged);
-    final squad = await SedanSquadService.get();
+    final competition = (merged['competition'] ?? '').toString();
+    final squad = await SedanSquadService.get(
+      SedanSquadService.teamForMatch(
+        competition: competition,
+        matchId: matchId,
+      ),
+    );
     if (!context.mounted) return;
 
     if (kind == MatchStoryKind.lineup) {
@@ -1893,8 +1899,8 @@ class _StoryPlayerDisc extends StatelessWidget {
         occupied: true,
         background: _storyWhite,
         foreground: _storyInk,
-        border: _storyGreen,
-        borderWidth: size >= 120 ? 3 : 2,
+        frame: SedanPlayerFrameStyle.prestige,
+        borderWidth: size >= 120 ? 3 : 2.4,
       );
     }
     if (player == null) {
@@ -1904,8 +1910,8 @@ class _StoryPlayerDisc extends StatelessWidget {
         occupied: false,
         background: _storyWhite,
         foreground: _storyInk,
-        border: _storyGreen,
-        borderWidth: size >= 120 ? 3 : 2,
+        frame: SedanPlayerFrameStyle.prestige,
+        borderWidth: size >= 120 ? 3 : 2.4,
       );
     }
     return _StoryGenericFace(size: size);

@@ -27,6 +27,19 @@ class PronoPopularPick {
   });
 }
 
+/// Résultat de [PronoSocialService.joinLeague] — message prêt pour toast.
+class LeagueJoinResult {
+  final bool success;
+  final String message;
+  final bool alreadyMember;
+
+  const LeagueJoinResult({
+    required this.success,
+    required this.message,
+    this.alreadyMember = false,
+  });
+}
+
 class LeagueStandingEntry {
   final String uid;
   final String displayName;
@@ -808,24 +821,27 @@ class PronoSocialService {
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
-    String? code;
-    for (var attempt = 0; attempt < 8; attempt++) {
-      final candidate = _leagueCode();
-      final codeRef = _db.collection('league_join_codes').doc(candidate);
-      if ((await codeRef.get()).exists) continue;
-      await codeRef.set({
-        'leagueId': ref.id,
-        'ownerUid': ownerUid,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-      await ref.collection('secrets').doc('join').set({
-        'value': candidate,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-      code = candidate;
-      break;
+    // Code via callable Admin SDK (évite le get permission-denied sur un
+    // `league_join_codes` encore inexistant). Repli client si CF down.
+    var code = '';
+    try {
+      final res = await FirebaseFunctions.instance
+          .httpsCallable('ensurePrivateLeagueInviteCode')
+          .call({'leagueId': ref.id});
+      final data = Map<String, dynamic>.from(res.data as Map? ?? {});
+      code = normalizeLeagueInviteCode((data['code'] ?? '').toString());
+    } catch (_) {}
+    if (code.isEmpty) {
+      code = await ensureInviteCodeMigrated(
+        leagueId: ref.id,
+        uid: ownerUid,
+        league: {
+          'ownerUid': ownerUid,
+          'memberIds': [ownerUid],
+        },
+      );
     }
-    if (code == null) {
+    if (code.isEmpty) {
       await ref.delete();
       return null;
     }
@@ -929,10 +945,12 @@ class PronoSocialService {
         final candidate = _leagueCode();
         try {
           final codeRef = _db.collection('league_join_codes').doc(candidate);
-          if ((await codeRef.get()).exists) continue;
+          final existing = await codeRef.get();
+          if (existing.exists) continue;
           code = candidate;
           break;
         } catch (_) {
+          // get doc absent / non lisible : on tente quand même ce candidat
           code = candidate;
           break;
         }
@@ -1098,24 +1116,66 @@ class PronoSocialService {
     } catch (_) {}
   }
 
-  static Future<bool> joinLeague({
+  /// Rejoindre une ligue via code salon (callable Admin SDK).
+  ///
+  /// Retourne un résultat avec message FR clair (succès ou échec métier).
+  /// Les erreurs réseau / auth remontent en [FirebaseFunctionsException].
+  static Future<LeagueJoinResult> joinLeague({
     required String uid,
     required String displayName,
     required String code,
   }) async {
-    if (uid.isEmpty) return false;
+    if (uid.isEmpty) {
+      return const LeagueJoinResult(
+        success: false,
+        message: 'Connecte-toi pour rejoindre une ligue.',
+      );
+    }
+    final normalized = normalizeLeagueInviteCode(code);
+    if (normalized.length < 4 || normalized.length > 12) {
+      return const LeagueJoinResult(
+        success: false,
+        message:
+            'Code invalide. Utilise le code à 4–12 caractères (lettres et chiffres), sans espaces.',
+      );
+    }
     try {
       final res = await FirebaseFunctions.instance
           .httpsCallable('joinPrivateLeagueByCode')
           .call({
-        'code': code.trim().toUpperCase(),
+        'code': normalized,
         'displayName': displayName,
       });
       final data = Map<String, dynamic>.from(res.data as Map? ?? {});
-      return data['success'] == true;
+      if (data['success'] == true) {
+        final already = data['alreadyMember'] == true;
+        return LeagueJoinResult(
+          success: true,
+          alreadyMember: already,
+          message: already
+              ? 'Tu es déjà membre de cette ligue.'
+              : 'Ligue rejointe avec succès.',
+        );
+      }
+      return const LeagueJoinResult(
+        success: false,
+        message: 'Code de ligue introuvable. Vérifie le code avec celui qui t’a invité.',
+      );
     } on FirebaseFunctionsException catch (e) {
+      final msg = (e.message ?? '').trim();
       if (e.code == 'not-found' || e.code == 'invalid-argument') {
-        return false;
+        return LeagueJoinResult(
+          success: false,
+          message: msg.isNotEmpty
+              ? msg
+              : 'Code de ligue introuvable. Vérifie le code avec celui qui t’a invité.',
+        );
+      }
+      if (e.code == 'unauthenticated') {
+        return const LeagueJoinResult(
+          success: false,
+          message: 'Connecte-toi pour rejoindre une ligue.',
+        );
       }
       rethrow;
     }

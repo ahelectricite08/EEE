@@ -39,8 +39,8 @@ class CalendarV2Hooks {
   final CalendarMatchWidgetBuilder? reminder;
 
   /// Lien prono (« Faire mon prono » / « Mon prono : 2-1 ») — appelé seulement
-  /// sur un match éligible. [canStart] est faux après le coup d’envoi ou
-  /// dès que le direct est lancé.
+  /// sur un match éligible. [canStart] est faux hors fenêtre J-7→kickoff,
+  /// après le coup d’envoi, ou dès que le direct est lancé.
   final Widget? Function(BuildContext context, MatchModel match, bool canStart)?
       prono;
 
@@ -57,6 +57,9 @@ class CalendarV2Hooks {
   /// (`CalendarCat.r1` / `r2` / `coupe` / …) pour caler le périmètre.
   final Widget Function(BuildContext context, String tab) recap;
 
+  /// Onglet Effectif (R1 / R2) — à côté de Récap.
+  final Widget Function(BuildContext context, String tab) effectif;
+
   /// Tirer pour rafraîchir (synchro FFF douce).
   final Future<void> Function()? onRefresh;
 
@@ -66,6 +69,7 @@ class CalendarV2Hooks {
     required this.openUrl,
     required this.classement,
     required this.recap,
+    required this.effectif,
     this.crest = calendarDefaultCrest,
     this.reminder,
     this.prono,

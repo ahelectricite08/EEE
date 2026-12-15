@@ -40,22 +40,10 @@ class _ResultsFeed extends StatelessWidget {
                     ),
                   ),
                   onReplay: m.replayVideoId != null
-                      ? () {
-                          final video = VideoModel(
-                            id: m.id,
-                            title: '${m.team1} - ${m.team2}',
-                            youtubeId: m.replayVideoId!,
-                            duration: '',
-                            date: m.date,
-                            category: 'resume',
-                          );
-                          Navigator.push(
+                      ? () => openHomeVideosPage(
                             context,
-                            MaterialPageRoute(
-                              builder: (_) => VideoWebScreen(video: video),
-                            ),
-                          );
-                        }
+                            videoId: m.replayVideoId!,
+                          )
                       : null,
                   ),
                 ),

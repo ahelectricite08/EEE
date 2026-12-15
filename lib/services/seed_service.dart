@@ -96,6 +96,7 @@ class SeedService {
     int viewers = 0,
     bool streamBroadcast = true,
     bool tvBroadcast = false,
+    bool isTest = false,
   }) async {
     // Ne pas modifier `matches/{matchId}` ici : stats / score / events restent jusqu’à
     // suppression explicite dans l’admin (onglet Stats) ou fin de live (`clearLive`).
@@ -120,6 +121,7 @@ class SeedService {
       'team1': team1,
       'team2': team2,
       'matchId': resolvedMatchId,
+      'isTest': isTest,
       'scoreHome': 0,
       'scoreAway': 0,
       'yellowHome': 0,
@@ -242,25 +244,8 @@ class SeedService {
   }
 
   /// Déclenche un jingle fans (`live/current.sfx`) — lecture client via [LiveSfxService].
-  static Future<void> triggerLiveSfx(String id) async {
-    final sfxId = id.trim().toLowerCase();
-    if (sfxId.isEmpty) {
-      throw StateError('Son live invalide');
-    }
-    final ref = _db.collection('live').doc('current');
-    final snap = await ref.get();
-    if (!snap.exists) {
-      throw StateError('Aucun match en direct');
-    }
-    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
-    await ref.set({
-      'sfx': {
-        'id': sfxId,
-        'at': FieldValue.serverTimestamp(),
-        'by': uid,
-      },
-    }, SetOptions(merge: true));
-  }
+  /// No-op : jingle but désactivé (ne plus écrire `sfx` sur live/current).
+  static Future<void> triggerLiveSfx(String _) async {}
 
   static bool isGoalScorerValid(String player) {
     final p = player.trim();
@@ -827,10 +812,6 @@ class SeedService {
       tx.update(docRef, updates);
     });
     _mirrorLiveFactsDebounced();
-    if (type == 'goal') {
-      // Jingle « But » pour les fans (TTL côté client).
-      unawaited(triggerLiveSfx('but'));
-    }
     final matchId = (preData['matchId'] ?? '').toString().trim();
     return {
       ...event,

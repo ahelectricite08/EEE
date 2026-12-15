@@ -15,6 +15,9 @@ final _kickoff = DateTime.utc(2027, 1, 16, 16, 30);
 /// Lundi 14 décembre 2026, 12 h à Paris → « DANS 33j ».
 final _now = DateTime.utc(2026, 12, 14, 11);
 
+/// Kickoff dans la fenêtre prono/compo (J-3).
+final _nearKickoff = _now.add(const Duration(days: 3));
+
 MatchModel _match({
   String id = 'r1_epernay',
   String team1 = 'Sedan Ardennes CS',
@@ -166,11 +169,25 @@ void main() {
   });
 
   group('raccourcis', () {
-    test('Sedan R1 à venir : prono, compo, rappel', () {
+    test('trop tôt (avant J-7) : prono/compo visibles avec countdown', () {
       final s = ficheShortcuts(_match(), now: _now);
       expect(s.prono, isTrue);
+      expect(s.pronoEnabled, isFalse);
+      expect(s.pronoLabel, 'Prono dans 26 j');
+      expect(s.compo, isTrue);
+      expect(s.compoEnabled, isFalse);
+      expect(s.compoLabel, 'Compo dans 26 j');
+      expect(s.rappel, isTrue);
+    });
+
+    test('Sedan R1 dans la fenêtre : prono, compo, rappel', () {
+      final s = ficheShortcuts(_match(date: _nearKickoff), now: _now);
+      expect(s.prono, isTrue);
+      expect(s.pronoEnabled, isTrue);
       expect(s.pronoLabel, 'Faire mon prono');
       expect(s.compo, isTrue);
+      expect(s.compoEnabled, isTrue);
+      expect(s.compoLabel, 'Faire ma compo');
       expect(s.rappel, isTrue);
     });
 
@@ -180,6 +197,7 @@ void main() {
           id: 'fff_r2_rethel',
           competition: 'Régional 2',
           team2: 'Rethel',
+          date: _nearKickoff,
         ),
         now: _now,
       );
@@ -190,7 +208,11 @@ void main() {
 
     test('autre club R1 : prono score oui, compo/rappel non', () {
       final s = ficheShortcuts(
-        _match(team1: 'ASPTT Metz', team2: 'Thaon ES'),
+        _match(
+          team1: 'ASPTT Metz',
+          team2: 'Thaon ES',
+          date: _nearKickoff,
+        ),
         now: _now,
       );
       expect(s.prono, isTrue);
@@ -200,7 +222,7 @@ void main() {
 
     test('coupe Sedan : prono, pas de compo', () {
       final s = ficheShortcuts(
-        _match(competition: 'Coupe de France'),
+        _match(competition: 'Coupe de France', date: _nearKickoff),
         now: _now,
       );
       expect(s.prono, isTrue);
@@ -208,13 +230,17 @@ void main() {
       expect(s.rappel, isTrue);
     });
 
-    test('direct : plus de Faire mon prono', () {
-      expect(
-        ficheShortcuts(_match(status: MatchStatus.live), now: _now).prono,
-        isFalse,
+    test('direct : plus de Faire mon prono (relecture OK)', () {
+      final live = ficheShortcuts(
+        _match(status: MatchStatus.live, date: _nearKickoff),
+        now: _now,
       );
+      expect(live.prono, isTrue);
+      expect(live.pronoLabel, 'Voir mon prono');
+      expect(live.rappel, isFalse);
+
       final linked = ficheShortcuts(
-        _match(),
+        _match(date: _nearKickoff),
         now: _now,
         hub: const LiveHubState(
           isMatchLive: true,
@@ -222,17 +248,17 @@ void main() {
           liveMatchId: 'r1_epernay',
         ),
       );
-      expect(linked.prono, isFalse);
+      expect(linked.prono, isTrue);
       expect(linked.pronoLabel, 'Voir mon prono');
       expect(linked.rappel, isFalse);
-      expect(
-        ficheShortcuts(_match(status: MatchStatus.live), now: _now).rappel,
-        isFalse,
-      );
     });
 
     test('hub fermé : prono et compo masqués', () {
-      final s = ficheShortcuts(_match(), now: _now, pronoHubOpen: false);
+      final s = ficheShortcuts(
+        _match(date: _nearKickoff),
+        now: _now,
+        pronoHubOpen: false,
+      );
       expect(s.prono, isFalse);
       expect(s.compo, isFalse);
       expect(s.rappel, isTrue);
@@ -247,6 +273,14 @@ void main() {
       expect(s.pronoLabel, 'Voir mon prono');
       expect(s.compo, isFalse);
       expect(s.rappel, isFalse);
+    });
+
+    test('compo fermée 24 h avant, prono encore ouvert', () {
+      final kickoff = _now.add(const Duration(hours: 20));
+      final s = ficheShortcuts(_match(date: kickoff), now: _now);
+      expect(s.prono, isTrue);
+      expect(s.pronoLabel, 'Faire mon prono');
+      expect(s.compo, isFalse);
     });
   });
 
@@ -273,7 +307,10 @@ void main() {
       );
     }
 
-    await pump(_match(youtubeUrl: 'https://www.youtube.com/watch?v=dvcrlive1'));
+    await pump(_match(
+      date: _nearKickoff,
+      youtubeUrl: 'https://www.youtube.com/watch?v=dvcrlive1',
+    ));
     expect(find.text('Faire mon prono'), findsOneWidget);
     expect(find.text('Faire ma compo'), findsOneWidget);
     expect(find.text('Rappel'), findsOneWidget);
@@ -282,9 +319,16 @@ void main() {
     expect(find.text('Sur YouTube'), findsOneWidget);
     expect(find.text('RÉSUMÉ'), findsNothing);
 
+    await pump(_match(youtubeUrl: null));
+    expect(find.text('Prono dans 26 j'), findsOneWidget);
+    expect(find.text('Compo dans 26 j'), findsOneWidget);
+    expect(find.text('Faire mon prono'), findsNothing);
+    expect(find.text('Faire ma compo'), findsNothing);
+
     await pump(_match(
       id: 'fff_r2_rethel',
       competition: 'Régional 2',
+      date: _nearKickoff,
       youtubeUrl: null,
     ));
     expect(find.text('Faire mon prono'), findsNothing);

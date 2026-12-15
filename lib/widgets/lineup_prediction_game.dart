@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../features/prono/domain/prono_lock.dart';
 import '../features/prono/presentation/shell/prono_v2_chrome.dart';
 import '../features/prono/presentation/theme/prono_theme.dart';
 import '../features/prono/presentation/theme/prono_type.dart';
@@ -14,6 +15,7 @@ import '../models/sedan_squad.dart';
 import 'xi_player_verdict_list.dart';
 import '../services/lineup_prediction_service.dart';
 import '../services/sedan_squad_service.dart';
+import 'dvcr_toast.dart';
 import 'lineup_lock_countdown.dart';
 import 'xi_mini_pitch.dart';
 
@@ -62,16 +64,16 @@ class _LineupPredictionGameState extends State<LineupPredictionGame> {
         lineups: widget.lineups,
       );
 
-  void _notify(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          message,
-          style: PronoType.body.copyWith(color: PronoArenaTheme.onInk),
-        ),
-        backgroundColor: PronoArenaTheme.ink,
-      ),
-    );
+  bool get _tooEarly =>
+      LineupPredictionService.isPredictionTooEarly(widget.match);
+
+  bool get _canEdit => LineupPredictionService.canEditPrediction(
+        match: widget.match,
+        lineups: widget.lineups,
+      );
+
+  void _notify(String message, {DvcrToastVariant variant = DvcrToastVariant.info}) {
+    showDvcrToast(context, message, variant: variant);
   }
 
   Future<void> _save(List<SedanSquadPlayer> squadPlayers) async {
@@ -84,6 +86,23 @@ class _LineupPredictionGameState extends State<LineupPredictionGame> {
       _notify(
         'Choisis exactement ${LineupPrediction.requiredPlayers} joueurs '
         '(${_selectedIds.length} sélectionné${_selectedIds.length > 1 ? 's' : ''}).',
+      );
+      return;
+    }
+    if (!_canEdit) {
+      _notify(
+        LineupPredictionService.userFacingWriteError(
+          StateError(
+            _tooEarly
+                ? 'La composition n’est pas encore ouverte. '
+                    'Reviens 7 jours avant le match.'
+                : 'La composition est verrouillée. '
+                    'Tu ne peux plus enregistrer ni modifier ton XI.',
+          ),
+          match: widget.match,
+          lineups: widget.lineups,
+          matchDoc: widget.matchDoc,
+        ),
       );
       return;
     }
@@ -105,7 +124,7 @@ class _LineupPredictionGameState extends State<LineupPredictionGame> {
         ),
       );
       if (!mounted) return;
-      _notify('XI probable enregistré !');
+      _notify('XI probable enregistré !', variant: DvcrToastVariant.success);
     } catch (e) {
       if (!mounted) return;
       _notify(
@@ -115,6 +134,7 @@ class _LineupPredictionGameState extends State<LineupPredictionGame> {
           lineups: widget.lineups,
           matchDoc: widget.matchDoc,
         ),
+        variant: DvcrToastVariant.error,
       );
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -188,7 +208,8 @@ class _LineupPredictionGameState extends State<LineupPredictionGame> {
               });
             }
 
-            final locked = _locked || (pred?.awarded == true);
+            final locked =
+                !_canEdit || _locked || (pred?.awarded == true);
             final full =
                 _selectedIds.length >= LineupPrediction.requiredPlayers;
 
@@ -205,6 +226,7 @@ class _LineupPredictionGameState extends State<LineupPredictionGame> {
                     child: _XiMasthead(
                       kickoff: widget.match.date,
                       locked: locked,
+                      tooEarly: _tooEarly,
                     ),
                   )
                 else
@@ -213,12 +235,17 @@ class _LineupPredictionGameState extends State<LineupPredictionGame> {
                     child: locked
                         ? PronoV2LockedNote(
                             eyebrow: 'XI probable',
-                            title: pred == null
-                                ? 'XI verrouillé'
-                                : 'Ton XI est posé',
-                            body: pred == null
-                                ? 'Reviens la prochaine fois poser ton XI probable Sedan avant le verrouillage, pour gagner des points au classement.'
-                                : 'Verrouillé 24 h avant le coup d’envoi. 9/11 +1, 10/11 +2, 11/11 +3.',
+                            title: _tooEarly
+                                ? compoOpensInLabel(widget.match.date)
+                                : (pred == null
+                                    ? 'XI verrouillé'
+                                    : 'Ton XI est posé'),
+                            body: _tooEarly
+                                ? 'La compo ouvre 7 jours avant le match '
+                                    'et se ferme 1 jour avant le coup d’envoi.'
+                                : (pred == null
+                                    ? 'Reviens la prochaine fois poser ton XI probable Sedan avant le verrouillage, pour gagner des points au classement.'
+                                    : 'Verrouillé 24 h avant le coup d’envoi. 9/11 +1, 10/11 +2, 11/11 +3.'),
                           )
                         : Text(
                             'Choisis les 11 titulaires de Sedan.',
@@ -331,10 +358,12 @@ class _LineupPredictionGameState extends State<LineupPredictionGame> {
 class _XiMasthead extends StatelessWidget {
   final DateTime kickoff;
   final bool locked;
+  final bool tooEarly;
 
   const _XiMasthead({
     required this.kickoff,
     required this.locked,
+    this.tooEarly = false,
   });
 
   @override
@@ -345,17 +374,25 @@ class _XiMasthead extends StatelessWidget {
         Text('XI PROBABLE · SEDAN', style: PronoV2Type.eyebrow),
         const SizedBox(height: 8),
         Text(
-          'Compose ton XI Sedan probable',
+          tooEarly
+              ? compoOpensInLabel(kickoff)
+              : 'Compose ton XI Sedan probable',
           style: PronoV2Type.title.copyWith(fontSize: 30),
         ),
         const SizedBox(height: 8),
-        Text('Choisis les 11 titulaires de Sedan.', style: PronoV2Type.meta),
-        const SizedBox(height: 6),
-        LineupLockCountdown(
-          kickoff: kickoff,
-          locked: locked,
-          style: PronoType.caption,
+        Text(
+          tooEarly
+              ? 'Ouverture 7 jours avant le match · fermeture 1 jour avant.'
+              : 'Choisis les 11 titulaires de Sedan.',
+          style: PronoV2Type.meta,
         ),
+        const SizedBox(height: 6),
+        if (!tooEarly)
+          LineupLockCountdown(
+            kickoff: kickoff,
+            locked: locked,
+            style: PronoType.caption,
+          ),
         const SizedBox(height: 16),
         const _XiXpNote(),
       ],

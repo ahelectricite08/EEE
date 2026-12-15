@@ -25,7 +25,6 @@ import '../services/seed_service.dart';
 import '../services/live_broadcast_mode.dart';
 import '../services/live_radio_service.dart';
 import '../services/live_radio_test_tone.dart';
-import '../services/live_sfx_service.dart';
 import '../services/motm_vote_service.dart';
 import 'live_event_player_picker.dart';
 import 'live_event_team_pick.dart';
@@ -780,10 +779,6 @@ class _LiveMatchQuickPilotageBodyState extends State<LiveMatchQuickPilotageBody>
     if (mounted) setState(() {});
   }
 
-  void _onLiveSfxChanged() {
-    if (mounted) setState(() {});
-  }
-
   void _applyFirestoreChrono(Map<String, dynamic> data, {bool force = false}) {
     final target = LiveBannerFormat.elapsedSecondsFromMap(data);
     if (force || target != _elapsedSeconds) {
@@ -810,8 +805,6 @@ class _LiveMatchQuickPilotageBodyState extends State<LiveMatchQuickPilotageBody>
     _ensureChronoTick();
     LiveRadioService.instance.addListener(_onRadioServiceChanged);
     LiveRadioTestTone.instance.addListener(_onTestToneChanged);
-    LiveSfxService.instance.addListener(_onLiveSfxChanged);
-    unawaited(LiveSfxService.instance.start());
   }
 
   @override
@@ -877,40 +870,9 @@ class _LiveMatchQuickPilotageBodyState extends State<LiveMatchQuickPilotageBody>
   void dispose() {
     LiveRadioService.instance.removeListener(_onRadioServiceChanged);
     LiveRadioTestTone.instance.removeListener(_onTestToneChanged);
-    LiveSfxService.instance.removeListener(_onLiveSfxChanged);
     _radioHlsOverrideCtrl.dispose();
     _chronoTimer?.cancel();
     super.dispose();
-  }
-
-  Future<void> _triggerButJingle() async {
-    final sfx = LiveSfxService.instance;
-    try {
-      // Feedback local immédiat (anti-talk-over) — indépendant du retour casque.
-      await sfx.playLocalImmediate('but');
-      await SeedService.triggerLiveSfx('but');
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Jingle But — tu l’entends aussi, ne parle pas dessus',
-            style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-          ),
-          backgroundColor: homeGreen,
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            e.toString().replaceFirst(RegExp(r'^[^:]+:\s*'), ''),
-            style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-          ),
-          backgroundColor: homeRed,
-        ),
-      );
-    }
   }
 
   int get _displayElapsedSeconds {
@@ -1903,72 +1865,6 @@ class _LiveMatchQuickPilotageBodyState extends State<LiveMatchQuickPilotageBody>
               ),
             ),
           ],
-          const SizedBox(height: 8),
-          Text(
-            'SONS LIVE',
-            style: GoogleFonts.inter(
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              color: pal.muted,
-              letterSpacing: 0.4,
-            ),
-          ),
-          const SizedBox(height: 6),
-          if (LiveSfxService.instance.isPlaying) ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: pal.gold.withAlpha(36),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: pal.gold.withAlpha(120)),
-              ),
-              child: Text(
-                'Jingle en cours — ne parle pas',
-                style: GoogleFonts.inter(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: pal.text,
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-          ],
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: connecting || LiveSfxService.instance.isPlaying
-                    ? null
-                    : _triggerButJingle,
-                icon: LiveSfxService.instance.isPlaying
-                    ? SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: pal.gold,
-                        ),
-                      )
-                    : const Icon(Icons.sports_soccer_rounded, size: 16),
-                label: Text(
-                  LiveSfxService.instance.isPlaying ? 'Jingle…' : 'But',
-                  style: GoogleFonts.inter(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 11,
-                  ),
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: pal.gold,
-                  side: BorderSide(color: pal.gold.withAlpha(120)),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
-            ],
-          ),
         ],
       ),
     );
@@ -3442,8 +3338,13 @@ class _MotmLaunchTile extends StatefulWidget {
 }
 
 class _MotmLaunchTileState extends State<_MotmLaunchTile> {
-  late ({List<String> team1Players, List<String> team2Players, bool ready})
-      _lineup;
+  late ({
+    List<String> team1Players,
+    List<String> team2Players,
+    String team1Coach,
+    String team2Coach,
+    bool ready,
+  }) _lineup;
 
   @override
   void initState() {
@@ -3484,7 +3385,8 @@ class _MotmLaunchTileState extends State<_MotmLaunchTile> {
       compoLine = 'Vote en cours — 10 minutes.';
     } else if (ready) {
       compoLine =
-          'Compo OK — $n1 / $n2 joueurs (XI + remplaçants, hors entraîneurs). '
+          'Compo OK — $n1 / $n2 candidats (XI + banc'
+          '${lineup.team1Coach.isNotEmpty || lineup.team2Coach.isNotEmpty ? ' + entraîneurs' : ''}). '
           'Tu peux encore ajuster.';
     } else if (n1 + n2 > 0) {
       compoLine =

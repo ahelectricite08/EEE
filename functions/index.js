@@ -53,3 +53,6 @@ exports.benevolesDesk = benevoleDispos.benevolesDesk;
 
 const benevoleScriptGen = require('./benevole_script_gen');
 exports.syncBenevoleMatchScript = benevoleScriptGen.syncBenevoleMatchScript;
+
+const sedanEffectifsSync = require('./sedan_effectifs_sync');
+exports.syncSedanEffectifs = sedanEffectifsSync.syncSedanEffectifs;

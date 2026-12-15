@@ -79,6 +79,10 @@ class LineupPredictionService {
       if (match.status != MatchStatus.upcoming) {
         return 'Ce match n’est plus ouvert pour le XI probable.';
       }
+      if (LineupPrediction.isTooEarly(match.date)) {
+        return 'La composition n’est pas encore ouverte. '
+            'Reviens 7 jours avant le match.';
+      }
       if (!DateTime.now().isBefore(LineupPrediction.lockAt(match.date))) {
         return 'La composition est verrouillée. '
             'Tu ne peux plus enregistrer ni modifier ton XI.';
@@ -114,11 +118,9 @@ class LineupPredictionService {
   static bool showsXiProbableGame(MatchLineups lineups, MatchModel match) =>
       isSedanMatch(match) && !hasOfficialSedanLineup(lineups, match);
 
-  /// Raccourci « Faire ma compo » (carte calendrier, feuille Accueil).
-  /// Sedan / CSSA, championnat R1 seulement, avant le verrou (24 h).
-  /// Un direct sur ce match ne ferme pas le raccourci tant que la fenêtre
-  /// est ouverte. Pas la R2, pas les autres clubs, pas les coupes.
-  static bool showsCompoShortcut(MatchModel match, {DateTime? now}) {
+  /// Match éligible au jeu XI (Sedan R1, hors R2 / coupes / terminé).
+  /// Sans filtre de fenêtre horaire.
+  static bool isCompoEligibleMatch(MatchModel match) {
     if (!isSedanMatch(match)) return false;
     if (match.status == MatchStatus.finished) return false;
     if (MatchCompetition.canonicalLevel(match.competition) != 'Régional 1') {
@@ -127,12 +129,46 @@ class LineupPredictionService {
     if (MatchCompetition.isReserveOrR2(match.competition, matchId: match.id)) {
       return false;
     }
-    final t = now ?? DateTime.now();
-    return t.isBefore(LineupPrediction.lockAt(match.date));
+    return true;
+  }
+
+  /// Raccourci jouable « Faire ma compo » — fenêtre
+  /// `[kickoff − 7j, kickoff − 1j)`.
+  static bool showsCompoShortcut(MatchModel match, {DateTime? now}) {
+    if (!isCompoEligibleMatch(match)) return false;
+    return LineupPrediction.isWindowOpen(match.date, now: now);
+  }
+
+  /// Trop tôt : afficher « Compo dans X » (pas masquer).
+  static bool showsCompoComingSoon(MatchModel match, {DateTime? now}) {
+    if (!isCompoEligibleMatch(match)) return false;
+    return LineupPrediction.isTooEarly(match.date, now: now);
+  }
+
+  /// Visible sur carte / fiche : jouable **ou** bientôt ouvert.
+  static bool showsCompoShortcutOrSoon(MatchModel match, {DateTime? now}) =>
+      showsCompoShortcut(match, now: now) ||
+      showsCompoComingSoon(match, now: now);
+
+  /// Trop tôt pour poser / modifier le XI (avant J-7).
+  static bool isPredictionTooEarly(MatchModel match, {DateTime? now}) =>
+      LineupPrediction.isTooEarly(match.date, now: now);
+
+  /// Fenêtre de saisie ouverte (hors verrou late / XI officiel / terminé).
+  static bool canEditPrediction({
+    required MatchModel match,
+    required MatchLineups lineups,
+    DateTime? now,
+  }) {
+    if (isPredictionLocked(match: match, lineups: lineups, now: now)) {
+      return false;
+    }
+    return LineupPrediction.isWindowOpen(match.date, now: now);
   }
 
   /// Verrouillage fan : 24 h avant le coup d’envoi, ou compo officielle.
   /// Le statut live ne ferme pas le XI avant cette fenêtre.
+  /// (Avant J-7 → [isPredictionTooEarly] / [canEditPrediction], pas ici.)
   static bool isPredictionLocked({
     required MatchModel match,
     required MatchLineups lineups,

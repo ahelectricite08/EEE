@@ -131,6 +131,50 @@ void main() {
       expect(s.watchUrl, 'https://www.youtube.com/watch?v=abcdefghijk');
     });
 
+    test('hub isTestLive → accueil ignore le direct (prochain Sedan)', () {
+      const hub = LiveHubState(
+        isMatchLive: true,
+        isEmissionLive: false,
+        isTestLive: true,
+        liveMatchId: 'test_admin_live',
+        scoreHome: 3,
+        scoreAway: 0,
+        matchTeam1: 'US Carton Jaune',
+        matchTeam2: 'Olympique Bidon',
+      );
+      final s = resolveHomeAffiche(
+        upcoming: [otherEarlier, sedanNext],
+        results: const [],
+        hub: hub,
+        now: now,
+      );
+      expect(s.kind, HomeAfficheKind.next);
+      expect(s.match!.id, 's1');
+    });
+
+    test('hub isTestLive + includeTestLive → admin voit le sandbox', () {
+      const hub = LiveHubState(
+        isMatchLive: true,
+        isEmissionLive: false,
+        isTestLive: true,
+        liveMatchId: 'test_admin_live',
+        scoreHome: 3,
+        scoreAway: 0,
+        matchTeam1: 'US Carton Jaune',
+        matchTeam2: 'Olympique Bidon',
+      );
+      final s = resolveHomeAffiche(
+        upcoming: [otherEarlier, sedanNext],
+        results: const [],
+        hub: hub,
+        now: now,
+        includeTestLive: true,
+      );
+      expect(s.kind, HomeAfficheKind.live);
+      expect(s.match!.id, 'test_admin_live');
+      expect(s.scoreHome, 3);
+    });
+
     test('pas de direct → prochain match Sedan (ignore les autres clubs)', () {
       final s = resolveHomeAffiche(
         upcoming: [otherEarlier, sedanNext],

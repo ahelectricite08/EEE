@@ -110,7 +110,12 @@ class _MotmPickupCard extends StatelessWidget {
                 if (view.hasPlayer &&
                     MotmVoteService.isSedanTeamName(view.teamName)) ...[
                   StreamBuilder<SedanSquad>(
-                    stream: SedanSquadService.watch(),
+                    stream: SedanSquadService.watch(
+                      SedanSquadService.teamForMatch(
+                        competition: view.competition,
+                        matchId: view.matchId,
+                      ),
+                    ),
                     builder: (context, snap) {
                       final squad = snap.hasError
                           ? SedanSquad.empty
@@ -119,7 +124,7 @@ class _MotmPickupCard extends StatelessWidget {
                         player: squad.faceForVoteLabel(view.playerName),
                         size: 48,
                         occupied: true,
-                        selected: true,
+                        frame: SedanPlayerFrameStyle.gold,
                       );
                     },
                   ),

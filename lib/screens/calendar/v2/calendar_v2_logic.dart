@@ -9,6 +9,7 @@ import '../../../features/home/domain/home_affiche.dart';
 import '../../../features/home/domain/home_calendar_event.dart';
 import '../../../models/fff_season_config.dart';
 import '../../../models/season_palmares.dart';
+import '../../../models/sedan_squad.dart';
 import '../../../services/live_state_service.dart';
 import '../../../features/prono/domain/prono_lock.dart';
 import '../../../services/lineup_prediction_service.dart';
@@ -218,12 +219,20 @@ List<String> calendarTabKeys({
 bool calendarTabShowsClassement(String tab) =>
     tab == CalendarCat.r1 || tab == CalendarCat.r2;
 
+/// Effectif club seulement sur les onglets R1 / R2 (à côté de Récap).
+bool calendarTabShowsEffectif(String tab) =>
+    tab == CalendarCat.r1 || tab == CalendarCat.r2;
+
 /// Périmètre Récap calé sur l’onglet catégorie (pas de 2ᵉ sélecteur R1/R2).
 SeasonRecapScope calendarRecapScopeForTab(String tab) {
   if (tab == CalendarCat.r2) return SeasonRecapScope.r2;
   if (tab == CalendarCat.coupe) return SeasonRecapScope.cups;
   return SeasonRecapScope.r1;
 }
+
+/// Effectif R1 ou R2 selon l’onglet compétition calendrier.
+SedanSquadTeam calendarEffectifTeamForTab(String tab) =>
+    tab == CalendarCat.r2 ? SedanSquadTeam.r2 : SedanSquadTeam.r1;
 
 bool calendarTabNeedsR1(String tab) =>
     tab == CalendarCat.tous ||
@@ -468,22 +477,34 @@ String? calendarScoreLabel(MatchModel m) {
 /// Actions d’une carte match. Rappel : seulement les matchs CSSA à venir,
 /// jamais une fois le direct lancé (statut `live` ou ce match sur
 /// `live/current`). Prono score : R1 toute la poule + coupes Sedan (jamais
-/// R2). Compo XI : Sedan seulement. « Faire mon prono » tant que le coup
-/// d’envoi n’a pas verrouillé le pari **et** que le direct n’est pas lancé.
-/// Un prono déjà posé reste lisible (« Mon prono : X-Y »).
+/// R2). Compo XI : Sedan seulement. « Faire mon prono » dans
+/// `[kickoff − 7j, kickoff)` **et** hors direct. Un prono déjà posé reste
+/// lisible (« Mon prono : X-Y »). Avant J-7 : CTA visible « Prono dans X ».
 class CalendarMatchActions {
   final bool reminder;
   final bool pronoEligible;
   final bool pronoCanStart;
 
-  /// « Faire ma compo » — R1 Sedan à venir, avant le verrou XI.
+  /// Avant J-7 : afficher le countdown (pas masquer).
+  final bool pronoSoon;
+
+  /// Afficher le raccourci compo (ouvert **ou** bientôt).
   final bool compo;
+
+  /// Fenêtre compo jouable `[kickoff − 7j, kickoff − 1j)`.
+  final bool compoCanStart;
+
+  /// Avant J-7 : « Compo dans X ».
+  final bool compoSoon;
 
   const CalendarMatchActions({
     required this.reminder,
     required this.pronoEligible,
     required this.pronoCanStart,
+    this.pronoSoon = false,
     this.compo = false,
+    this.compoCanStart = false,
+    this.compoSoon = false,
   });
 }
 
@@ -494,6 +515,8 @@ CalendarMatchActions calendarMatchActions(
   LiveHubState hub = LiveHubState.empty,
 }) {
   final beforeKickoff = !isMatchPronoLocked(m.date, now: now);
+  final windowOpen = isMatchPronoWindowOpen(m.date, now: now);
+  final tooEarly = isMatchPronoTooEarly(m.date, now: now);
   final broadcastLive = isMatchPronoClosedByLive(
     status: m.status.name,
     matchId: m.id,
@@ -507,16 +530,20 @@ CalendarMatchActions calendarMatchActions(
         team1: m.team1,
         team2: m.team2,
       );
+  final compoOpen = LineupPredictionService.showsCompoShortcut(m, now: now);
+  final compoSoon = LineupPredictionService.showsCompoComingSoon(m, now: now);
   return CalendarMatchActions(
     reminder: MatchCalendarFilter.involvesSedan(m) &&
         beforeKickoff &&
         m.status != MatchStatus.finished &&
         !homeMatchBroadcastLive(m, hub),
     pronoEligible: eligible,
-    // Dès maintenant jusqu’au coup d’envoi — pas seulement J-7, sinon les
-    // cartes « À venir » n’ont plus de prono. Direct lancé = fermé tout de suite.
-    pronoCanStart: eligible && beforeKickoff && !broadcastLive,
-    compo: LineupPredictionService.showsCompoShortcut(m, now: now),
+    // Prono jouable seulement dans [kickoff − 7j, kickoff). Direct = fermé.
+    pronoCanStart: eligible && windowOpen && !broadcastLive,
+    pronoSoon: eligible && tooEarly,
+    compo: compoOpen || compoSoon,
+    compoCanStart: compoOpen,
+    compoSoon: compoSoon,
   );
 }
 

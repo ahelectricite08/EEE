@@ -514,6 +514,8 @@ class HomeEventSheetDetails extends StatelessWidget {
   final CalendarEvent event;
   final DateTime? now;
   final VoidCallback? onWatch;
+  /// Lien hors YouTube (ex. effectif club).
+  final VoidCallback? onOpenLink;
 
   /// Visuel optionnel (déjà dimensionné / `cacheWidth` par l’appelant).
   final Widget? image;
@@ -523,6 +525,7 @@ class HomeEventSheetDetails extends StatelessWidget {
     required this.event,
     this.now,
     this.onWatch,
+    this.onOpenLink,
     this.image,
   });
 
@@ -551,19 +554,30 @@ class HomeEventSheetDetails extends StatelessWidget {
     final clock = now ?? DateTime.now();
     final description = event.description?.trim() ?? '';
     final banner = _banner(context);
+    final link = (event.linkUrl ?? '').trim();
+    final actions = <HomeSheetAction>[
+      if (event.hasLiveLink)
+        HomeSheetAction.youtube(
+          onTap: onWatch,
+          live: event.isOnAirAt(clock),
+        ),
+      if (link.isNotEmpty)
+        HomeSheetAction(
+          icon: Icons.open_in_new_rounded,
+          title: event.category == 'effectif'
+              ? 'Voir l’effectif sur cs-sedan.fr'
+              : 'Ouvrir le lien',
+          subtitle: link.replaceFirst(RegExp(r'^https?://'), ''),
+          onTap: onOpenLink,
+          primary: !event.hasLiveLink,
+        ),
+    ];
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (event.hasLiveLink) ...[
-          HomeSheetActionGroup(
-            actions: [
-              HomeSheetAction.youtube(
-                onTap: onWatch,
-                live: event.isOnAirAt(clock),
-              ),
-            ],
-          ),
+        if (actions.isNotEmpty) ...[
+          HomeSheetActionGroup(actions: actions),
           const SizedBox(height: 14),
         ],
         if (banner != null) ...[
@@ -593,6 +607,7 @@ class HomeCalendarEventSheetBody extends StatelessWidget {
   final CalendarCategory category;
   final DateTime? now;
   final VoidCallback? onWatch;
+  final VoidCallback? onOpenLink;
   final VoidCallback? onClose;
   final Widget? image;
 
@@ -602,6 +617,7 @@ class HomeCalendarEventSheetBody extends StatelessWidget {
     required this.category,
     this.now,
     this.onWatch,
+    this.onOpenLink,
     this.onClose,
     this.image,
   });
@@ -628,6 +644,7 @@ class HomeCalendarEventSheetBody extends StatelessWidget {
             event: event,
             now: clock,
             onWatch: onWatch,
+            onOpenLink: onOpenLink,
             image: image,
           ),
         ],

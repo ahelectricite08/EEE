@@ -25,6 +25,33 @@ void _openHomeBilletterie(BuildContext context, Uri uri) {
   );
 }
 
+/// Effectif / billetterie club → WebView in-app (pas le navigateur externe).
+void _openHomeClubLink(
+  BuildContext context,
+  String raw, {
+  String title = 'CS Sedan',
+}) {
+  final clean = YoutubeParser.sanitizeShareUrl(raw);
+  final uri = Uri.tryParse(clean);
+  if (uri == null || !uri.hasScheme) return;
+  final host = uri.host.toLowerCase();
+  final path = uri.path.toLowerCase();
+  if (host.contains('cs-sedan.fr') &&
+      (path.contains('effectifs') || path.contains('billetterie'))) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => InAppWebScreen(
+          title: path.contains('billetterie') ? 'Billetterie' : title,
+          uri: uri,
+        ),
+      ),
+    );
+    return;
+  }
+  unawaited(_launchHomeExternal(raw));
+}
+
 /// « À l’affiche » : une seule carte (direct ou prochain match Sedan) en tête.
 /// Pendant un direct, c’est le **seul** endroit avec score, minute et faits de jeu.
 class _HomeAfficheSection extends StatefulWidget {
@@ -34,10 +61,14 @@ class _HomeAfficheSection extends StatefulWidget {
   /// Admin / CM : crayon pour corriger date / heure (match ou événement).
   final bool canManage;
 
+  /// Admin : affiche le hub sandbox `isTest` (invisible pour les autres).
+  final bool includeTestLive;
+
   const _HomeAfficheSection({
     required this.onShowStats,
     required this.onOpenLiveMatch,
     this.canManage = false,
+    this.includeTestLive = false,
   });
 
   @override
@@ -122,6 +153,7 @@ class _HomeAfficheSectionState extends State<_HomeAfficheSection> {
                   now: DateTime.now(),
                   events: calendar.events,
                   categories: calendar.categories,
+                  includeTestLive: widget.includeTestLive,
                 );
                 if (state.kind == HomeAfficheKind.none) {
                   return const SizedBox.shrink();
@@ -219,11 +251,9 @@ class _HomeLiveRadioChip extends StatelessWidget {
                     }
                   } catch (e) {
                     if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(LiveRadioService.userFacingMessage(e)),
-                        backgroundColor: _kRed,
-                      ),
+                    showDvcrErrorToast(
+                      context,
+                      LiveRadioService.userFacingMessage(e),
                     );
                   }
                 },
@@ -243,9 +273,7 @@ Future<void> _editHomeAffiche(
   if (event != null) {
     final saved = await showCalendarEventEditor(context, event: event);
     if (saved == true && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Événement enregistré.')),
-      );
+      showDvcrSuccessToast(context, 'Événement enregistré.');
     }
     return;
   }
@@ -253,12 +281,9 @@ Future<void> _editHomeAffiche(
   final id = match.id.trim();
   if (id.isEmpty || id == homeLiveHubSyntheticId) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Lie ce direct à un match du calendrier pour l’éditer.',
-        ),
-      ),
+    showDvcrInfoToast(
+      context,
+      'Lie ce direct à un match du calendrier pour l’éditer.',
     );
     return;
   }
@@ -269,9 +294,7 @@ Future<void> _editHomeAffiche(
         .get();
     if (!context.mounted) return;
     if (!snap.exists) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Match introuvable')),
-      );
+      showDvcrErrorToast(context, 'Match introuvable');
       return;
     }
     await Navigator.of(context).push<void>(
@@ -281,9 +304,7 @@ Future<void> _editHomeAffiche(
     );
   } catch (e) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Impossible d’ouvrir l’éditeur : $e')),
-    );
+    showDvcrErrorToast(context, 'Impossible d’ouvrir l’éditeur : $e');
   }
 }
 
@@ -376,18 +397,11 @@ HomeAfficheState _homeStateForMatch(
 }
 
 void _openHomeReplay(BuildContext context, MatchModel m) {
-  final video = VideoModel(
-    id: m.id,
-    title: '${m.team1} - ${m.team2}',
-    youtubeId: m.replayVideoId!,
-    duration: '',
-    date: m.date,
-    category: 'resume',
-  );
-  Navigator.push(
-    context,
-    MaterialPageRoute(builder: (_) => VideoWebScreen(video: video)),
-  );
+  final id = (m.replayVideoId ?? '').trim().isNotEmpty
+      ? m.replayVideoId!.trim()
+      : (YoutubeParser.extractId(m.youtubeUrl ?? '')?.trim() ?? '');
+  if (id.isEmpty) return;
+  unawaited(openHomeVideosPage(context, videoId: id));
 }
 
 /// Groupe d’actions d’un match (feuilles À l’affiche et semaine).
@@ -483,23 +497,44 @@ List<HomeSheetAction> _homeMatchSheetActions(
             competition: match.competition,
             team1: match.team1,
             team2: match.team2,
+            matchDate: match.date,
+          ),
+        ),
+      )
+    else if (upcoming && realMatch && prono.pronoSoon)
+      HomeSheetAction(
+        icon: Icons.sports_soccer_rounded,
+        title: pronoOpensInLabel(match.date, now: now),
+        subtitle: 'Ouverture 7 jours avant le match',
+        onTap: () => closeThen(
+          () => openPronoForMatch(
+            context,
+            matchId: match.id,
+            competition: match.competition,
+            team1: match.team1,
+            team2: match.team2,
+            matchDate: match.date,
+            now: now,
           ),
         ),
       ),
     if (realMatch &&
         PronoChampionshipRollout.isHubVisible &&
-        LineupPredictionService.showsCompoShortcut(match, now: now))
+        prono.compoCanStart)
       HomeSheetAction(
         icon: Icons.groups_rounded,
         title: 'Faire ma compo',
         subtitle: 'Les 11 titulaires de Sedan',
-        onTap: () => closeThen(
-          () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => PronoXiPlayPage(match: match),
-            ),
-          ),
-        ),
+        onTap: () => closeThen(() => openCompoForMatch(context, match)),
+      )
+    else if (realMatch &&
+        PronoChampionshipRollout.isHubVisible &&
+        prono.compoSoon)
+      HomeSheetAction(
+        icon: Icons.groups_rounded,
+        title: compoOpensInLabel(match.date, now: now),
+        subtitle: 'Ouverture 7 jours avant le match',
+        onTap: () => closeThen(() => openCompoForMatch(context, match)),
       ),
     if (realMatch)
       HomeSheetAction(
@@ -646,7 +681,6 @@ Future<void> _toggleHomeMatchReminder(
   MatchModel m,
   bool reminderOn,
 ) async {
-  final messenger = ScaffoldMessenger.maybeOf(context);
   if (reminderOn) {
     await FavoritesService.toggle(
       type: FavoriteType.match,
@@ -656,7 +690,9 @@ Future<void> _toggleHomeMatchReminder(
       routeHint: 'match',
     );
     await NotificationService.cancelMatchReminder(m.id);
-    messenger?.showSnackBar(const SnackBar(content: Text('Rappel retiré.')));
+    if (context.mounted) {
+      showDvcrInfoToast(context, 'Rappel retiré.');
+    }
     return;
   }
   final prefs = await SharedPreferences.getInstance();
@@ -683,9 +719,12 @@ Future<void> _toggleHomeMatchReminder(
     matchDate: m.date,
     mode: mode,
   );
-  messenger?.showSnackBar(
-    SnackBar(content: Text('Rappel programmé ${mode.label.toLowerCase()}.')),
-  );
+  if (context.mounted) {
+    showDvcrSuccessToast(
+      context,
+      'Rappel programmé ${mode.label.toLowerCase()}.',
+    );
+  }
 }
 
 // ── Cette semaine ───────────────────────────────────────────────────────────
@@ -853,6 +892,15 @@ class _HomeWeekSectionState extends State<_HomeWeekSection> {
                   onWatch: event.hasLiveLink
                       ? () => _launchHomeExternal(event.youtubeUrl!)
                       : null,
+                  onOpenLink: (event.linkUrl ?? '').trim().isNotEmpty
+                      ? () => _openHomeClubLink(
+                            context,
+                            event.linkUrl!,
+                            title: event.category == 'effectif'
+                                ? 'Effectif'
+                                : 'CS Sedan',
+                          )
+                      : null,
                 );
               }
               final m = entry.match!;
@@ -996,6 +1044,15 @@ Future<void> _showHomeCalendarEventSheet(
               ),
         onWatch: event.hasLiveLink
             ? () => _launchHomeExternal(event.youtubeUrl!)
+            : null,
+        onOpenLink: (event.linkUrl ?? '').trim().isNotEmpty
+            ? () => _openHomeClubLink(
+                  context,
+                  event.linkUrl!,
+                  title: event.category == 'effectif'
+                      ? 'Effectif'
+                      : 'CS Sedan',
+                )
             : null,
       ),
     ),

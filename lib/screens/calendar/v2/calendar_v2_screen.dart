@@ -14,7 +14,7 @@ import 'calendar_v2_team_sheet.dart';
 
 /// Sous-onglets de la vue liste (index public = onglets historiques :
 /// 0 à venir, 1 résultats, 2 classement, 3 récap).
-enum CalendarV2SubTab { upcoming, past, classement, recap }
+enum CalendarV2SubTab { upcoming, past, classement, recap, effectif }
 
 /// Onglet Calendrier : en-tête logo + titre condensé, bascule liste / mois,
 /// onglets « logo » par catégorie, sous-onglets en vue liste.
@@ -309,6 +309,8 @@ class CalendarV2ScreenState extends State<CalendarV2Screen> {
         return widget.hooks.classement(context, _filter.tab == CalendarCat.r2);
       case CalendarV2SubTab.recap:
         return widget.hooks.recap(context, _filter.tab);
+      case CalendarV2SubTab.effectif:
+        return widget.hooks.effectif(context, _filter.tab);
     }
   }
 
@@ -317,6 +319,7 @@ class CalendarV2ScreenState extends State<CalendarV2Screen> {
         CalendarV2SubTab.past,
         if (calendarTabShowsClassement(tab)) CalendarV2SubTab.classement,
         CalendarV2SubTab.recap,
+        if (calendarTabShowsEffectif(tab)) CalendarV2SubTab.effectif,
       ];
 
   Future<void> _openTeamSheet() async {
@@ -538,6 +541,7 @@ class _SubTabs extends StatelessWidget {
     CalendarV2SubTab.past: 'Passés',
     CalendarV2SubTab.classement: 'Classement',
     CalendarV2SubTab.recap: 'Récap',
+    CalendarV2SubTab.effectif: 'Effectif',
   };
 
   @override

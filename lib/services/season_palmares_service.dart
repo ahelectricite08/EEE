@@ -38,6 +38,9 @@ class SeasonPalmaresService {
     QuerySnapshot<Map<String, dynamic>>? snapR1;
     QuerySnapshot<Map<String, dynamic>>? snapR2;
     var squad = SedanSquad.empty;
+    // Portraits : effectif R2 pour le récap réserve, sinon R1 (R1 + coupes).
+    final squadTeam =
+        scope == SeasonRecapScope.r2 ? SedanSquadTeam.r2 : SedanSquadTeam.r1;
 
     void emit() {
       if (controller.isClosed) return;
@@ -82,7 +85,7 @@ class SeasonPalmaresService {
           },
           onError: controller.addError,
         );
-        subSquad ??= SedanSquadService.watch().listen(
+        subSquad ??= SedanSquadService.watch(squadTeam).listen(
           (next) {
             squad = next;
             emit();

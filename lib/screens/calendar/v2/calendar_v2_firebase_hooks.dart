@@ -6,8 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../features/home/presentation/screens/home_videos_page.dart';
 import '../../../models/match_model.dart';
-import '../../../models/video_model.dart';
 import '../../../navigation/prono_championship_rollout.dart';
 import '../../../services/favorites_service.dart';
 import '../../../services/fff_sync_service.dart';
@@ -15,15 +15,18 @@ import '../../../services/notification_service.dart';
 import '../../../services/user_service.dart';
 import '../../../utils/match_calendar_filter.dart';
 import '../../../utils/match_competition.dart';
-import '../../../features/prono/presentation/home/prono_xi_play_page.dart';
+import '../../../services/lineup_prediction_service.dart';
+import '../../../utils/open_compo_for_match.dart';
 import '../../../utils/open_prono_for_match.dart';
 import '../../../utils/youtube_parser.dart';
 import '../../../widgets/dvcr_network_image.dart';
+import '../../../widgets/dvcr_toast.dart';
+import '../../in_app_web_screen.dart';
 import '../../match_detail_screen.dart';
 import '../../matches/matches_division_bar.dart';
+import '../../matches/matches_effectif_tab.dart';
 import '../../matches/matches_ranking_tab.dart';
 import '../../matches/matches_recap_tab.dart';
-import '../../video_web_screen.dart';
 import '../theme/calendar_theme.dart';
 import '../theme/calendar_type.dart';
 import 'calendar_v2_cards.dart';
@@ -40,22 +43,27 @@ CalendarV2Hooks firebaseCalendarV2Hooks() {
       MaterialPageRoute(builder: (_) => MatchDetailScreen(match: m)),
     ),
     openReplay: _openReplay,
-    openUrl: (_, url) => unawaited(_launchExternal(url)),
+    openUrl: (context, url) => unawaited(_openCalendarLink(context, url)),
     crest: _networkCrest,
     reminder: (context, m) => CalendarReminderAction(match: m),
     prono: (context, m, canStart) =>
         CalendarPronoAction(match: m, canStart: canStart),
     compo: (context, m) {
       if (!PronoChampionshipRollout.isHubVisible) return null;
+      final now = DateTime.now();
+      final canStart =
+          LineupPredictionService.showsCompoShortcut(m, now: now);
+      final soon =
+          LineupPredictionService.showsCompoComingSoon(m, now: now);
+      if (!canStart && !soon) return null;
       return CalendarCardAction(
         icon: Icons.groups_rounded,
-        label: 'Faire ma compo',
-        color: CalendarTheme.ink,
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => PronoXiPlayPage(match: m),
-          ),
-        ),
+        label: canStart
+            ? 'Faire ma compo'
+            : compoOpensInLabel(m.date, now: now),
+        color: canStart ? CalendarTheme.ink : CalendarTheme.textMuted,
+        // Toujours passer par openCompoForMatch (toast si trop tôt).
+        onTap: () => openCompoForMatch(context, m, now: now),
       );
     },
     adminReplay: (context, m) => _StaffFlag.isStaff.value &&
@@ -75,6 +83,9 @@ CalendarV2Hooks firebaseCalendarV2Hooks() {
     recap: (context, tab) => MatchesRecapTab(
       initialScope: calendarRecapScopeForTab(tab),
       lockScope: true,
+    ),
+    effectif: (context, tab) => MatchesEffectifTab(
+      team: calendarEffectifTeamForTab(tab),
     ),
     onRefresh: () =>
         FffSyncService.instance.refreshOnCalendarOpen(forceMatches: true),
@@ -150,24 +161,35 @@ Future<void> _launchExternal(String url) async {
   await launchUrl(uri, mode: LaunchMode.externalApplication);
 }
 
-void _openReplay(BuildContext context, MatchModel m) {
-  final id = (m.replayVideoId ?? '').trim();
-  if (id.isNotEmpty) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => VideoWebScreen(
-          video: VideoModel(
-            id: m.id,
-            title: '${m.team1} - ${m.team2}',
-            youtubeId: id,
-            duration: '',
-            date: m.date,
-            category: 'resume',
-          ),
+/// Effectifs / pages club → WebView in-app (comme billetterie).
+Future<void> _openCalendarLink(BuildContext context, String url) async {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null) return;
+  final host = uri.host.toLowerCase();
+  final path = uri.path.toLowerCase();
+  final inAppClub = host.contains('cs-sedan.fr') &&
+      (path.contains('effectifs') || path.contains('billetterie'));
+  if (inAppClub && context.mounted) {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => InAppWebScreen(
+          title: path.contains('billetterie') ? 'Billetterie' : 'Effectif',
+          uri: uri,
         ),
       ),
     );
+    return;
+  }
+  await _launchExternal(url);
+}
+
+void _openReplay(BuildContext context, MatchModel m) {
+  var id = (m.replayVideoId ?? '').trim();
+  if (id.isEmpty) {
+    id = YoutubeParser.extractId(m.youtubeUrl ?? '')?.trim() ?? '';
+  }
+  if (id.isNotEmpty) {
+    unawaited(openHomeVideosPage(context, videoId: id));
     return;
   }
   final link = (m.youtubeUrl ?? '').trim();
@@ -252,7 +274,6 @@ class CalendarReminderAction extends StatelessWidget {
 
   Future<void> _toggle(BuildContext context, bool on) async {
     final m = match;
-    final messenger = ScaffoldMessenger.maybeOf(context);
     if (on) {
       await FavoritesService.toggle(
         type: FavoriteType.match,
@@ -262,7 +283,9 @@ class CalendarReminderAction extends StatelessWidget {
         routeHint: 'match',
       );
       await NotificationService.cancelMatchReminder(m.id);
-      messenger?.showSnackBar(const SnackBar(content: Text('Rappel retiré.')));
+      if (context.mounted) {
+        showDvcrInfoToast(context, 'Rappel retiré.');
+      }
       return;
     }
     final prefs = await SharedPreferences.getInstance();
@@ -289,14 +312,18 @@ class CalendarReminderAction extends StatelessWidget {
       matchDate: m.date,
       mode: mode,
     );
-    messenger?.showSnackBar(
-      SnackBar(content: Text('Rappel programmé ${mode.label.toLowerCase()}.')),
-    );
+    if (context.mounted) {
+      showDvcrSuccessToast(
+        context,
+        'Rappel programmé ${mode.label.toLowerCase()}.',
+      );
+    }
   }
 }
 
 /// « Mon prono : 2-1 » si déposé ; sinon « Faire mon prono » tant que le
-/// coup d’envoi n’a pas verrouillé ([canStart]). Jamais en R2.
+/// coup d’envoi n’a pas verrouillé ([canStart]). Avant J-7 : « Prono dans X »
+/// → toast papier au tap. Jamais en R2.
 class CalendarPronoAction extends StatelessWidget {
   final MatchModel match;
   final bool canStart;
@@ -325,16 +352,31 @@ class CalendarPronoAction extends StatelessWidget {
           competition: m.competition,
           team1: m.team1,
           team2: m.team2,
+          matchDate: m.date,
         );
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) {
-      if (!canStart) return const SizedBox.shrink();
+    final now = DateTime.now();
+    final soon = isMatchPronoTooEarly(m.date, now: now);
+    Widget soonOrEmpty() {
+      if (!soon) return const SizedBox.shrink();
       return CalendarCardAction(
         icon: Icons.sports_soccer_rounded,
-        label: 'Faire mon prono',
-        color: CalendarTheme.goldDeep,
+        label: pronoOpensInLabel(m.date, now: now),
+        color: CalendarTheme.textMuted,
         onTap: open,
       );
+    }
+
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) {
+      if (canStart) {
+        return CalendarCardAction(
+          icon: Icons.sports_soccer_rounded,
+          label: 'Faire mon prono',
+          color: CalendarTheme.goldDeep,
+          onTap: open,
+        );
+      }
+      return soonOrEmpty();
     }
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: FirebaseFirestore.instance
@@ -353,13 +395,15 @@ class CalendarPronoAction extends StatelessWidget {
             onTap: open,
           );
         }
-        if (!canStart) return const SizedBox.shrink();
-        return CalendarCardAction(
-          icon: Icons.sports_soccer_rounded,
-          label: 'Faire mon prono',
-          color: CalendarTheme.goldDeep,
-          onTap: open,
-        );
+        if (canStart) {
+          return CalendarCardAction(
+            icon: Icons.sports_soccer_rounded,
+            label: 'Faire mon prono',
+            color: CalendarTheme.goldDeep,
+            onTap: open,
+          );
+        }
+        return soonOrEmpty();
       },
     );
   }

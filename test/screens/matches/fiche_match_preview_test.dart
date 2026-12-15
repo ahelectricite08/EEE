@@ -86,7 +86,8 @@ void main() {
               id: 'r1_epernay',
               team1: 'Sedan Ardennes CS',
               team2: 'Epernay Champagne RC',
-              date: DateTime.utc(2027, 1, 16, 16, 30),
+              // Dans la fenêtre prono/compo (J-3), pas à J-33.
+              date: DateTime.utc(2026, 12, 17, 16, 30),
               competition: 'Régional 1',
               status: MatchStatus.upcoming,
               lieu: 'Stade Louis Dugauguez',
@@ -111,7 +112,7 @@ void main() {
 
     expect(find.text('Faire mon prono'), findsOneWidget);
     expect(find.text('Faire ma compo'), findsOneWidget);
-    expect(find.text('DANS 33j'), findsOneWidget);
+    expect(find.text('DANS 3j'), findsOneWidget);
 
     await tester.runAsync(() async {
       final boundary =
