@@ -27,10 +27,10 @@ mixin _HomeScreenHeroContentsMixin on _HomeScreenController {
         const SizedBox(height: 8),
         Text(
           'LE MÉDIA 800% CSSA',
+          // Pas d’ExtraBoldItalic embarqué → ExtraBold upright.
           style: GoogleFonts.barlowCondensed(
             fontSize: 18,
             fontWeight: FontWeight.w800,
-            fontStyle: FontStyle.italic,
             color: Colors.white,
             letterSpacing: 1.0,
             height: 1.0,

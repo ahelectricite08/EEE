@@ -10,9 +10,17 @@ import 'matches_recap_widgets.dart';
 
 /// Onglet calendrier « Récap » : stats saison par compétition (R1 / R2 / Coupes).
 class MatchesRecapTab extends StatefulWidget {
-  const MatchesRecapTab({super.key, this.initialScope = SeasonRecapScope.r1});
+  const MatchesRecapTab({
+    super.key,
+    this.initialScope = SeasonRecapScope.r1,
+    this.lockScope = false,
+  });
 
   final SeasonRecapScope initialScope;
+
+  /// Si vrai, le périmètre suit [initialScope] (onglet calendrier) — pas de
+  /// bandeau R1 / R2 / Coupes en doublon.
+  final bool lockScope;
 
   @override
   State<MatchesRecapTab> createState() => _MatchesRecapTabState();
@@ -28,17 +36,27 @@ class _MatchesRecapTabState extends State<MatchesRecapTab> {
   }
 
   @override
+  void didUpdateWidget(covariant MatchesRecapTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.lockScope && oldWidget.initialScope != widget.initialScope) {
+      _scope = widget.initialScope;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final bottom = MainShellInsets.tabScrollTail(context, extra: 8);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 8),
-        MatchesRecapScopeStrip(
-          selected: _scope,
-          onSelected: (s) => setState(() => _scope = s),
-        ),
-        const SizedBox(height: 4),
+        if (!widget.lockScope) ...[
+          const SizedBox(height: 8),
+          MatchesRecapScopeStrip(
+            selected: _scope,
+            onSelected: (s) => setState(() => _scope = s),
+          ),
+          const SizedBox(height: 4),
+        ],
         Expanded(
           child: StreamBuilder<SeasonPalmares>(
             key: ValueKey(_scope),

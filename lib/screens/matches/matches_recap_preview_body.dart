@@ -13,11 +13,15 @@ class MatchesRecapPreviewBody extends StatelessWidget {
     required this.palmares,
     this.scope = SeasonRecapScope.r1,
     this.onScopeChanged,
+    this.lockScope = true,
   });
 
   final SeasonPalmares palmares;
   final SeasonRecapScope scope;
   final ValueChanged<SeasonRecapScope>? onScopeChanged;
+
+  /// Si vrai, pas de bandeau R1 / R2 / Coupes (le calendrier le choisit déjà).
+  final bool lockScope;
 
   @override
   Widget build(BuildContext context) {
@@ -31,12 +35,14 @@ class MatchesRecapPreviewBody extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 8),
-        MatchesRecapScopeStrip(
-          selected: scope,
-          onSelected: onScopeChanged ?? (_) {},
-        ),
-        const SizedBox(height: 4),
+        if (!lockScope) ...[
+          const SizedBox(height: 8),
+          MatchesRecapScopeStrip(
+            selected: scope,
+            onSelected: onScopeChanged ?? (_) {},
+          ),
+          const SizedBox(height: 4),
+        ],
         Expanded(
           child: ListView(
             physics: const BouncingScrollPhysics(),

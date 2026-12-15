@@ -480,8 +480,10 @@ function mergeFffMatchFields(prev, api, nowMs = Date.now()) {
   const dateTbd = api.dateMs == null;
   const out = {
     ...api,
-    logo1: api.logo1 || (prev && prev.logo1) || null,
-    logo2: api.logo2 || (prev && prev.logo2) || null,
+    // Logo déjà en fiche (admin / sync précédent) prioritaire — la FFF ne
+    // remplit que les trous (évite d’écraser une URL custom collée en admin).
+    logo1: (prev && prev.logo1) || api.logo1 || null,
+    logo2: (prev && prev.logo2) || api.logo2 || null,
     lieu: api.lieu || (prev && prev.lieu) || '',
     ville: api.ville || (prev && prev.ville) || '',
     journee: api.journee || (prev && prev.journee) || 0,

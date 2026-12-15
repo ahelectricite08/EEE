@@ -188,12 +188,12 @@ void main() {
       expect(s.rappel, isTrue);
     });
 
-    test('autre club R1 : pas de prono', () {
+    test('autre club R1 : prono score oui, compo/rappel non', () {
       final s = ficheShortcuts(
         _match(team1: 'ASPTT Metz', team2: 'Thaon ES'),
         now: _now,
       );
-      expect(s.prono, isFalse);
+      expect(s.prono, isTrue);
       expect(s.compo, isFalse);
       expect(s.rappel, isFalse);
     });

@@ -22,7 +22,7 @@ void main() {
         openReplay: (_, MatchModel m) => opened.add('replay:${m.id}'),
         openUrl: (_, url) => urls.add(url),
         classement: (_, r2) => Text(r2 ? 'TABLEAU R2' : 'TABLEAU R1'),
-        recap: (_) => const Text('RÉCAP SAISON'),
+        recap: (_, __) => const Text('RÉCAP SAISON'),
       );
 
   Future<GlobalKey<CalendarV2ScreenState>> pump(
@@ -186,7 +186,7 @@ void main() {
                 openReplay: (_, MatchModel m) => opened.add('replay:${m.id}'),
                 openUrl: (_, url) => urls.add(url),
                 classement: (_, r2) => Text(r2 ? 'TABLEAU R2' : 'TABLEAU R1'),
-                recap: (_) => const Text('RÉCAP SAISON'),
+                recap: (_, __) => const Text('RÉCAP SAISON'),
                 prono: (_, __, canStart) => canStart
                     ? const Text('Faire mon prono')
                     : const SizedBox.shrink(),
@@ -203,6 +203,8 @@ void main() {
     expect(find.text('02:28'), findsOneWidget);
     expect(find.text('DIRECT'), findsNothing);
     expect(find.text('Faire mon prono'), findsOneWidget);
+    // Skin CSSA : pastille discrète sur les matchs Sedan uniquement.
+    expect(find.text('CSSA'), findsOneWidget);
 
     await show(
       const LiveHubState(

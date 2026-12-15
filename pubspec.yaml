@@ -3,7 +3,7 @@ description: "DVCR - Drapeau Vert Carton Rouge. Application mobile moderne pour 
 
 publish_to: 'none'
 
-version: 1.1.9+101
+version: 1.1.9+102
 # Marketing version must be higher than the last App Store–approved train (1.1.8 is closed).
 # Increment +N on every TestFlight upload; bump x.y.z when Apple closes the train.
 
@@ -12,6 +12,8 @@ environment:
 
 dependencies:
   flutter:
+    sdk: flutter
+  flutter_localizations:
     sdk: flutter
 
   # UI & Design
@@ -43,8 +45,8 @@ dependencies:
   share_plus: ^10.0.0
   package_info_plus: ^8.3.0
   
-  # Time & Date
-  intl: ^0.19.0
+  # Time & Date (aligned with flutter_localizations)
+  intl: ^0.20.2
   
   # Animations
   lottie: ^3.1.2

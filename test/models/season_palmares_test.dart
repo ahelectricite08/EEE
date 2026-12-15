@@ -90,6 +90,253 @@ void main() {
     expect(palmares.noteHistory.first.fixtureLabel, 'Biesheim');
   });
 
+  test('HDM : n° + ordre inversé + prénom seul → 1 ligne', () {
+    final palmares = SeasonPalmares.fromMatchDocs(
+      seasonLabel: season,
+      docs: [
+        _doc(
+          id: 'a',
+          date: DateTime(2026, 8, 15, 18),
+          team1: 'CS Sedan Ardennes',
+          hdm: '28 Julien Masson',
+        ),
+        _doc(
+          id: 'b',
+          date: DateTime(2026, 8, 22, 18),
+          team1: 'CS Sedan Ardennes',
+          hdm: '28 Julien Masson',
+        ),
+        _doc(
+          id: 'c',
+          date: DateTime(2026, 8, 29, 18),
+          team1: 'CS Sedan Ardennes',
+          hdm: '28 Julien Masson',
+        ),
+        _doc(
+          id: 'd',
+          date: DateTime(2026, 9, 5, 18),
+          team1: 'CS Sedan Ardennes',
+          hdm: 'Masson Julien',
+        ),
+        _doc(
+          id: 'e',
+          date: DateTime(2026, 9, 12, 18),
+          team1: 'CS Sedan Ardennes',
+          hdm: 'Julien',
+        ),
+      ],
+    );
+
+    expect(palmares.hdm, hasLength(1));
+    expect(palmares.hdm.first.name, '28 Julien Masson');
+    expect(palmares.hdm.first.count, 5);
+  });
+
+  test('buteurs : Y Nbadogot + Yeni Ngabakoto → 1 ligne', () {
+    final palmares = SeasonPalmares.fromMatchDocs(
+      seasonLabel: season,
+      docs: [
+        _doc(
+          id: 'a',
+          date: DateTime(2026, 8, 15, 18),
+          team1: 'CS Sedan Ardennes',
+          events: [
+            {
+              'type': 'goal',
+              'team': 'CS Sedan Ardennes',
+              'player': 'Y Nbadogot',
+              'minute': 12,
+            },
+          ],
+        ),
+        _doc(
+          id: 'b',
+          date: DateTime(2026, 8, 22, 18),
+          team1: 'CS Sedan Ardennes',
+          events: [
+            {
+              'type': 'goal',
+              'team': 'CS Sedan Ardennes',
+              'player': 'Yeni Ngabakoto',
+              'minute': 40,
+            },
+          ],
+        ),
+        _doc(
+          id: 'c',
+          date: DateTime(2026, 8, 29, 18),
+          team1: 'CS Sedan Ardennes',
+          events: [
+            {
+              'type': 'goal',
+              'team': 'CS Sedan Ardennes',
+              'player': 'Y. Nbadogot',
+              'minute': 55,
+            },
+          ],
+        ),
+      ],
+    );
+
+    expect(palmares.scorers, hasLength(1));
+    expect(palmares.scorers.single.name, 'Yeni Ngabakoto');
+    expect(palmares.scorers.single.count, 3);
+  });
+
+  test('HDM : Y Nbadogot + Yeni Ngabakoto → 1 ligne', () {
+    final palmares = SeasonPalmares.fromMatchDocs(
+      seasonLabel: season,
+      docs: [
+        _doc(
+          id: 'a',
+          date: DateTime(2026, 8, 15, 18),
+          team1: 'CS Sedan Ardennes',
+          hdm: 'Y Nbadogot',
+        ),
+        _doc(
+          id: 'b',
+          date: DateTime(2026, 8, 22, 18),
+          team1: 'CS Sedan Ardennes',
+          hdm: 'Yeni Ngabakoto',
+        ),
+      ],
+    );
+
+    expect(palmares.hdm, hasLength(1));
+    expect(palmares.hdm.single.name, 'Yeni Ngabakoto');
+    expect(palmares.hdm.single.count, 2);
+  });
+
+  test('buteurs : D.Gueye / D Gueye + Douada Gueye → 1 ligne', () {
+    final palmares = SeasonPalmares.fromMatchDocs(
+      seasonLabel: season,
+      docs: [
+        _doc(
+          id: 'a',
+          date: DateTime(2026, 8, 15, 18),
+          team1: 'CS Sedan Ardennes',
+          events: [
+            {
+              'type': 'goal',
+              'team': 'CS Sedan Ardennes',
+              'player': 'D.Gueye',
+              'minute': 10,
+            },
+          ],
+        ),
+        _doc(
+          id: 'b',
+          date: DateTime(2026, 8, 22, 18),
+          team1: 'CS Sedan Ardennes',
+          events: [
+            {
+              'type': 'goal',
+              'team': 'CS Sedan Ardennes',
+              'player': 'D Gueye',
+              'minute': 33,
+            },
+          ],
+        ),
+        _doc(
+          id: 'c',
+          date: DateTime(2026, 8, 29, 18),
+          team1: 'CS Sedan Ardennes',
+          events: [
+            {
+              'type': 'goal',
+              'team': 'CS Sedan Ardennes',
+              'player': 'Douada Gueye',
+              'minute': 61,
+            },
+          ],
+        ),
+        _doc(
+          id: 'd',
+          date: DateTime(2026, 9, 5, 18),
+          team1: 'CS Sedan Ardennes',
+          events: [
+            {
+              'type': 'goal',
+              'team': 'CS Sedan Ardennes',
+              'player': '18 Douada Gueye',
+              'minute': 88,
+            },
+          ],
+        ),
+      ],
+    );
+
+    expect(palmares.scorers, hasLength(1));
+    expect(palmares.scorers.single.name, '18 Douada Gueye');
+    expect(palmares.scorers.single.count, 4);
+  });
+
+  test('buteurs : prénom / nom / n° du même joueur → 1 ligne', () {
+    final palmares = SeasonPalmares.fromMatchDocs(
+      seasonLabel: season,
+      docs: [
+        _doc(
+          id: 'a',
+          date: DateTime(2026, 8, 15, 18),
+          team1: 'CS Sedan Ardennes',
+          events: [
+            {
+              'type': 'goal',
+              'team': 'CS Sedan Ardennes',
+              'player': 'Julien',
+              'minute': 12,
+            },
+          ],
+        ),
+        _doc(
+          id: 'b',
+          date: DateTime(2026, 8, 22, 18),
+          team1: 'CS Sedan Ardennes',
+          events: [
+            {
+              'type': 'goal',
+              'team': 'CS Sedan Ardennes',
+              'player': 'Masson Julien',
+              'minute': 40,
+            },
+          ],
+        ),
+        _doc(
+          id: 'c',
+          date: DateTime(2026, 8, 29, 18),
+          team1: 'CS Sedan Ardennes',
+          events: [
+            {
+              'type': 'goal',
+              'team': 'CS Sedan Ardennes',
+              'player': '28 Julien Masson',
+              'minute': 70,
+            },
+          ],
+        ),
+        _doc(
+          id: 'd',
+          date: DateTime(2026, 9, 5, 18),
+          team1: 'CS Sedan Ardennes',
+          events: [
+            {
+              'type': 'goal',
+              'team': 'CS Sedan Ardennes',
+              'player': 'Koffi',
+              'minute': 8,
+            },
+          ],
+        ),
+      ],
+    );
+
+    expect(palmares.scorers, hasLength(2));
+    expect(palmares.scorers.first.name, '28 Julien Masson');
+    expect(palmares.scorers.first.count, 3);
+    expect(palmares.scorers.last.name, 'Koffi');
+    expect(palmares.scorers.last.count, 1);
+  });
+
   test('ignore un match hors saison et un HDM masqué', () {
     final palmares = SeasonPalmares.fromMatchDocs(
       seasonLabel: season,

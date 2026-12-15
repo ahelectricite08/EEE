@@ -92,7 +92,11 @@ class _AdminShellState extends State<AdminShell> {
         child: ListenableBuilder(
         listenable: _controller,
         builder: (context, _) {
-          final isWide = MediaQuery.of(context).size.width > 800;
+          // Sidebar type site web : navigateur large uniquement.
+          // Sur tablette Android la largeur dépasse 800 dp ; on garde
+          // la barre du bas, pas le portail desktop.
+          final isWide =
+              kIsWeb && MediaQuery.sizeOf(context).width > 800;
           final visibleTabs = adminTabDefs
               .where((d) => _controller.allowedIndices.contains(d.index))
               .toList();

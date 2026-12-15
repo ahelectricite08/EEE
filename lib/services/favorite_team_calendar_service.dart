@@ -194,6 +194,71 @@ abstract final class FavoriteTeamCalendarService {
     return snap.hasEventsFor(team);
   }
 
+  /// Message sous le CTA quand le téléphone n’est plus aligné avec les matchs.
+  static const changedAttentionMessage =
+      'Attention : le calendrier a changé — mets-le à jour.';
+
+  /// `true` si une saison est déjà sur le téléphone et que matchs / horaires
+  /// distants diffèrent du dernier sync (à créer, modifier ou retirer).
+  static Future<bool> needsDeviceUpdate({
+    String? favoriteTeam,
+    DateTime? now,
+    SeasonCalendarSyncStore? store,
+    Future<List<MatchModel>> Function(DateTime start, DateTime end)?
+        loadMatches,
+  }) async {
+    if (kIsWeb) return false;
+
+    final team = normalizedFavoriteTeam(
+      favoriteTeam ?? UserPreferencesService.instance.favoriteTeam,
+    );
+    if (team == null) return false;
+
+    final memory = store ?? SeasonCalendarPrefsStore();
+    final previous = await memory.read();
+    final stored = previous.eventsFor(team);
+    if (stored.isEmpty) return false;
+
+    final t = now ?? DateTime.now();
+    final season = currentSeasonLabel(t);
+    final start = fetchStart(now: t, seasonLabel: season);
+    final end = seasonEndExclusive(season);
+    final reader = loadMatches ??
+        (DateTime from, DateTime to) => MatchService.fetchInDateRange(
+              startInclusive: from,
+              endExclusive: to,
+            );
+
+    List<MatchModel> all;
+    try {
+      all = await reader(start, end);
+    } catch (_) {
+      return false;
+    }
+
+    final selected = selectExportable(
+      matches: all,
+      favoriteTeam: team,
+      seasonLabel: season,
+      now: t,
+    );
+    // Même règle que sync : horaires TBA → pas d’alarme « mets à jour ».
+    if (selected.isNotEmpty) {
+      final known =
+          selected.any((m) => MatchDeviceCalendar.hasKnownKickoff(m.date));
+      if (!known) return false;
+    }
+
+    final drafts = <SeasonCalendarDraft>[
+      for (final match in selected)
+        if (seasonCalendarDraft(match) case final draft?) draft,
+    ];
+    final plan = planSeasonSync(desired: drafts, stored: stored, now: t);
+    return plan.toCreate.isNotEmpty ||
+        plan.toUpdate.isNotEmpty ||
+        plan.toRemove.isNotEmpty;
+  }
+
   static Future<FavoriteTeamCalendarOutcome> syncToDevice({
     String? favoriteTeam,
     DateTime? now,

@@ -189,7 +189,7 @@ class _DocumentsTab extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Text(
-                'Aucun document pour le moment.\nL’équipe DVCR ajoutera les PDF ici.',
+                'Aucun document pour le moment.\nLes scripts de match et PDF apparaîtront ici.',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.inter(
                   fontSize: 13,
@@ -231,7 +231,9 @@ class _DocumentsTab extends StatelessWidget {
               for (final doc in byCategory[cat]!)
                 _DocTile(
                   title: doc.title,
-                  subtitle: doc.fileName ?? 'PDF',
+                  subtitle: doc.fileName?.isNotEmpty == true
+                      ? doc.fileName!
+                      : 'Document',
                   onTap: () => onOpenPdf(doc.title, doc.fileUrl),
                 ),
             ],

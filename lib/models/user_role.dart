@@ -110,6 +110,18 @@ bool canPreviewAdherentVod(Set<UserRole> roles) {
       roles.contains(UserRole.communityManager);
 }
 
+/// Éditer les événements hors match du calendrier Accueil (« Cette semaine »).
+bool canEditHomeCalendarEvents(Set<UserRole> roles) {
+  return roles.contains(UserRole.admin) ||
+      roles.contains(UserRole.communityManager);
+}
+
+/// Push manuelle depuis le profil (même public que `admin.notifs` : admin + CM).
+bool canSendManualNotifsFromProfile(Set<UserRole> roles) {
+  return roles.contains(UserRole.admin) ||
+      roles.contains(UserRole.communityManager);
+}
+
 /// Petit badge affiché chat / profil : **Team DVCR** ou **Membre** (palier standard).
 UserRole memberBadgeTier(Set<UserRole> roles) {
   if (roles.contains(UserRole.teamDvcr)) return UserRole.teamDvcr;

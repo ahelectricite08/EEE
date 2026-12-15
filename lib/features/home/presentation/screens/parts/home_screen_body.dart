@@ -36,6 +36,7 @@ mixin _HomeScreenBodyMixin on _HomeScreenController {
                   onShowStats: () => _showLiveStats(context),
                   onOpenLiveMatch: (tab) =>
                       _openLiveMatch(context, initialTab: tab),
+                  canManage: canEditHomeCalendarEvents(_roles),
                 ),
               ),
             ),
@@ -49,7 +50,9 @@ mixin _HomeScreenBodyMixin on _HomeScreenController {
             SliverToBoxAdapter(
               child: HomeReveal(
                 delay: const Duration(milliseconds: 40),
-                child: const _HomeWeekSection(),
+                child: _HomeWeekSection(
+                  canManageEvents: canEditHomeCalendarEvents(_roles),
+                ),
               ),
             ),
             const SliverToBoxAdapter(child: HomeFeedRule()),

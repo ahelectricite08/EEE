@@ -8,6 +8,7 @@ library;
 import '../../../features/home/domain/home_affiche.dart';
 import '../../../features/home/domain/home_calendar_event.dart';
 import '../../../models/fff_season_config.dart';
+import '../../../models/season_palmares.dart';
 import '../../../services/live_state_service.dart';
 import '../../../features/prono/domain/prono_lock.dart';
 import '../../../services/lineup_prediction_service.dart';
@@ -121,6 +122,53 @@ String calendarHourShort(DateTime instant) {
       : '${w.hour}h${w.minute.toString().padLeft(2, '0')}';
 }
 
+/// Heure du 1er rendez-vous (chrono) + « +N » pour les autres — jamais
+/// plusieurs heures répétées dans une case jour.
+String calendarDayHourSummary(Iterable<CalendarEntry> entries) {
+  final list = entries.toList()
+    ..sort((a, b) => a.start.compareTo(b.start));
+  if (list.isEmpty) return '';
+  final lead = calendarHourShort(list.first.start);
+  final extra = list.length - 1;
+  return extra > 0 ? '$lead +$extra' : lead;
+}
+
+/// Jusqu’à [max] matchs aux tons de bâton distincts (favori / autre / coupe).
+List<CalendarEntry> calendarDayToneMarks(
+  Iterable<CalendarEntry> entries, {
+  String? favoriteTeam,
+  int max = 2,
+}) {
+  final matches = entries.where((e) => e.match != null).toList()
+    ..sort((a, b) => a.start.compareTo(b.start));
+  if (matches.isEmpty) {
+    final only = entries.toList()
+      ..sort((a, b) => a.start.compareTo(b.start));
+    return only.take(1).toList();
+  }
+
+  HomeWeekMarkerTone toneOf(CalendarEntry e) =>
+      homeWeekMarkerTone(e.match!, favoriteTeam: favoriteTeam);
+
+  final out = <CalendarEntry>[];
+  final seen = <HomeWeekMarkerTone>{};
+  // Priorité : un match favori s’il existe, puis les autres tons.
+  for (final e in matches) {
+    final t = toneOf(e);
+    if (t == HomeWeekMarkerTone.favorite && seen.add(t)) {
+      out.add(e);
+      break;
+    }
+  }
+  for (final e in matches) {
+    if (out.length >= max) break;
+    final t = toneOf(e);
+    if (seen.add(t)) out.add(e);
+  }
+  if (out.isEmpty) out.add(matches.first);
+  return out;
+}
+
 // ── Catégories ──────────────────────────────────────────────────────────────
 
 /// Clés d’onglet. Les catégories d’événements gardent leur clé
@@ -169,6 +217,13 @@ List<String> calendarTabKeys({
 /// Classement FFF seulement pour une poule (R1 / R2). Pas en Coupes ni Favoris.
 bool calendarTabShowsClassement(String tab) =>
     tab == CalendarCat.r1 || tab == CalendarCat.r2;
+
+/// Périmètre Récap calé sur l’onglet catégorie (pas de 2ᵉ sélecteur R1/R2).
+SeasonRecapScope calendarRecapScopeForTab(String tab) {
+  if (tab == CalendarCat.r2) return SeasonRecapScope.r2;
+  if (tab == CalendarCat.coupe) return SeasonRecapScope.cups;
+  return SeasonRecapScope.r1;
+}
 
 bool calendarTabNeedsR1(String tab) =>
     tab == CalendarCat.tous ||
@@ -412,10 +467,10 @@ String? calendarScoreLabel(MatchModel m) {
 
 /// Actions d’une carte match. Rappel : seulement les matchs CSSA à venir,
 /// jamais une fois le direct lancé (statut `live` ou ce match sur
-/// `live/current`). Prono : équipe première seulement (R1, coupes — jamais
-/// R2, jamais un autre club). « Faire mon prono » tant que le coup d’envoi
-/// n’a pas verrouillé le pari **et** que le direct n’est pas lancé. Un prono
-/// déjà posé reste lisible (« Mon prono : X-Y »).
+/// `live/current`). Prono score : R1 toute la poule + coupes Sedan (jamais
+/// R2). Compo XI : Sedan seulement. « Faire mon prono » tant que le coup
+/// d’envoi n’a pas verrouillé le pari **et** que le direct n’est pas lancé.
+/// Un prono déjà posé reste lisible (« Mon prono : X-Y »).
 class CalendarMatchActions {
   final bool reminder;
   final bool pronoEligible;

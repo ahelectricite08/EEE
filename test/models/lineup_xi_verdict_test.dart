@@ -229,6 +229,8 @@ void main() {
     expect(normalizePlayerName('Ngoma'), 'ngoma');
     expect(normalizePlayerName('Hémery'), 'hemery');
     expect(normalizePlayerName('Hemery'), 'hemery');
+    expect(normalizePlayerName('D.Gueye'), 'd gueye');
+    expect(normalizePlayerName('D Gueye'), 'd gueye');
 
     expect(
       countPlayerNameMatches(['Dupont'], ['dupont']),

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../features/home/domain/home_affiche.dart';
 import '../../../navigation/main_shell_insets.dart';
 import '../../../services/live_state_service.dart';
+import '../../../utils/match_competition.dart';
+import '../../../widgets/dvcr_match_card.dart' show dvcrWeekMarkerColor;
 import '../theme/calendar_theme.dart';
 import 'calendar_v2_cards.dart';
 import 'calendar_v2_feed.dart';
@@ -159,6 +162,7 @@ class _CalendarV2MonthViewState extends State<CalendarV2MonthView> {
           ),
         ),
         const _WeekdayHeader(),
+        _MonthMarkerLegend(favoriteTeam: widget.filter.favoriteTeam),
         Expanded(
           child: ListView.builder(
             controller: _scroll,
@@ -206,6 +210,55 @@ class _WeekdayHeader extends StatelessWidget {
                     ),
                   ),
                 ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Légende bâtons : nom d’équipe suivie · Régional 1 · Coupe.
+class _MonthMarkerLegend extends StatelessWidget {
+  final String? favoriteTeam;
+
+  const _MonthMarkerLegend({this.favoriteTeam});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget item(Color color, String label) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 12,
+                height: 3,
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: CalendarV2Type.kicker.copyWith(fontSize: 9.5),
+              ),
+            ],
+          ),
+        );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (final t in HomeWeekMarkerTone.values)
+              item(
+                dvcrWeekMarkerColor(t),
+                homeWeekMarkerShort(t, favoriteTeam: favoriteTeam),
               ),
           ],
         ),
@@ -344,8 +397,10 @@ class _DayCell extends StatelessWidget {
     final isToday = day == today;
     final isPast = day.isBefore(today);
     final live = entries.any((e) => e.isLive(now, hub: liveHub));
-    final maxMarks = live ? 1 : 2;
-    final shown = entries.take(maxMarks).toList();
+    // Tons distincts (vert+rouge / bleu+autre) — pas un seul bâton « dominant ».
+    final shown = live
+        ? entries.take(1).toList()
+        : calendarDayToneMarks(entries, favoriteTeam: favoriteTeam);
     final extra = entries.length - shown.length;
 
     final content = Column(
@@ -367,18 +422,24 @@ class _DayCell extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 6),
-        for (final e in shown) ...[
+        for (var i = 0; i < shown.length; i++) ...[
           _CellMark(
-            entry: e,
-            categoryColor: calendarCategoryColor(e.category, feed.categories),
+            entry: shown[i],
+            categoryColor:
+                calendarCategoryColor(shown[i].category, feed.categories),
             hooks: hooks,
             favoriteTeam: favoriteTeam,
             dim: isPast && !isToday,
+            // 1er mark : blasons si dispo ; suivants : bâton seul (évite
+            // de répéter l’heure / croquer la case).
+            showCrests: i == 0,
           ),
           const SizedBox(height: 4),
         ],
         if (live) const _LivePill(),
-        if (extra > 0)
+        // Deux bâtons (vert+rouge / etc.) : pas de « +N » — ça chevauche.
+        // Un seul bâton + autres matchs : « +N » OK.
+        if (extra > 0 && shown.length < 2)
           Text(
             '+$extra',
             style: CalendarV2Type.kicker.copyWith(fontSize: 9),
@@ -446,6 +507,7 @@ class _CellMark extends StatelessWidget {
   final CalendarV2Hooks hooks;
   final String? favoriteTeam;
   final bool dim;
+  final bool showCrests;
 
   const _CellMark({
     required this.entry,
@@ -453,36 +515,73 @@ class _CellMark extends StatelessWidget {
     required this.hooks,
     required this.favoriteTeam,
     required this.dim,
+    this.showCrests = true,
   });
 
   @override
   Widget build(BuildContext context) {
     final m = entry.match;
-    Widget top;
-    if (m != null) {
-      final opp = calendarOpponent(m, favoriteTeam: favoriteTeam);
-      top = opp.home != null && opp.logo != null
-          ? SizedBox(
-              width: 22,
-              height: 22,
-              child: hooks.crest(context, opp.logo, opp.name, 22),
-            )
-          : _hour(m.date);
-    } else {
-      top = _hour(entry.start);
+    // Sans préférence profil : CSSA = favori (comme le semainier Accueil).
+    final fav = favoriteTeam?.trim() ?? '';
+    final isFavorite = m != null &&
+        (fav.isNotEmpty
+            ? calendarIsFavoriteMatch(m, favoriteTeam)
+            : entry.involvesSedan);
+    final isCup = entry.category == CalendarCat.coupe ||
+        (m != null && MatchCompetition.isCup(m.competition));
+    final markColor = m != null
+        ? calendarMatchMarkColor(
+            isCup: isCup,
+            isFavorite: isFavorite,
+            fallback: categoryColor,
+          )
+        : categoryColor;
+
+    Widget? top;
+    if (showCrests) {
+      if (m != null) {
+        final opp = calendarOpponent(m, favoriteTeam: favoriteTeam);
+        final hasLogo = (m.logo1?.trim().isNotEmpty ?? false) ||
+            (m.logo2?.trim().isNotEmpty ?? false);
+        // Case mois serrée : côte à côte. Sans logo → une seule heure.
+        top = opp.home != null && hasLogo
+            ? SizedBox(
+                width: 34,
+                height: 22,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned(
+                      left: 0,
+                      child: hooks.crest(context, m.logo1, m.team1, 20),
+                    ),
+                    Positioned(
+                      right: 0,
+                      child: hooks.crest(context, m.logo2, m.team2, 20),
+                    ),
+                  ],
+                ),
+              )
+            : _hour(m.date);
+      } else {
+        top = _hour(entry.start);
+      }
     }
+
     return Opacity(
       opacity: dim ? 0.62 : 1,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(height: 22, child: Center(child: top)),
-          const SizedBox(height: 3),
+          if (top != null) ...[
+            SizedBox(height: 22, child: Center(child: top)),
+            const SizedBox(height: 3),
+          ],
           Container(
-            width: 26,
-            height: 3,
+            width: isFavorite ? 28 : 26,
+            height: isFavorite ? 4 : 3,
             decoration: BoxDecoration(
-              color: categoryColor,
+              color: markColor,
               borderRadius: BorderRadius.circular(2),
             ),
           ),

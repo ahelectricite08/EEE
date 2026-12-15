@@ -23,6 +23,7 @@ class FavoriteTeamCalendarRow extends StatefulWidget {
 class _FavoriteTeamCalendarRowState extends State<FavoriteTeamCalendarRow> {
   bool _busy = false;
   bool _synced = false;
+  bool _needsUpdate = false;
   String? _syncedFor;
 
   @override
@@ -35,14 +36,29 @@ class _FavoriteTeamCalendarRowState extends State<FavoriteTeamCalendarRow> {
     final key = FavoriteTeamCalendarService.normalizedFavoriteTeam(team);
     _syncedFor = key;
     if (key == null) {
-      if (mounted && _synced) setState(() => _synced = false);
+      if (mounted && (_synced || _needsUpdate)) {
+        setState(() {
+          _synced = false;
+          _needsUpdate = false;
+        });
+      }
       return;
     }
     try {
       final synced = await FavoriteTeamCalendarService.hasSynced(key);
       if (!mounted || _syncedFor != key) return;
-      if (_synced == synced) return;
-      setState(() => _synced = synced);
+      var needsUpdate = false;
+      if (synced) {
+        needsUpdate = await FavoriteTeamCalendarService.needsDeviceUpdate(
+          favoriteTeam: key,
+        );
+        if (!mounted || _syncedFor != key) return;
+      }
+      if (_synced == synced && _needsUpdate == needsUpdate) return;
+      setState(() {
+        _synced = synced;
+        _needsUpdate = needsUpdate;
+      });
     } catch (_) {}
   }
 
@@ -115,7 +131,10 @@ class _FavoriteTeamCalendarRowState extends State<FavoriteTeamCalendarRow> {
         return;
       }
       if (outcome.status == FavoriteTeamCalendarStatus.synced) {
-        setState(() => _synced = true);
+        setState(() {
+          _synced = true;
+          _needsUpdate = false;
+        });
       }
       _snack(FavoriteTeamCalendarService.userMessage(outcome));
     } catch (_) {
@@ -141,11 +160,16 @@ class _FavoriteTeamCalendarRowState extends State<FavoriteTeamCalendarRow> {
             if (mounted && _syncedFor != next) _loadSynced(next);
           });
         }
+        final warn = team != null && _synced && _needsUpdate;
         final subtitle = _busy
             ? 'Ajout en cours…'
-            : 'Sur le calendrier de ton téléphone';
+            : (warn
+                ? FavoriteTeamCalendarService.changedAttentionMessage
+                : 'Sur le calendrier de ton téléphone');
         return ProfileActionRow(
-          icon: Icons.event_available_rounded,
+          icon: warn
+              ? Icons.warning_amber_rounded
+              : Icons.event_available_rounded,
           title: team != null && _synced
               ? 'Mettre à jour le calendrier'
               : 'Ajouter la saison au calendrier',

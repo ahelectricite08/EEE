@@ -49,7 +49,8 @@ Future<void> openPronoForMatch(
           content: Text(
             reserve
                 ? 'Pas de prono sur les matchs de la réserve (R2).'
-                : 'Les pronos concernent uniquement l’équipe première.',
+                : 'Pas de prono score sur ce match '
+                    '(hors poule R1 ou coupes Sedan).',
           ),
         ),
       );

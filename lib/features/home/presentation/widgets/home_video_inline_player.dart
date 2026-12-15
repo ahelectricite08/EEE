@@ -1,20 +1,19 @@
 import 'dart:ui' show ImageFilter;
 
-import 'package:chewie/chewie.dart';
 import 'package:dvcr/models/video_model.dart';
 import 'package:dvcr/services/dvcr_video_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:video_player/video_player.dart';
 
 import 'dvcr_youtube_embed_view.dart';
 import 'home_palette.dart';
 
 /// Lecteur 16:9 de la page « DVCR TV ». Dans l’app : iframe YouTube
-/// (contrôles natifs, même lecteur que le mini-lecteur). Les tests et
-/// l’échec réseau gardent l’affiche, ou Chewie si une session muxée est
-/// injectée.
+/// (contrôles natifs, même lecteur que le mini-lecteur). Les tests
+/// muxés montrent la vidéo nue, sans chrome par-dessus.
 class HomeVideoInlinePlayer extends StatelessWidget {
   final VideoModel video;
   final Widget poster;
@@ -43,9 +42,25 @@ class HomeVideoInlinePlayer extends StatelessWidget {
     if (!enabled) return _poster(onTap: null);
     final s = session ?? DvcrVideoSession.instance;
     if (s.embedPlayback) {
-      return DvcrYoutubeEmbedView(
-        place: DvcrYoutubePlace.page,
-        session: s,
+      return ListenableBuilder(
+        listenable: s,
+        builder: (context, _) {
+          final mine = s.isCurrent(video);
+          final started = mine &&
+              (s.phase == DvcrVideoPhase.ready ||
+                  s.phase == DvcrVideoPhase.loading);
+          if (!started) {
+            return _poster(
+              onTap: () => s.play(video),
+              loading: mine && s.phase == DvcrVideoPhase.loading,
+            );
+          }
+          // Déjà lancée par l’utilisateur : l’iframe (ou le noir du mini).
+          return DvcrYoutubeEmbedView(
+            place: DvcrYoutubePlace.page,
+            session: s,
+          );
+        },
       );
     }
     if (kIsWeb) return _poster(onTap: _openYoutube, external: true);
@@ -54,16 +69,18 @@ class HomeVideoInlinePlayer extends StatelessWidget {
       builder: (context, _) {
         final mine = s.isCurrent(video);
         final phase = mine ? s.phase : DvcrVideoPhase.idle;
-        final chewie = s.chewie;
-        if (phase == DvcrVideoPhase.ready && chewie != null) {
-          // Mini : le dock tient le décodeur. Laisser Chewie monté (même
-          // hors écran) bloque le retour sur l’onglet.
+        final controller = s.controller;
+        if (phase == DvcrVideoPhase.ready &&
+            controller != null &&
+            controller.value.isInitialized) {
+          // Mini : le dock tient le décodeur. Pas de chrome Chewie :
+          // ses contrôles volent le focus et bloquent le retour d’onglet.
           if (s.mode == DvcrVideoMode.mini) {
             return const ColoredBox(color: Colors.black);
           }
           return ColoredBox(
             color: Colors.black,
-            child: Chewie(controller: chewie),
+            child: VideoPlayer(controller),
           );
         }
         return switch (phase) {
@@ -144,7 +161,8 @@ class _PlayBadge extends StatelessWidget {
       decoration: const BoxDecoration(
         shape: BoxShape.circle,
         boxShadow: [
-          BoxShadow(color: Color(0x1F000000), blurRadius: 12, offset: Offset(0, 2)),
+          BoxShadow(
+              color: Color(0x1F000000), blurRadius: 12, offset: Offset(0, 2)),
         ],
       ),
       child: ClipOval(

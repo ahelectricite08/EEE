@@ -59,6 +59,88 @@ String _newCategoryKey(String label, Iterable<String> taken) {
   return key;
 }
 
+/// Ouvre l’éditeur d’un événement hors match (création si [event] est null).
+Future<bool?> showCalendarEventEditor(
+  BuildContext context, {
+  CalendarEvent? event,
+}) async {
+  final cats = await CalendarEventsService.fetchCategories()
+      .catchError((_) => kDefaultCalendarCategories);
+  if (!context.mounted) return null;
+  return showDialog<bool>(
+    context: context,
+    builder: (_) => _CalendarEventEditorDialog(event: event, categories: cats),
+  );
+}
+
+/// Feuille Accueil / admin : liste + création / édition des événements
+/// du bandeau « Cette semaine ».
+Future<void> showCalendarEventsManageSheet(BuildContext context) {
+  return showModalBottomSheet<void>(
+    context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    backgroundColor: adminBg,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+    ),
+    builder: (ctx) {
+      final h = MediaQuery.sizeOf(ctx).height;
+      return SizedBox(
+        height: h * 0.9,
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 8),
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: adminHairline,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 8, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Calendrier Accueil',
+                        style: GoogleFonts.barlowCondensed(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          color: adminInk,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Fermer',
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded, color: adminInk),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, color: adminHairline),
+              const Expanded(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(16, 12, 16, 28),
+                  child: CalendarEventsAdminSection(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
 /// Émissions, DVCR FC, coupes… : événements hors match affichés dans le
 /// bandeau « Cette semaine » de l’Accueil (et sur la carte À l’affiche quand
 /// le direct YouTube est en cours).
@@ -66,13 +148,7 @@ class CalendarEventsAdminSection extends StatelessWidget {
   const CalendarEventsAdminSection({super.key});
 
   Future<void> _edit(BuildContext context, CalendarEvent? event) async {
-    final cats = await CalendarEventsService.fetchCategories()
-        .catchError((_) => kDefaultCalendarCategories);
-    if (!context.mounted) return;
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (_) => _CalendarEventEditorDialog(event: event, categories: cats),
-    );
+    final saved = await showCalendarEventEditor(context, event: event);
     if (saved == true && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Événement enregistré.')),
@@ -417,22 +493,26 @@ class _CalendarEventEditorDialogState
   }
 
   Future<DateTime?> _pickDateTime(DateTime initial) async {
+    // Ne pas passer locale: — MaterialApp est déjà en fr_FR. Un locale sur
+    // showDatePicker crée un Localizations.override async qui crash
+    // DatePickerDialog (No MaterialLocalizations found).
     final date = await showDatePicker(
       context: context,
       initialDate: initial,
       firstDate: DateTime(2024),
       lastDate: DateTime(2035),
-      locale: const Locale('fr', 'FR'),
       helpText: 'Date',
+      useRootNavigator: true,
     );
     if (date == null || !mounted) return null;
     final time = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.fromDateTime(initial),
       helpText: 'Heure (heure de Paris)',
+      useRootNavigator: true,
       builder: (ctx, child) => MediaQuery(
         data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true),
-        child: child!,
+        child: child ?? const SizedBox.shrink(),
       ),
     );
     if (time == null) return null;

@@ -103,7 +103,8 @@ service cloud.firestore {
         || id == 'powered_by_partner'
         || id == 'best_scorer_challenge'
         || id == 'first_scorer_bet'
-        || id == 'feature_flags';
+        || id == 'feature_flags'
+        || id == 'benevole_script_template';
     }
 
     /// Ouverture d’une fiche : +1 vue, rien d’autre.
@@ -1042,6 +1043,7 @@ service cloud.firestore {
         && d.competition is string && d.competition.size() <= 80
         && d.round is string && d.round.size() <= 40
         && d.extraInfo is string && d.extraInfo.size() <= 2000
+        && (!('scriptExtraNotes' in d) || (d.scriptExtraNotes is string && d.scriptExtraNotes.size() <= 2000))
         && d.sport in ['FOOTBALL', 'BASKETBALL', 'AUTRE']
         && d.published is bool
         && d.open is bool
@@ -1871,10 +1873,11 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // ── File de notifications (admin uniquement) ──────────────────────────────
+    // ── File de notifications (admin + CM : même droit que admin.notifs) ─────
     match /notifications_queue/{id} {
       allow read: if isAdmin() || hasRole('community_manager');
-      allow write: if isAdmin();
+      allow create: if isAdmin() || hasRole('community_manager');
+      allow update, delete: if isAdmin();
     }
 
     // ── Journal admin historique (client) ───────────────────────────────────────

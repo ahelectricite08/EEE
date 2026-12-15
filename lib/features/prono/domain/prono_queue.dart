@@ -2,10 +2,10 @@ import '../../../utils/match_competition.dart';
 import 'models/prono_match_list_item.dart';
 import 'prono_lock.dart';
 
-/// File Pronos (« À jouer », onglet Matchs) : équipe première uniquement.
+/// File Pronos (« À jouer », onglet Matchs).
 ///
-/// Championnat R1 et coupes déjà éligibles, Sedan / CSSA. Jamais `matches_r2`,
-/// jamais un autre club de la poule. Le score affiché ne sort que s’il existe.
+/// R1 : toute la poule. Coupes / amicaux : Sedan / CSSA. Jamais `matches_r2`
+/// ni réserve. Le score affiché ne sort que s’il existe.
 bool isPronoQueueMatch(
   PronoMatchListItem item, {
   bool fromR2Collection = false,
@@ -25,7 +25,7 @@ String? pronoOfficialScoreLabel(int? home, int? away) {
   return pronoScorePair(home, away);
 }
 
-/// Déduplique les affiches et ne garde que les matchs de l’équipe première.
+/// Déduplique les affiches et ne garde que les matchs prono-éligibles.
 List<PronoMatchListItem> filterPronoQueue(
   Iterable<PronoMatchListItem> items, {
   bool fromR2Collection = false,

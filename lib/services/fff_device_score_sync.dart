@@ -377,7 +377,8 @@ class FffDeviceScoreSync {
       }
     }
 
-    // `manual` protège le score seulement. Le reste de la fiche suit la FFF.
+    // `manual` protège le score seulement. Date / statut / fffId suivent la FFF.
+    // Logos déjà collés en admin : non écrasés (voir plus bas).
     // Exception : premier rattachement d’une fiche staff sans fffId (doublon).
     final scoreLocked = cur['manual'] == true && !linkedFromManualTwin;
 
@@ -392,12 +393,14 @@ class FffDeviceScoreSync {
     final update = <String, dynamic>{};
     if ('${cur['team1'] ?? ''}' != team1) update['team1'] = team1;
     if ('${cur['team2'] ?? ''}' != team2) update['team2'] = team2;
+    // Ne jamais écraser un logo déjà collé en admin (URL custom / CDN).
+    // La FFF ne remplit que les champs vides.
     final logo1 = _logoOf(raw['home']);
     final logo2 = _logoOf(raw['away']);
-    if (logo1 != null && '${cur['logo1'] ?? ''}' != logo1) {
+    if (logo1 != null && '${cur['logo1'] ?? ''}'.trim().isEmpty) {
       update['logo1'] = logo1;
     }
-    if (logo2 != null && '${cur['logo2'] ?? ''}' != logo2) {
+    if (logo2 != null && '${cur['logo2'] ?? ''}'.trim().isEmpty) {
       update['logo2'] = logo2;
     }
     if (kickoff != null &&

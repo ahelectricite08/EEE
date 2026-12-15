@@ -15,4 +15,23 @@ void main() {
       isFalse,
     );
   });
+
+  test('R1 sans Sedan éligible au score ; coupe hors Sedan non', () {
+    expect(
+      MatchCompetition.isPronoEligible(
+        'Régional 1',
+        team1: 'Hettange GDE FC',
+        team2: 'Villerupt Thil ES',
+      ),
+      isTrue,
+    );
+    expect(
+      MatchCompetition.isPronoEligible(
+        'Coupe Grand Est',
+        team1: 'Épernay',
+        team2: 'Troyes',
+      ),
+      isFalse,
+    );
+  });
 }

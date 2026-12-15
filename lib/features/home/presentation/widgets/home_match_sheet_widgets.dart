@@ -318,6 +318,7 @@ DvcrMatchCardData homeSheetCardData(
   required DateTime now,
   List<CalendarCategory> categories = kDefaultCalendarCategories,
   LiveHubState? hub,
+  String? favoriteTeam,
 }) {
   final event = entry.event;
   if (event != null) {
@@ -327,7 +328,12 @@ DvcrMatchCardData homeSheetCardData(
       now: now,
     );
   }
-  return DvcrMatchCardData.fromMatch(entry.match!, now: now, hub: hub);
+  return DvcrMatchCardData.fromMatch(
+    entry.match!,
+    now: now,
+    hub: hub,
+    favoriteTeam: favoriteTeam,
+  );
 }
 
 /// Feuille d’un jour du bandeau. Un seul élément : son détail directement
@@ -351,6 +357,9 @@ class HomeWeekDaySheetBody extends StatefulWidget {
   /// Direct lancé (`live/current`) : titre « EN DIRECT » et carte DIRECT.
   final LiveHubState? liveHub;
 
+  /// Équipe suivie — bandes vert / rouge R1 / bleu coupe.
+  final String? favoriteTeam;
+
   const HomeWeekDaySheetBody({
     super.key,
     required this.day,
@@ -360,6 +369,7 @@ class HomeWeekDaySheetBody extends StatefulWidget {
     this.cardData,
     this.initialIndex,
     this.liveHub,
+    this.favoriteTeam,
   });
 
   @override
@@ -398,6 +408,7 @@ class _HomeWeekDaySheetBodyState extends State<HomeWeekDaySheetBody> {
         now: now,
         categories: widget.categories,
         hub: widget.liveHub,
+        favoriteTeam: widget.favoriteTeam,
       );
 
   @override

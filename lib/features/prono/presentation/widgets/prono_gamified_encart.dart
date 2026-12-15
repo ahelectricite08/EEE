@@ -33,7 +33,8 @@ class PronoGamifiedTipCard extends StatelessWidget {
       headline: 'Fenêtre de prono',
       icon: Icons.schedule_rounded,
       body:
-          'Uniquement l’équipe première : Régional 1 et coupes. '
+          'Régional 1 : toute la poule. Coupes : matchs Sedan. '
+          'La compo XI uniquement sur les matchs CSSA. '
           'Ouverture 7 jours avant le coup d’envoi. '
           'À l’heure du match, ton prono reste visible mais verrouillé.',
     );

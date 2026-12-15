@@ -16,6 +16,8 @@ assert.strictEqual(normalizePlayerName("N'Goma"), 'ngoma');
 assert.strictEqual(normalizePlayerName('Ngoma'), 'ngoma');
 assert.strictEqual(normalizePlayerName('Hémery'), 'hemery');
 assert.strictEqual(normalizePlayerName('Hemery'), 'hemery');
+assert.strictEqual(normalizePlayerName('D.Gueye'), 'd gueye');
+assert.strictEqual(normalizePlayerName('D Gueye'), 'd gueye');
 
 assert.strictEqual(countNameMatches(['Dupont'], ['dupont']), 1);
 assert.strictEqual(countNameMatches(['9 Dupont'], ['Dupont']), 1);

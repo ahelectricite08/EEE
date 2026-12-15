@@ -122,8 +122,33 @@ void main() {
       );
       expect(find.text('L’avant-match DVCR'), findsOneWidget);
       expect(find.text('Dès 14:30 · YouTube'), findsOneWidget);
+      expect(find.text('Billetterie'), findsNothing);
       await tester.tap(find.text('L’avant-match DVCR'));
       expect(taps, 1);
+    });
+
+    testWidgets('à venir + billetterie : zone coupée en 2', (tester) async {
+      var avant = 0;
+      var billets = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HomeAfficheCard(
+              state: HomeAfficheState.next(match: _match()),
+              now: DateTime.utc(2026, 12, 16, 9),
+              onTap: () {},
+              onAvantMatchTap: () => avant++,
+              onBilletterieTap: () => billets++,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Avant-match DVCR'), findsOneWidget);
+      expect(find.text('Billetterie'), findsOneWidget);
+      await tester.tap(find.text('Avant-match DVCR'));
+      await tester.tap(find.text('Billetterie'));
+      expect(avant, 1);
+      expect(billets, 1);
     });
 
     testWidgets('en direct : pas de ligne avant-match', (tester) async {

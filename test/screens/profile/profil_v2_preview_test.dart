@@ -152,7 +152,6 @@ Widget _profil({ScrollController? scrollController}) {
       onTap: () {},
     ),
     onAdhesion: () {},
-    onHelp: () {},
     staffTitle: 'Admin',
     adminSubtitle: 'Toutes les pages, membres, réglages.',
     onAdmin: () {},

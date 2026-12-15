@@ -261,6 +261,7 @@ class PodcastController extends ChangeNotifier {
         title: ep.title,
         position: Duration(milliseconds: millis),
         duration: duration,
+        imageUrl: ep.imageUrl,
         durationLabel: ep.duration,
       );
     }
@@ -370,6 +371,7 @@ class PodcastController extends ChangeNotifier {
                 : DateTime.now().millisecondsSinceEpoch,
           ),
           mp3Url: item.id,
+          imageUrl: item.imageUrl,
         ),
         ...episodes,
       ];
@@ -606,6 +608,7 @@ class PodcastController extends ChangeNotifier {
       title: episode.title,
       position: currentPosition,
       duration: duration,
+      imageUrl: episode.imageUrl,
       durationLabel: episode.duration,
     );
   }

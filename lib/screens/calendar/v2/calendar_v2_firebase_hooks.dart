@@ -70,8 +70,12 @@ CalendarV2Hooks firebaseCalendarV2Hooks() {
         : null,
     classement: (context, r2) => MatchesRankingTab(
       initialDivision: r2 ? MatchesFffDivision.r2 : MatchesFffDivision.r1,
+      showDivisionSwitcher: false,
     ),
-    recap: (_) => const MatchesRecapTab(),
+    recap: (context, tab) => MatchesRecapTab(
+      initialScope: calendarRecapScopeForTab(tab),
+      lockScope: true,
+    ),
     onRefresh: () =>
         FffSyncService.instance.refreshOnCalendarOpen(forceMatches: true),
     teamDirectory: _currentR1Clubs,

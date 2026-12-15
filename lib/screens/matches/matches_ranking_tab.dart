@@ -47,9 +47,13 @@ class MatchesRankingTab extends StatefulWidget {
   /// Division affichée à l’ouverture (suit l’onglet R1 / R2 du calendrier).
   final MatchesFffDivision initialDivision;
 
+  /// Si faux, pas de 2ᵉ sélecteur R1/R2 : la division suit [initialDivision].
+  final bool showDivisionSwitcher;
+
   const MatchesRankingTab({
     super.key,
     this.initialDivision = MatchesFffDivision.r1,
+    this.showDivisionSwitcher = true,
   });
 
   @override
@@ -402,6 +406,7 @@ class _MatchesRankingTabState extends State<MatchesRankingTab> {
                 });
                 _scrollToTop();
               },
+              showDivisionSwitcher: widget.showDivisionSwitcher,
               seasonLabel: seasonLabel,
               seasons: seasons,
               onSeasonSelected: _selectSeason,
@@ -469,6 +474,7 @@ class MatchesRankingTableView extends StatelessWidget {
   final List<String> seasons;
   final ValueChanged<String>? onSeasonSelected;
   final bool showSync;
+  final bool showDivisionSwitcher;
 
   /// Horodatage « mis à jour le … ». Réservé à l’aperçu admin.
   final bool showUpdatedAt;
@@ -484,6 +490,7 @@ class MatchesRankingTableView extends StatelessWidget {
     this.seasons = const [],
     this.onSeasonSelected,
     this.showSync = false,
+    this.showDivisionSwitcher = false,
     this.showUpdatedAt = false,
   });
 
@@ -508,6 +515,7 @@ class MatchesRankingTableView extends StatelessWidget {
             leagueLabel: leagueLabel,
             division: division,
             onDivisionChanged: (_) {},
+            showDivisionSwitcher: showDivisionSwitcher,
             seasonLabel: season,
             seasons: seasons,
             onSeasonSelected: onSeasonSelected,

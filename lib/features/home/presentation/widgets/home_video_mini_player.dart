@@ -9,8 +9,8 @@ import 'dvcr_youtube_embed_view.dart';
 import 'home_palette.dart';
 
 /// Lecteur vidéo flottant DVCR TV (même carte PiP que le podcast), au-dessus
-/// de la barre de navigation. À placer directement dans le [Stack] de la
-/// coque.
+/// de la barre de navigation. Monté via le `MaterialApp.builder` pour rester
+/// visible au-dessus des routes racine (salon tribune, etc.).
 class HomeVideoMiniPlayerHost extends StatelessWidget {
   final DvcrVideoSession? session;
   final double navClearance;

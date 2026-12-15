@@ -4,7 +4,8 @@ import 'package:dvcr/models/match_model.dart';
 import 'package:dvcr/screens/matches/matches_helpers.dart';
 import 'package:dvcr/services/live_state_service.dart';
 import 'package:dvcr/utils/match_competition.dart';
-import 'package:dvcr/widgets/dvcr_match_card.dart' show DvcrClubCrest;
+import 'package:dvcr/widgets/dvcr_match_card.dart'
+    show DvcrClubCrest, dvcrWeekMarkerColor;
 import 'package:dvcr/widgets/dvcr_network_image.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
@@ -16,7 +17,7 @@ import 'home_type.dart';
 
 export 'home_match_sheet_widgets.dart';
 
-/// Teinte par compétition — 3 max (R1 vert, R2 or, Coupe bordeaux).
+/// Teinte par compétition — 3 max (R1 vert, R2 or, Coupe bleu).
 Color homeCompetitionColor(HomeCompetitionTone tone) {
   switch (tone) {
     case HomeCompetitionTone.r1:
@@ -24,11 +25,15 @@ Color homeCompetitionColor(HomeCompetitionTone tone) {
     case HomeCompetitionTone.r2:
       return homeGold;
     case HomeCompetitionTone.cup:
-      return HomeTheme.red;
+      return homeCupBlue;
     case HomeCompetitionTone.other:
       return HomeTheme.textMuted;
   }
 }
+
+/// Bâton semainier : favori vert, autres rouge, coupe bleu foncé.
+Color homeWeekMarkerColor(HomeWeekMarkerTone tone) =>
+    dvcrWeekMarkerColor(tone);
 
 TextStyle _barlow(double size, {Color color = HomeTheme.ink, double h = 1}) =>
     GoogleFonts.barlowCondensed(
@@ -57,6 +62,12 @@ class HomeAfficheCard extends StatelessWidget {
   /// Ligne « L’avant-match DVCR » (match à venir seulement — [homeAvantMatchFor]).
   final VoidCallback? onAvantMatchTap;
 
+  /// Moitié droite de cette ligne : billetterie Sedan domicile R1 (discret).
+  final VoidCallback? onBilletterieTap;
+
+  /// Admin / CM : crayon discret (date / heure décalée, etc.).
+  final VoidCallback? onEdit;
+
   const HomeAfficheCard({
     super.key,
     required this.state,
@@ -65,6 +76,8 @@ class HomeAfficheCard extends StatelessWidget {
     this.now,
     this.liveActions = const [],
     this.onAvantMatchTap,
+    this.onBilletterieTap,
+    this.onEdit,
   });
 
   Widget _tappable(Widget card) => Material(
@@ -121,6 +134,7 @@ class HomeAfficheCard extends StatelessWidget {
                     homeAfficheDateLabel(event.startsAt),
                     style: HomeType.kicker.copyWith(letterSpacing: 1.1),
                   ),
+                  if (onEdit != null && !inSheet) _AfficheEditButton(onEdit: onEdit!),
                 ],
               ),
               const SizedBox(height: 12),
@@ -249,6 +263,7 @@ class HomeAfficheCard extends StatelessWidget {
                   homeAfficheDateLabel(live ? clock : match.date),
                   style: HomeType.kicker.copyWith(letterSpacing: 1.1),
                 ),
+                if (onEdit != null && !inSheet) _AfficheEditButton(onEdit: onEdit!),
               ],
             ),
             const SizedBox(height: 12),
@@ -352,7 +367,11 @@ class HomeAfficheCard extends StatelessWidget {
             ],
             if (avantMatch != null) ...[
               const SizedBox(height: 10),
-              _AvantMatchLine(avantMatch: avantMatch, onTap: onAvantMatchTap!),
+              _AvantMatchLine(
+                avantMatch: avantMatch,
+                onTap: onAvantMatchTap!,
+                onBilletterieTap: onBilletterieTap,
+              ),
             ],
             const SizedBox(height: 12),
             Container(
@@ -403,80 +422,217 @@ class _AfficheStamp extends StatelessWidget {
   }
 }
 
+/// Crayon admin / CM — même densité que « Cette semaine ».
+class _AfficheEditButton extends StatelessWidget {
+  final VoidCallback onEdit;
+
+  const _AfficheEditButton({required this.onEdit});
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: 'Éditer',
+      onPressed: onEdit,
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+      icon: Icon(
+        Icons.edit_rounded,
+        size: 18,
+        color: HomeTheme.ink.withValues(alpha: 0.72),
+      ),
+    );
+  }
+}
+
 class _AvantMatchLine extends StatelessWidget {
   final HomeAvantMatch avantMatch;
   final VoidCallback onTap;
+  final VoidCallback? onBilletterieTap;
 
-  const _AvantMatchLine({required this.avantMatch, required this.onTap});
+  const _AvantMatchLine({
+    required this.avantMatch,
+    required this.onTap,
+    this.onBilletterieTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final onAir = avantMatch.onAir;
+    final split = onBilletterieTap != null;
     return Container(
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: HomeTheme.hairline)),
       ),
       padding: const EdgeInsets.only(top: 8),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              children: [
-                Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: onAir ? HomeTheme.red : HomeTheme.surfaceMuted,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(
-                    Icons.mic_none_rounded,
-                    size: 17,
-                    color: onAir ? Colors.white : HomeTheme.green,
-                  ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _AvantMatchAction(
+              onAir: onAir,
+              subtitle: avantMatch.subtitle,
+              onTap: onTap,
+              compact: split,
+            ),
+          ),
+          if (split) ...[
+            Container(
+              width: 1,
+              height: 34,
+              margin: const EdgeInsets.symmetric(horizontal: 6),
+              color: HomeTheme.hairline,
+            ),
+            Expanded(
+              child: _BilletterieAction(onTap: onBilletterieTap!),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _AvantMatchAction extends StatelessWidget {
+  final bool onAir;
+  final String subtitle;
+  final VoidCallback onTap;
+  final bool compact;
+
+  const _AvantMatchAction({
+    required this.onAir,
+    required this.subtitle,
+    required this.onTap,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              Container(
+                width: compact ? 28 : 30,
+                height: compact ? 28 : 30,
+                decoration: BoxDecoration(
+                  color: onAir ? HomeTheme.red : HomeTheme.surfaceMuted,
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'L’avant-match DVCR',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: HomeTheme.text,
-                          height: 1.2,
-                        ),
-                      ),
-                      const SizedBox(height: 1),
-                      Text(
-                        avantMatch.subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: onAir
-                            ? HomeType.meta.copyWith(
-                                color: HomeTheme.red,
-                                fontWeight: FontWeight.w700,
-                              )
-                            : HomeType.meta,
-                      ),
-                    ],
-                  ),
+                child: Icon(
+                  Icons.mic_none_rounded,
+                  size: compact ? 16 : 17,
+                  color: onAir ? Colors.white : HomeTheme.green,
                 ),
+              ),
+              SizedBox(width: compact ? 8 : 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      compact ? 'Avant-match DVCR' : 'L’avant-match DVCR',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        fontSize: compact ? 12 : 13,
+                        fontWeight: FontWeight.w700,
+                        color: HomeTheme.text,
+                        height: 1.2,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: onAir
+                          ? HomeType.meta.copyWith(
+                              color: HomeTheme.red,
+                              fontWeight: FontWeight.w700,
+                              fontSize: compact ? 10.5 : null,
+                            )
+                          : HomeType.meta.copyWith(
+                              fontSize: compact ? 10.5 : null,
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+              if (!compact)
                 const Icon(
                   Icons.chevron_right_rounded,
                   size: 20,
                   color: HomeTheme.textMuted,
                 ),
-              ],
-            ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BilletterieAction extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _BilletterieAction({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: HomeTheme.surfaceMuted,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  Icons.confirmation_number_outlined,
+                  size: 15,
+                  color: HomeTheme.green.withValues(alpha: 0.9),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Billetterie',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: HomeTheme.text,
+                        height: 1.2,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      'cs-sedan.fr',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: HomeType.meta.copyWith(fontSize: 10.5),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -888,6 +1044,12 @@ class HomeWeekStrip extends StatelessWidget {
   /// Libellé de semaine vide, calculé par page (ex. prochain coup d’envoi).
   final String Function(List<HomeWeekDay> days)? emptyLabelFor;
 
+  /// Admin / CM : crayon pour éditer les événements hors match.
+  final VoidCallback? onManageEvents;
+
+  /// Équipe suivie (profil) — bâtons / priorité des blasons.
+  final String? favoriteTeam;
+
   const HomeWeekStrip({
     super.key,
     required this.weekOffset,
@@ -904,10 +1066,16 @@ class HomeWeekStrip extends StatelessWidget {
     this.dataRevision = 0,
     this.liveHub = LiveHubState.empty,
     this.emptyLabelFor,
+    this.onManageEvents,
+    this.favoriteTeam,
   });
 
   static const int maxVisiblePerDay = 2;
-  static const double _pageHeight = _WeekDayColumn.height + 10 + 22;
+  /// Légende + petit gap jours→légende (ex: +10+22 — resserré pour remonter la légende).
+  static const double _legendBand = 18;
+  static const double _daysToLegendGap = 4;
+  static const double _pageHeight =
+      _WeekDayColumn.height + _daysToLegendGap + _legendBand;
 
   void _step(int delta) {
     controller.animateToPage(
@@ -940,6 +1108,24 @@ class HomeWeekStrip extends StatelessWidget {
                   ),
                 ),
               ),
+              if (onManageEvents != null) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Éditer le calendrier',
+                  onPressed: onManageEvents,
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 36,
+                    minHeight: 36,
+                  ),
+                  icon: Icon(
+                    Icons.edit_calendar_rounded,
+                    size: 20,
+                    color: HomeTheme.ink.withValues(alpha: 0.72),
+                  ),
+                ),
+              ],
               const SizedBox(width: 8),
               _WeekFilterToggle(value: filter, onChanged: onFilterChanged),
             ],
@@ -1003,6 +1189,7 @@ class HomeWeekStrip extends StatelessWidget {
                         emptyLabel: emptyLabelFor?.call(days) ?? fallback,
                         onDayTap: onDayTap,
                         liveHub: liveHub,
+                        favoriteTeam: favoriteTeam,
                       ),
                     );
                   },
@@ -1040,6 +1227,7 @@ class _WeekPage extends StatelessWidget {
   final String emptyLabel;
   final ValueChanged<HomeWeekDay>? onDayTap;
   final LiveHubState liveHub;
+  final String? favoriteTeam;
 
   const _WeekPage({
     required this.days,
@@ -1047,13 +1235,15 @@ class _WeekPage extends StatelessWidget {
     required this.emptyLabel,
     this.onDayTap,
     this.liveHub = LiveHubState.empty,
+    this.favoriteTeam,
   });
 
   @override
   Widget build(BuildContext context) {
-    final tones = <HomeCompetitionTone>{
+    final markers = <HomeWeekMarkerTone>{
       for (final d in days)
-        for (final m in d.matches) homeCompetitionTone(m),
+        for (final m in d.matches)
+          homeWeekMarkerTone(m, favoriteTeam: favoriteTeam),
     };
     final eventCats = homeWeekEventCategories(days, categories);
     final empty = days.every((d) => d.isEmpty);
@@ -1091,6 +1281,7 @@ class _WeekPage extends StatelessWidget {
                     day: d,
                     categories: categories,
                     liveHub: liveHub,
+                    favoriteTeam: favoriteTeam,
                     onTap: d.isEmpty || onDayTap == null
                         ? null
                         : () => onDayTap!(d),
@@ -1099,9 +1290,10 @@ class _WeekPage extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 10),
+        // Gap jours → légende (ex-10, resserré pour remonter la légende).
+        const SizedBox(height: HomeWeekStrip._daysToLegendGap),
         SizedBox(
-          height: 22,
+          height: HomeWeekStrip._legendBand,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 44),
             child: Center(
@@ -1118,12 +1310,14 @@ class _WeekPage extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          for (final t in HomeCompetitionTone.values)
-                            if (tones.contains(t) &&
-                                t != HomeCompetitionTone.other)
+                          for (final t in HomeWeekMarkerTone.values)
+                            if (markers.contains(t))
                               legend(
-                                homeCompetitionColor(t),
-                                homeCompetitionShort(t),
+                                homeWeekMarkerColor(t),
+                                homeWeekMarkerShort(
+                                  t,
+                                  favoriteTeam: favoriteTeam,
+                                ),
                               ),
                           for (final c in eventCats)
                             legend(_categoryColor(c), c.label),
@@ -1274,30 +1468,38 @@ class _WeekFilterToggle extends StatelessWidget {
   }
 }
 
-/// Ordre dans une colonne : matchs Sedan, événements, autres matchs.
-List<Object> _dayColumnEntries(HomeWeekDay day) => [
-      ...day.matches.where(isSedanMatch),
-      ...day.events,
-      ...day.matches.where((m) => !isSedanMatch(m)),
-    ];
+/// Ordre dans une colonne : matchs favoris, événements, autres matchs.
+List<Object> _dayColumnEntries(HomeWeekDay day, {String? favoriteTeam}) {
+  bool preferred(MatchModel m) => homeWeekIsFavoriteMatch(m, favoriteTeam);
+  return [
+    ...day.matches.where(preferred),
+    ...day.events,
+    ...day.matches.where((m) => !preferred(m)),
+  ];
+}
 
 /// Match illustré par ses deux écussons dans une colonne de la semaine.
 ///
-/// Un seul match : ses blasons. Un match Sedan parmi d’autres rendez-vous :
+/// Un seul match : ses blasons. Un match favori parmi d’autres rendez-vous :
 /// ses blasons quand même (le premier de la colonne, déjà trié). Plusieurs
-/// matchs sans Sedan, ou seulement des événements : aucun.
-MatchModel? homeWeekCrestMatch(Iterable<Object> entries) {
+/// matchs sans favori, ou seulement des événements : aucun.
+MatchModel? homeWeekCrestMatch(
+  Iterable<Object> entries, {
+  String? favoriteTeam,
+}) {
   MatchModel? only;
-  MatchModel? sedan;
+  MatchModel? preferred;
   var n = 0;
   for (final e in entries) {
     n++;
     if (e is! MatchModel) continue;
     only ??= e;
-    if (sedan == null && isSedanMatch(e)) sedan = e;
+    if (preferred == null && homeWeekIsFavoriteMatch(e, favoriteTeam)) {
+      preferred = e;
+    }
   }
   if (n == 1) return only;
-  return sedan;
+  return preferred;
 }
 
 class _WeekDayColumn extends StatelessWidget {
@@ -1305,41 +1507,53 @@ class _WeekDayColumn extends StatelessWidget {
   final List<CalendarCategory> categories;
   final VoidCallback? onTap;
   final LiveHubState liveHub;
+  final String? favoriteTeam;
 
   const _WeekDayColumn({
     required this.day,
     required this.categories,
     this.onTap,
     this.liveHub = LiveHubState.empty,
+    this.favoriteTeam,
   });
 
   static const _letters = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
-  static const double height = 156;
+  /// Contenu jour (blasons ~36 empilés + heure + 2 bâtons) — packé en haut,
+  /// sans Spacer : la légende remonte via hauteur + gap, pas en descendant les bâtons.
+  static const double height = 180;
 
   @override
   Widget build(BuildContext context) {
     final today = day.isToday;
-    final entries = _dayColumnEntries(day);
-    final crest = homeWeekCrestMatch(entries);
-    // Avec les écussons, un second rendez-vous tient encore. Au-delà : « +N »,
-    // sinon la colonne (hauteur fixe) déborde sur 360 dp.
-    final List<Object> visible;
-    final int overflow;
-    if (crest != null && entries.length > 1) {
-      final others = entries.length - 1;
-      if (others == 1) {
-        visible = entries;
-        overflow = 0;
-      } else {
-        visible = [crest];
-        overflow = others;
-      }
-    } else {
-      visible = entries.take(HomeWeekStrip.maxVisiblePerDay).toList();
-      overflow = entries.length - visible.length;
-    }
+    final entries = _dayColumnEntries(day, favoriteTeam: favoriteTeam);
+    final crest = homeWeekCrestMatch(entries, favoriteTeam: favoriteTeam);
+    // 2ᵉ match au ton distinct (vert+rouge / bleu+autre) quand possible.
+    final visible = homeWeekVisibleDayEntries(
+      entries,
+      crest: crest,
+      favoriteTeam: favoriteTeam,
+      maxVisible: HomeWeekStrip.maxVisiblePerDay,
+    );
+    final tones = homeWeekDayMatchTones(
+      day.matches,
+      favoriteTeam: favoriteTeam,
+    );
+    final lead = homeWeekDayLeadEntry(entries);
     final labelColor = today ? HomeTheme.green : HomeTheme.textMuted;
     final compactCrests = crest != null && entries.length > 1;
+
+    // Une seule heure (1er chrono). `+N` seulement si un seul ton de bâton.
+    final sharedTime = entries.isEmpty
+        ? null
+        : homeWeekDayTimeSummary(
+            entries,
+            distinctMarkerTones: tones.length,
+            hub: liveHub,
+          );
+    final sharedLive =
+        lead is MatchModel && homeMatchBroadcastLive(lead, liveHub);
+    final sharedFilled = sharedLive ||
+        (lead is MatchModel && homeWeekIsFavoriteMatch(lead, favoriteTeam));
 
     return GestureDetector(
       onTap: onTap,
@@ -1349,7 +1563,7 @@ class _WeekDayColumn extends StatelessWidget {
         child: Container(
           height: height,
           margin: const EdgeInsets.symmetric(horizontal: 2),
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.fromLTRB(0, 8, 0, 6),
           decoration: today
               ? BoxDecoration(
                   color: HomeTheme.surface,
@@ -1379,7 +1593,6 @@ class _WeekDayColumn extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 2),
-              // Une ligne même si la police de repli est large (320 dp).
               FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
@@ -1392,32 +1605,51 @@ class _WeekDayColumn extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
-              for (final e in visible) ...[
-                if (e is MatchModel)
-                  _WeekEntry(
-                    match: e,
-                    showCrests: identical(e, crest),
-                    compactCrests: compactCrests,
-                    liveHub: liveHub,
-                  )
-                else if (e is CalendarEvent)
-                  _WeekEventEntry(
-                    event: e,
-                    category: calendarCategoryFor(e.category, categories),
-                  ),
-                const SizedBox(height: 6),
-              ],
-              if (overflow > 0)
-                Text(
-                  '+$overflow',
-                  style: GoogleFonts.inter(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: HomeTheme.textMuted,
-                    height: 1.1,
-                  ),
+              const SizedBox(height: 8),
+              // Blasons du match illustré (une fois).
+              if (crest != null) ...[
+                _WeekEntry(
+                  match: crest,
+                  showCrests: true,
+                  compactCrests: compactCrests,
+                  showTime: false,
+                  showMarker: false,
+                  liveHub: liveHub,
+                  favoriteTeam: favoriteTeam,
                 ),
+                const SizedBox(height: 5),
+              ],
+              // Une seule heure / DIRECT / score — jamais répétée.
+              if (sharedTime != null) ...[
+                _WeekTimeLabel(
+                  label: sharedTime,
+                  filled: sharedFilled,
+                  live: sharedLive,
+                ),
+                const SizedBox(height: 4),
+              ],
+              // Bâtons juste sous logos/heure (pas collés en bas de colonne).
+              for (var i = 0; i < visible.length; i++) ...[
+                if (visible[i] is MatchModel)
+                  _WeekEntry(
+                    match: visible[i] as MatchModel,
+                    showCrests: false,
+                    showTime: false,
+                    showMarker: true,
+                    liveHub: liveHub,
+                    favoriteTeam: favoriteTeam,
+                  )
+                else if (visible[i] is CalendarEvent)
+                  _WeekEventEntry(
+                    event: visible[i] as CalendarEvent,
+                    category: calendarCategoryFor(
+                      (visible[i] as CalendarEvent).category,
+                      categories,
+                    ),
+                    showTime: false,
+                  ),
+                if (i < visible.length - 1) const SizedBox(height: 5),
+              ],
             ],
           ),
         ),
@@ -1426,41 +1658,19 @@ class _WeekDayColumn extends StatelessWidget {
   }
 }
 
-class _WeekEntry extends StatelessWidget {
-  final MatchModel match;
+class _WeekTimeLabel extends StatelessWidget {
+  final String label;
+  final bool filled;
+  final bool live;
 
-  /// Écussons domicile / extérieur au-dessus de l’heure.
-  final bool showCrests;
-
-  /// Journée chargée : blasons un peu plus petits pour tenir avec l’heure.
-  final bool compactCrests;
-
-  final LiveHubState liveHub;
-
-  const _WeekEntry({
-    required this.match,
-    this.showCrests = false,
-    this.compactCrests = false,
-    this.liveHub = LiveHubState.empty,
+  const _WeekTimeLabel({
+    required this.label,
+    this.filled = false,
+    this.live = false,
   });
-
-  static const double _maxCrest = 22;
-  static const double _compactCrest = 16;
-  static const double _overlap = 5;
 
   @override
   Widget build(BuildContext context) {
-    final sedan = isSedanMatch(match);
-    final live = homeMatchBroadcastLive(match, liveHub);
-    final finished = match.status == MatchStatus.finished &&
-        match.score1 != null &&
-        match.score2 != null;
-    final label = live
-        ? 'DIRECT'
-        : finished
-            ? '${match.score1}-${match.score2}'
-            : homeKickoffHour(match.date);
-    final filled = sedan || live;
     final text = FittedBox(
       fit: BoxFit.scaleDown,
       child: Text(
@@ -1475,76 +1685,121 @@ class _WeekEntry extends StatelessWidget {
         ),
       ),
     );
+    if (!filled) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: text,
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      decoration: BoxDecoration(
+        color: live ? HomeTheme.red : HomeTheme.green,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: text,
+    );
+  }
+}
+
+class _WeekEntry extends StatelessWidget {
+  final MatchModel match;
+
+  /// Écussons domicile (haut) / extérieur (bas).
+  final bool showCrests;
+
+  /// Journée chargée : blasons un peu plus petits.
+  final bool compactCrests;
+
+  /// Heure / DIRECT / score (désactivé si l’heure est partagée au niveau jour).
+  final bool showTime;
+
+  /// Bâton de ton (favori / autre / coupe).
+  final bool showMarker;
+
+  final LiveHubState liveHub;
+  final String? favoriteTeam;
+
+  const _WeekEntry({
+    required this.match,
+    this.showCrests = false,
+    this.compactCrests = false,
+    this.showTime = true,
+    this.showMarker = true,
+    this.liveHub = LiveHubState.empty,
+    this.favoriteTeam,
+  });
+
+  /// Blasons lisibles dans une colonne jour (~42 dp sur 320).
+  static const double _maxCrest = 36;
+  static const double _compactCrest = 30;
+
+  @override
+  Widget build(BuildContext context) {
+    final favorite = homeWeekIsFavoriteMatch(match, favoriteTeam);
+    final live = homeMatchBroadcastLive(match, liveHub);
+    final finished = match.status == MatchStatus.finished &&
+        match.score1 != null &&
+        match.score2 != null;
+    final label = live
+        ? 'DIRECT'
+        : finished
+            ? '${match.score1}-${match.score2}'
+            : homeKickoffHour(match.date);
+    final filled = favorite || live;
+    final marker = homeWeekMarkerTone(match, favoriteTeam: favoriteTeam);
+    final crestSize = compactCrests ? _compactCrest : _maxCrest;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (showCrests) ...[
-          LayoutBuilder(
-            builder: (context, c) {
-              final size = ((c.maxWidth + _overlap) / 2)
-                  .clamp(14.0, compactCrests ? _compactCrest : _maxCrest)
-                  .toDouble();
-              return SizedBox(
-                width: size * 2 - _overlap,
-                height: size,
-                child: Stack(
-                  children: [
-                    Positioned(
-                      left: 0,
-                      child: DvcrClubCrest(
-                        url: match.logo1,
-                        teamName: match.team1,
-                        size: size,
-                      ),
-                    ),
-                    Positioned(
-                      right: 0,
-                      child: DvcrClubCrest(
-                        url: match.logo2,
-                        teamName: match.team2,
-                        size: size,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-          SizedBox(height: compactCrests ? 3 : 5),
-        ],
-        filled
-            ? Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-                decoration: BoxDecoration(
-                  color: live ? HomeTheme.red : HomeTheme.green,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: text,
-              )
-            : Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: text,
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DvcrClubCrest(
+                url: match.logo1,
+                teamName: match.team1,
+                size: crestSize,
               ),
-        const SizedBox(height: 4),
-        Container(
-          width: 24,
-          height: 3,
-          decoration: BoxDecoration(
-            color: homeCompetitionColor(homeCompetitionTone(match)),
-            borderRadius: BorderRadius.circular(2),
+              SizedBox(height: compactCrests ? 5 : 6),
+              DvcrClubCrest(
+                url: match.logo2,
+                teamName: match.team2,
+                size: crestSize,
+              ),
+            ],
           ),
-        ),
+        ],
+        if (showTime) ...[
+          if (showCrests) SizedBox(height: compactCrests ? 5 : 6),
+          _WeekTimeLabel(label: label, filled: filled, live: live),
+          if (showMarker) const SizedBox(height: 4),
+        ],
+        if (showMarker)
+          Container(
+            width: 24,
+            height: 3,
+            decoration: BoxDecoration(
+              color: homeWeekMarkerColor(marker),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
       ],
     );
   }
 }
 
-/// Événement : heure dans un liseré couleur catégorie + libellé court.
+/// Événement : libellé catégorie (+ heure optionnelle).
 class _WeekEventEntry extends StatelessWidget {
   final CalendarEvent event;
   final CalendarCategory category;
+  final bool showTime;
 
-  const _WeekEventEntry({required this.event, required this.category});
+  const _WeekEventEntry({
+    required this.event,
+    required this.category,
+    this.showTime = true,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1552,28 +1807,30 @@ class _WeekEventEntry extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: color, width: 1.2),
-          ),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              homeKickoffHour(event.startsAt),
-              maxLines: 1,
-              style: GoogleFonts.inter(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w800,
-                color: HomeTheme.text,
-                height: 1.1,
-                fontFeatures: const [FontFeature.tabularFigures()],
+        if (showTime) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: color, width: 1.2),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                homeKickoffHour(event.startsAt),
+                maxLines: 1,
+                style: GoogleFonts.inter(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  color: HomeTheme.text,
+                  height: 1.1,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
             ),
           ),
-        ),
-        const SizedBox(height: 3),
+          const SizedBox(height: 3),
+        ],
         Text(
           category.label.toUpperCase(),
           maxLines: 1,
@@ -1585,6 +1842,15 @@ class _WeekEventEntry extends StatelessWidget {
             color: color,
             letterSpacing: 0.2,
             height: 1.1,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Container(
+          width: 24,
+          height: 3,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(2),
           ),
         ),
       ],

@@ -11,6 +11,22 @@ class DVCRApp extends StatelessWidget {
       title: 'DVCR',
       debugShowCheckedModeBanner: false,
       theme: DVCRTheme.lightTheme,
+      // FR app-wide : les pickers admin héritent de ça.
+      // Ne PAS repasser locale: à showDatePicker (Localizations.override
+      // async → crash DatePickerDialog / No MaterialLocalizations).
+      locale: const Locale('fr', 'FR'),
+      supportedLocales: const [
+        Locale('fr', 'FR'),
+        Locale('en', 'US'),
+      ],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      // Portail admin = build navigateur seulement (kIsWeb).
+      // Tablette Android, DeX, multi-fenêtre, largeur > 800 : shell mobile.
+      // kIsWeb est une constante de compilation, jamais vrai dans l’APK.
       home: kIsWeb
           ? AdminWebScreen(bootstrap: bootstrap)
           : _AppEntry(bootstrap: bootstrap),
@@ -26,13 +42,16 @@ class DVCRApp extends StatelessWidget {
           },
           child: child ?? const SizedBox.shrink(),
         );
-        // Mobile : Host au-dessus du Navigator (plein écran, dès le splash).
+        // Mobile : hosts au-dessus du Navigator (salon chat, splash, etc.).
         if (!kIsWeb) {
           wrapped = SizedBox.expand(
             child: Stack(
               fit: StackFit.expand,
               children: [
                 wrapped,
+                // Mini vidéo / podcast : au-dessus des routes racine, sous
+                // les overlays cinéma / partage (qui doivent tout couvrir).
+                const _DvcrFloatingMediaHost(),
                 const LineupCinematicHost(),
                 const MatchSheetShareHost(),
               ],
@@ -45,11 +64,11 @@ class DVCRApp extends StatelessWidget {
   }
 }
 
-// ── Point d'entrée : actus invité → inscription (option) → tutoriel → app ─────
+// ── Point d'entrée : actus invité → inscription (option) → app ─────────────────
 // Flux :
 //   1. Pas connecté  → MainNavigation mode invité (actus), compte optionnel
-//   2. Connecté      → TutorialScreen si pas encore fait, sinon MainNavigation
-enum _Phase { loading, register, guest, tutorial, app }
+//   2. Connecté      → MainNavigation
+enum _Phase { loading, register, guest, app }
 
 class _AppEntry extends ConsumerStatefulWidget {
   final Future<void> bootstrap;
@@ -209,16 +228,9 @@ class _AppEntryState extends ConsumerState<_AppEntry>
     }
     final ticket = ++_resolveVersion;
     final session = _currentSession;
-    var tutorialDone = false;
-    try {
-      tutorialDone = await isTutorialDone()
-          .timeout(const Duration(seconds: 8), onTimeout: () => false);
-    } catch (e, st) {
-      debugPrint('DVCR: isTutorialDone error: $e\n$st');
-    }
     final next = session == null
         ? (_guestBrowsing ? _Phase.register : _Phase.guest)
-        : (tutorialDone ? _Phase.app : _Phase.tutorial);
+        : _Phase.app;
     if (!mounted || ticket != _resolveVersion) {
       return;
     }
@@ -274,13 +286,6 @@ class _AppEntryState extends ConsumerState<_AppEntry>
               _guestBrowsing = true;
               _phase = _Phase.register;
             });
-          },
-        );
-        break;
-      case _Phase.tutorial:
-        phaseChild = TutorialScreen(
-          onDone: () {
-            if (mounted) setState(() => _phase = _Phase.app);
           },
         );
         break;
@@ -348,7 +353,7 @@ class _AppEntryState extends ConsumerState<_AppEntry>
       );
     }
 
-    // Écran promo adhésion : guest + app (pas loading / register / tutorial).
+    // Écran promo adhésion : guest + app (pas loading / register).
     final splashActive =
         _phase == _Phase.guest || _phase == _Phase.app;
     if (splashActive) {

@@ -40,8 +40,9 @@ abstract final class HomeVideosTabRequests {
   }
 }
 
-/// Ouvre « DVCR TV » et lance la lecture. [videoId] : vidéo de départ ;
-/// sinon celle du mini-lecteur, sinon la plus récente.
+/// Ouvre « DVCR TV » sur la miniature. [videoId] : vidéo affichée ;
+/// sinon celle du mini-lecteur, sinon la plus récente. La lecture
+/// ne démarre qu’au tap sur le bouton.
 ///
 /// Coque montée : bascule sur l’onglet DVCR TV (une seule page, le lecteur
 /// passe du mini-lecteur à la page sans recharger). Sinon : page poussée
@@ -113,6 +114,7 @@ class HomeVideosPage extends StatefulWidget {
   final Future<Set<String>> Function()? favoriteIdsLoader;
   final Future<String> Function(VideoModel video)? descriptionLoader;
   final HomeVideoImageBuilder? imageBuilder;
+
   /// `false` : jamais de lecture ni de session (aperçus / tests).
   final bool enablePlayer;
   final DvcrVideoSession? session;
@@ -173,15 +175,15 @@ class _HomeVideosPageState extends State<HomeVideosPage> {
   }
 
   DvcrVideoSession get _session => widget.session ?? DvcrVideoSession.instance;
-  bool get _live =>
-      widget.enablePlayer && (_session.embedPlayback || !kIsWeb);
+  bool get _live => widget.enablePlayer && (_session.embedPlayback || !kIsWeb);
 
   @override
   void initState() {
     super.initState();
     if (widget.embedded) {
       HomeVideosTabRequests.pending.addListener(_onTabRequest);
-      if (widget.videos == null) unawaited(YoutubePlaylistService.maybeRequestSync());
+      if (widget.videos == null)
+        unawaited(YoutubePlaylistService.maybeRequestSync());
     } else if (_live) {
       // Hors phase de build : le mini-lecteur de la coque écoute la session.
       _attached = true;
@@ -295,10 +297,15 @@ class _HomeVideosPageState extends State<HomeVideosPage> {
     } else if (catalog.isNotEmpty) {
       _current = catalog[homeVideoStartIndex(catalog, id)];
     }
-    final start = _current;
-    // Onglet : lecture à l’ouverture par l’utilisateur seulement.
-    if (_live && start != null && mounted && _visible) {
-      unawaited(_session.play(start));
+    // Miniature seule : pas de lecture tant que l’utilisateur n’a pas tapé.
+    // Une autre vidéo déjà lancée est arrêtée, pour ne pas la continuer dessous.
+    if (_live &&
+        _current != null &&
+        _session.video != null &&
+        !_session.isCurrent(_current!) &&
+        mounted &&
+        _visible) {
+      unawaited(_stopOtherPlayback());
     }
     return catalog;
   }
@@ -320,7 +327,8 @@ class _HomeVideosPageState extends State<HomeVideosPage> {
     if (widget.videos != null) return;
     List<VideoModel> catalog;
     try {
-      catalog = homeVideoCatalog(await YoutubePlaylistService.refreshIncremental());
+      catalog =
+          homeVideoCatalog(await YoutubePlaylistService.refreshIncremental());
     } catch (_) {
       return;
     }
@@ -408,6 +416,17 @@ class _HomeVideosPageState extends State<HomeVideosPage> {
     } catch (_) {}
   }
 
+  /// La vidéo affichée n’est pas celle qui joue : on coupe, sans quitter
+  /// la page. Le mini-lecteur ne reste que si l’utilisateur a lancé.
+  Future<void> _stopOtherPlayback() async {
+    final previous = _session.video;
+    if (previous == null) return;
+    await _session.releaseIfCurrent(previous);
+    if (!mounted || !_visible || !_live) return;
+    _attached = true;
+    _session.attachFull();
+  }
+
   void _select(VideoModel v) {
     if (v.cleanId != _current?.cleanId) {
       setState(() {
@@ -415,10 +434,10 @@ class _HomeVideosPageState extends State<HomeVideosPage> {
         _descOpen = false;
         _description = null;
       });
-    }
-    // Même vidéo : reprend (ou relance après ✕ du mini-lecteur).
-    if (_live && !(_session.isCurrent(v) && _session.isPlaying)) {
-      unawaited(_session.play(v));
+      // Nouvelle vignette, sans lancer. L’ancienne lecture s’arrête.
+      if (_live && _session.video != null && !_session.isCurrent(v)) {
+        unawaited(_stopOtherPlayback());
+      }
     }
     if (_scroll.hasClients && _scroll.offset > 0) {
       _scroll.animateTo(
@@ -492,26 +511,26 @@ class _HomeVideosPageState extends State<HomeVideosPage> {
                   final current = _current;
                   final Widget body;
                   if (catalog.isEmpty || current == null) {
-                    body = ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      children: const [
-                        _EmptyState(
-                          text: 'Les vidéos DVCR TV sont indisponibles pour '
-                              'le moment. Tire pour actualiser.',
-                        ),
-                      ],
+                    body = RefreshIndicator(
+                      color: homeGreenBright,
+                      backgroundColor: HomeTheme.surface,
+                      onRefresh: _refresh,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: const [
+                          _EmptyState(
+                            text: 'Les vidéos DVCR TV sont indisponibles pour '
+                                'le moment. Tire pour actualiser.',
+                          ),
+                        ],
+                      ),
                     );
                   } else {
                     body = _content(context, catalog, current);
                   }
                   return Stack(
                     children: [
-                      RefreshIndicator(
-                        color: homeGreenBright,
-                        backgroundColor: HomeTheme.surface,
-                        onRefresh: _refresh,
-                        child: body,
-                      ),
+                      body,
                       if (!widget.embedded) _bottomFade(context),
                     ],
                   );
@@ -580,11 +599,16 @@ class _HomeVideosPageState extends State<HomeVideosPage> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final maxH = constraints.maxHeight;
+        final tall = maxH.isFinite && maxH >= width;
         final idealH = width * 9 / 16;
-        final playerH = idealH < constraints.maxHeight * 0.46
-            ? idealH
-            : constraints.maxHeight * 0.46;
-        final playerW = playerH * 16 / 9;
+        // Fenêtre haute (téléphone, ou tablette tenue à la verticale) :
+        // bande 16:9 pleine largeur. Le rétrécissement centré est réservé
+        // à une fenêtre large, sinon l’image flotte entre deux bandes noires.
+        final playerH = tall
+            ? (idealH <= maxH ? idealH : maxH)
+            : (maxH.isFinite && idealH >= maxH * 0.46 ? maxH * 0.46 : idealH);
+        final playerW = tall ? width : playerH * 16 / 9;
         return Column(
           children: [
             ColoredBox(
@@ -617,65 +641,74 @@ class _HomeVideosPageState extends State<HomeVideosPage> {
               child: SizedBox(height: 2, width: double.infinity),
             ),
             _nowPlayingLine(current),
+            _chipBar(tabs, tab),
             Expanded(
-              child: CustomScrollView(
-                controller: _scroll,
-                physics: const AlwaysScrollableScrollPhysics(),
-                slivers: [
-                  SliverToBoxAdapter(child: _details(current)),
-                  // Entre la fiche et les onglets : visible sans descendre
-                  // toute la liste.
-                  SliverToBoxAdapter(child: _shortsRail()),
-                  SliverToBoxAdapter(child: _chipBar(tabs, tab)),
-                  if (widget.topSlot != null)
-                    SliverToBoxAdapter(child: widget.topSlot),
-                  if (list.isEmpty)
-                    // 0 vidéo : pas d’encart (évite la bannière sous un Favoris vide).
-                    SliverToBoxAdapter(
-                      child: _EmptyState(
-                        text: tab.isFavorites
-                            ? (_favoritesLoaded
-                                ? 'Aucune vidéo en favori. Touche l’étoile sous le '
-                                    'titre pour en ajouter.'
-                                : 'Chargement de tes favoris…')
-                            : 'Aucune vidéo dans cette catégorie.',
-                      ),
-                    )
-                  else
-                    SliverPadding(
-                      padding: const EdgeInsets.only(top: 6),
-                      sliver: SliverList.builder(
-                        // Encart après la 2ᵉ vidéo (homeVideoPartnerBannerRow).
-                        itemCount: homeVideoListRowCount(
-                          list.length,
-                          hasPartnerBanner: banner != null,
+              child: Padding(
+                // Le viewport s’arrête au-dessus de la barre flottante.
+                padding: EdgeInsets.only(bottom: _tail(context)),
+                child: RefreshIndicator(
+                  color: homeGreenBright,
+                  backgroundColor: HomeTheme.surface,
+                  onRefresh: _refresh,
+                  child: CustomScrollView(
+                    controller: _scroll,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    slivers: [
+                      SliverToBoxAdapter(child: _details(current)),
+                      if (widget.topSlot != null)
+                        SliverToBoxAdapter(child: widget.topSlot),
+                      if (list.isEmpty)
+                        // 0 vidéo : pas d’encart (évite la bannière sous un Favoris vide).
+                        SliverToBoxAdapter(
+                          child: _EmptyState(
+                            text: tab.isFavorites
+                                ? (_favoritesLoaded
+                                    ? 'Aucune vidéo en favori. Touche l’étoile sous le '
+                                        'titre pour en ajouter.'
+                                    : 'Chargement de tes favoris…')
+                                : 'Aucune vidéo dans cette catégorie.',
+                          ),
+                        )
+                      else
+                        SliverPadding(
+                          padding: const EdgeInsets.only(top: 6),
+                          sliver: SliverList.builder(
+                            // Encart après la 2ᵉ vidéo (homeVideoPartnerBannerRow).
+                            itemCount: homeVideoListRowCount(
+                              list.length,
+                              hasPartnerBanner: banner != null,
+                            ),
+                            itemBuilder: (context, i) {
+                              final videoIndex = homeVideoIndexForRow(
+                                i,
+                                list.length,
+                                hasPartnerBanner: banner != null,
+                              );
+                              if (videoIndex == null) {
+                                return Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 12),
+                                  child: banner!,
+                                );
+                              }
+                              final v = list[videoIndex];
+                              return HomeVideoRow(
+                                image:
+                                    _image(context, v, HomeVideoRow.thumbSize),
+                                title: v.title,
+                                dateLabel: homeVideoDateLabel(v.date, _now),
+                                duration: v.duration,
+                                playing: v.cleanId == current.cleanId,
+                                onTap: () => _select(v),
+                              );
+                            },
+                          ),
                         ),
-                        itemBuilder: (context, i) {
-                          final videoIndex = homeVideoIndexForRow(
-                            i,
-                            list.length,
-                            hasPartnerBanner: banner != null,
-                          );
-                          if (videoIndex == null) {
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              child: banner!,
-                            );
-                          }
-                          final v = list[videoIndex];
-                          return HomeVideoRow(
-                            image: _image(context, v, HomeVideoRow.thumbSize),
-                            title: v.title,
-                            dateLabel: homeVideoDateLabel(v.date, _now),
-                            duration: v.duration,
-                            playing: v.cleanId == current.cleanId,
-                            onTap: () => _select(v),
-                          );
-                        },
-                      ),
-                    ),
-                  SliverToBoxAdapter(child: SizedBox(height: _tail(context))),
-                ],
+                      // Après la liste : le choix de vidéo reste sous le lecteur.
+                      SliverToBoxAdapter(child: _shortsRail()),
+                    ],
+                  ),
+                ),
               ),
             ),
           ],
@@ -684,7 +717,8 @@ class _HomeVideosPageState extends State<HomeVideosPage> {
     );
   }
 
-  /// Rail Shorts : entre la fiche et les puces de familles.
+  /// Rail Shorts : sous la liste, pour laisser les puces et les vidéos
+  /// juste sous le lecteur.
   Widget _shortsRail() {
     return FutureBuilder<List<VideoModel>>(
       future: _shorts,
@@ -770,7 +804,7 @@ class _HomeVideosPageState extends State<HomeVideosPage> {
       height: 52,
       child: ColoredBox(
         color: HomeTheme.scaffold,
-        child: ListView.separated(
+        child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.fromLTRB(
             HomeTheme.gutter,
@@ -778,12 +812,17 @@ class _HomeVideosPageState extends State<HomeVideosPage> {
             HomeTheme.gutter,
             8,
           ),
-          itemCount: tabs.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 8),
-          itemBuilder: (_, i) => HomeVideoTabLabel(
-            tab: tabs[i],
-            selected: tabs[i] == tab,
-            onTap: () => setState(() => _tab = tabs[i]),
+          child: Row(
+            children: [
+              for (var i = 0; i < tabs.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                HomeVideoTabLabel(
+                  tab: tabs[i],
+                  selected: tabs[i] == tab,
+                  onTap: () => setState(() => _tab = tabs[i]),
+                ),
+              ],
+            ],
           ),
         ),
       ),

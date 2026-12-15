@@ -1,8 +1,53 @@
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { getFirestore, Timestamp } = require('firebase-admin/firestore');
 const { _isUserAdmin } = require('./lib/admin_auth');
+const { isSedanCssaMatch } = require('./lib/fff_sync_helpers');
 const { _sendFcm, _sendManualBroadcast } = require('./lib/push_helpers');
 const { fcmChannelBlocks } = require('./notification_push');
+
+function _isSedanCssaReminderMatch(m) {
+  return isSedanCssaMatch(m?.team1, m?.team2);
+}
+
+function _matchReminderCompetitionLabel(m) {
+  const raw = String(m?.competition || '').trim();
+  if (!raw || raw.toLowerCase() === 'championnat') return 'Régional 1';
+  return raw;
+}
+
+function _matchReminderKickoffLabel(m) {
+  const ms = m?.date?.toMillis?.() ?? null;
+  if (!ms) return '';
+  try {
+    return new Intl.DateTimeFormat('fr-FR', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(ms));
+  } catch (_) {
+    return '';
+  }
+}
+
+function _defaultMatchReminderTitle(m) {
+  const a = String(m?.team1 || '').trim() || '?';
+  const b = String(m?.team2 || '').trim() || '?';
+  return `⚽ ${a} – ${b}`;
+}
+
+function _defaultMatchReminderBody(m) {
+  const parts = [];
+  const comp = _matchReminderCompetitionLabel(m);
+  if (comp) parts.push(comp);
+  const kick = _matchReminderKickoffLabel(m);
+  if (kick) parts.push(kick);
+  if (parts.length === 0) {
+    return 'Tous les détails du match sont dans l’app.';
+  }
+  return `${parts.join(' · ')}. Tous les détails dans l’app.`;
+}
 
 // ── Rappels match Sedan/CSSA : uniquement depuis l’admin (pas de cron = moins de coût) ─
 exports.getMatchReminderCandidates = onCall({ cors: true }, async (request) => {
@@ -33,7 +78,7 @@ exports.getMatchReminderCandidates = onCall({ cors: true }, async (request) => {
       team1: String(m.team1 ?? ''),
       team2: String(m.team2 ?? ''),
       kickoffMs: kick,
-      suggestedTitle: _defaultMatchReminderTitle(),
+      suggestedTitle: _defaultMatchReminderTitle(m),
       suggestedBody: _defaultMatchReminderBody(m),
     });
     if (matches.length >= 20) break;
@@ -74,7 +119,7 @@ exports.sendMatchReminderManual = onCall({ cors: true }, async (request) => {
     throw new HttpsError('failed-precondition', 'Réservé aux matchs impliquant Sedan / CSSA');
   }
 
-  const finalTitle = titleOverride || _defaultMatchReminderTitle();
+  const finalTitle = titleOverride || _defaultMatchReminderTitle(m);
   const finalBody = bodyOverride || _defaultMatchReminderBody(m);
   const targetPlatform = String(payload.targetPlatform || 'all').trim().toLowerCase();
 

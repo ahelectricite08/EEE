@@ -1,7 +1,5 @@
 // Onglet « DVCR TV » : lecteur plein quand l’onglet est visible, mini-lecteur
 // quand il est caché, même lecteur au retour.
-import 'dart:io';
-
 import 'package:dvcr/features/home/presentation/screens/home_videos_page.dart';
 import 'package:flutter/foundation.dart';
 import 'package:dvcr/models/video_model.dart';
@@ -72,6 +70,7 @@ void main() {
   setUp(() {
     platform = FakeVideoPlatform.install();
     session = DvcrVideoSession(
+      embedPlayback: true,
       resolveStream: (id) async => Uri.parse('https://cdn.test/$id.mp4'),
       podcast: _SilentPodcast(),
       persistProgress: false,
@@ -79,12 +78,16 @@ void main() {
     HomeVideosTabRequests.pending.value = null;
   });
 
-  Future<void> tearDownTab(WidgetTester tester) async {
-    stderr.writeln('TEAR empty');
-    await tester.pumpWidget(const SizedBox.shrink());
-    stderr.writeln('TEAR pumped empty');
+  Future<void> tearDownTab(
+    WidgetTester tester,
+    ValueNotifier<bool> visible,
+  ) async {
+    if (visible.value) {
+      visible.value = false;
+      await _settle(tester);
+    }
     await session.close();
-    stderr.writeln('TEAR closed');
+    await tester.pumpWidget(const SizedBox.shrink());
   }
 
   testWidgets('visible → plein ; caché → mini ; retour sans recharger',
@@ -94,36 +97,31 @@ void main() {
     await _settle(tester);
 
     expect(session.mode, DvcrVideoMode.full);
+    expect(session.video, isNull);
+    expect(session.phase, DvcrVideoPhase.idle);
+    expect(session.showMini, isFalse);
+    expect(platform.created, isEmpty);
+
+    await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+    await _settle(tester);
     expect(session.video?.cleanId, 'v1');
     expect(session.phase, DvcrVideoPhase.ready);
-    expect(session.showMini, isFalse);
-    final ctrl = session.controller;
+    expect(session.controller, isNull);
+    expect(platform.created, isEmpty);
 
     visible.value = false;
     await _settle(tester);
-    stderr.writeln('ONGLET hidden mode=${session.mode}');
     expect(session.mode, DvcrVideoMode.mini);
-    stderr.writeln('ONGLET showMini=${session.showMini}');
     expect(session.showMini, isTrue);
-    stderr.writeln('ONGLET playing=${session.isPlaying}');
     expect(session.isPlaying, isTrue);
-    stderr.writeln('ONGLET same ctrl');
-    expect(session.controller, same(ctrl));
 
     visible.value = true;
-    stderr.writeln('ONGLET show again');
     await _settle(tester);
-    stderr.writeln('ONGLET shown mode=${session.mode}');
-    stderr.writeln('ONGLET expect full');
     expect(session.mode, DvcrVideoMode.full);
-    stderr.writeln('ONGLET expect ctrl ${identical(session.controller, ctrl)}');
-    expect(session.controller, same(ctrl));
-    stderr.writeln('ONGLET created ${platform.created.length} disposed ${platform.disposed.length}');
-    expect(platform.created, hasLength(1));
-    expect(platform.disposed, isEmpty);
-    stderr.writeln('ONGLET teardown');
-    await tearDownTab(tester);
-    stderr.writeln('ONGLET teardown done');
+    expect(session.video?.cleanId, 'v1');
+    expect(platform.created, isEmpty);
+
+    await tearDownTab(tester, visible);
   });
 
   testWidgets('demande « Nos vidéos » pendant que l’onglet est caché',
@@ -136,22 +134,24 @@ void main() {
 
     HomeVideosTabRequests.request('v3');
     await _settle(tester);
-    expect(session.video?.cleanId, 'v1', reason: 'rien tant que caché');
+    expect(session.video, isNull, reason: 'rien tant que caché');
 
     visible.value = true;
     await _settle(tester);
     expect(session.mode, DvcrVideoMode.full);
-    expect(session.video?.cleanId, 'v3');
+    expect(session.video, isNull);
     expect(find.text('VIDÉO V3'), findsOneWidget);
     expect(HomeVideosTabRequests.pending.value, isNull);
 
-    await tearDownTab(tester);
+    await tearDownTab(tester, visible);
   });
 
   testWidgets('✕ du mini-lecteur puis retour : pas de relance automatique',
       (tester) async {
     final visible = ValueNotifier(true);
     await tester.pumpWidget(_tab(session, visible));
+    await _settle(tester);
+    await tester.tap(find.byIcon(Icons.play_arrow_rounded));
     await _settle(tester);
     visible.value = false;
     await _settle(tester);
@@ -162,10 +162,10 @@ void main() {
     await _settle(tester);
 
     expect(session.video, isNull);
-    expect(platform.created, hasLength(1));
+    expect(platform.created, isEmpty);
     expect(find.text('VIDÉO V1'), findsOneWidget);
 
-    await tearDownTab(tester);
+    await tearDownTab(tester, visible);
   });
 
   testWidgets('demande avec l’onglet déjà visible : bascule tout de suite',
@@ -176,9 +176,10 @@ void main() {
 
     HomeVideosTabRequests.request('v2');
     await _settle(tester);
-    expect(session.video?.cleanId, 'v2');
+    expect(session.video, isNull);
+    expect(find.text('VIDÉO V2'), findsOneWidget);
     expect(session.mode, DvcrVideoMode.full);
 
-    await tearDownTab(tester);
+    await tearDownTab(tester, visible);
   });
 }

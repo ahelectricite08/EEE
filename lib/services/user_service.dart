@@ -4,7 +4,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../models/user_role.dart';
 
 export '../models/user_role.dart'
-    show UserRole, UserRoleExtension, kUserRolePriority, canManageBenevoleDesk;
+    show
+        UserRole,
+        UserRoleExtension,
+        kUserRolePriority,
+        canManageBenevoleDesk,
+        canEditHomeCalendarEvents;
 
 /// Service de gestion des utilisateurs et rôles
 class UserService {
@@ -374,6 +379,12 @@ class UserService {
   }
 
   static bool canLaunchMotmVote(Set<UserRole> roles) {
+    return roles.contains(UserRole.admin) ||
+        roles.contains(UserRole.communityManager);
+  }
+
+  /// Push manuelle depuis le profil — admin + CM (`admin.notifs`).
+  static bool canSendManualNotifsFromProfile(Set<UserRole> roles) {
     return roles.contains(UserRole.admin) ||
         roles.contains(UserRole.communityManager);
   }

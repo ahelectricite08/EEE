@@ -79,12 +79,20 @@ abstract final class MatchCompetition {
     return u.contains('SEDAN') || u.contains('CSSA');
   }
 
-  /// Prono (score, XI, duels) : équipe première seulement.
+  /// Championnat R1 (et ancien libellé « Championnat ») : toute la poule.
+  static bool isPronoChampionshipPoule(String? competition) {
+    if (isLegacyChampionnatLabel(competition)) return true;
+    return canonicalLevel(competition) == 'Régional 1';
+  }
+
+  /// Prono **score** (1N2 / score exact) — pas la compo XI.
   ///
-  /// Compétition : Régional 1, coupes, amicaux déjà ouverts — jamais la R2
-  /// ni la réserve, jamais un document `matches_r2`.
-  /// Dès qu’un club est connu ([team1] / [team2]), l’un des deux doit être
-  /// Sedan ou CSSA. Sans clubs, seul le filtre compétition s’applique.
+  /// - R1 / « Championnat » : **toute la poule** (Sedan ou non).
+  /// - Coupes / amicaux : équipe première seulement (sync Sedan-only).
+  /// - Jamais R2 / réserve / `matches_r2`.
+  ///
+  /// La compo XI reste limitée aux matchs Sedan via
+  /// [LineupPredictionService.isSedanMatch].
   static bool isPronoEligible(
     String? competition, {
     String? matchId,
@@ -94,6 +102,9 @@ abstract final class MatchCompetition {
   }) {
     if (fromR2Collection) return false;
     if (isReserveOrR2(competition, matchId: matchId)) return false;
+    // Score ouvert sur toute la poule R1 (aligné sync FFF `sedanOnly: false`).
+    if (isPronoChampionshipPoule(competition)) return true;
+    // Coupes / amicaux : Sedan / CSSA dès que les clubs sont connus.
     if (team1 == null && team2 == null) return true;
     return isFirstTeamLabel(team1) || isFirstTeamLabel(team2);
   }

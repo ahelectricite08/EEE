@@ -137,6 +137,7 @@ class SeasonPalmares {
         continue;
       }
       final key = _hdmKey(name);
+      if (key.isEmpty) continue;
       final ref = HdmMatchRef(
         matchId: doc.id,
         date: doc.match!.date,
@@ -149,9 +150,10 @@ class SeasonPalmares {
         explicitUrl: doc.hdmPlayerPhoto,
       );
       final mark = _clubMarkForHdm(doc, fallback: club);
-      final acc = hdmByKey[key];
+      final bucket = _resolvePlayerBucket(hdmByKey, key);
+      final acc = hdmByKey[bucket];
       if (acc == null) {
-        hdmByKey[key] = _HdmAcc(
+        hdmByKey[bucket] = _HdmAcc(
           displayName: name,
           matches: [ref],
           photoUrl: photo,
@@ -160,6 +162,7 @@ class SeasonPalmares {
         );
       } else {
         acc.matches.add(ref);
+        acc.displayName = _preferredPlayerLabel(acc.displayName, name);
         if ((acc.photoUrl == null || acc.photoUrl!.isEmpty) &&
             photo != null &&
             photo.isNotEmpty) {
@@ -170,6 +173,7 @@ class SeasonPalmares {
           acc.crestUrl = mark.crestUrl;
           acc.clubName = mark.clubName;
         }
+        _rekeyPlayerBucket(hdmByKey, bucket, key, acc);
       }
     }
 
@@ -347,8 +351,130 @@ class SeasonPalmares {
     return value.toStringAsFixed(1).replaceAll('.', ',');
   }
 
-  static String _hdmKey(String name) =>
-      name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+  /// Typos fréquents (OCR / saisie) trop loin pour Levenshtein ≤ 2.
+  /// Canonical = orthographe cible ; appliqué aux jetons de [_hdmKey].
+  static const Map<String, String> _playerTokenAliases = {
+    'nbadogot': 'ngabakoto',
+  };
+
+  static String _canonicalPlayerToken(String token) =>
+      _playerTokenAliases[token] ?? token;
+
+  /// Clé d’agrégation : ignore n° de maillot et l’ordre des mots.
+  /// « 28 Julien Masson » et « Masson Julien » → même clé de base.
+  static String _hdmKey(String name) {
+    final norm = normalizePlayerName(name);
+    if (norm.isEmpty) return '';
+    final parts = norm
+        .split(' ')
+        .where((e) => e.isNotEmpty)
+        .map(_canonicalPlayerToken)
+        .toList()
+      ..sort();
+    return parts.join(' ');
+  }
+
+  static Set<String> _playerTokens(String key) =>
+      key.split(' ').where((e) => e.isNotEmpty).toSet();
+
+  /// Exact, sous-ensemble de jetons, ou appariement souple (initiale / flou).
+  static bool _playerKeysCompatible(String a, String b) {
+    if (a.isEmpty || b.isEmpty) return false;
+    if (a == b) return true;
+    final ta = _playerTokens(a);
+    final tb = _playerTokens(b);
+    if (ta.isEmpty || tb.isEmpty) return false;
+    if (ta.length <= tb.length) {
+      if (ta.every(tb.contains)) return true;
+      return _softTokenCover(ta, tb);
+    }
+    if (tb.every(ta.contains)) return true;
+    return _softTokenCover(tb, ta);
+  }
+
+  /// Chaque jeton du plus petit ensemble s’apparie à un jeton distinct du plus grand.
+  static bool _softTokenCover(Set<String> needles, Set<String> haystack) {
+    final remaining = haystack.toList();
+    for (final needle in needles) {
+      final idx = remaining.indexWhere((h) => _playerTokensMatch(needle, h));
+      if (idx < 0) return false;
+      remaining.removeAt(idx);
+    }
+    return true;
+  }
+
+  /// Exact, alias, Levenshtein (noms ≥ 3), ou initiale (1 lettre ↔ prénom).
+  static bool _playerTokensMatch(String a, String b) {
+    if (a == b) return true;
+    final ca = _canonicalPlayerToken(a);
+    final cb = _canonicalPlayerToken(b);
+    if (ca == cb) return true;
+    if (lastNamesResemble(ca, cb)) return true;
+    if (a.length == 1 && b.startsWith(a)) return true;
+    if (b.length == 1 && a.startsWith(b)) return true;
+    return false;
+  }
+
+  /// Exact, sinon l’unique bucket compatible (sinon nouvelle ligne).
+  static String _resolvePlayerBucket<T>(Map<String, T> map, String key) {
+    if (map.containsKey(key)) return key;
+    final hits = <String>[
+      for (final k in map.keys)
+        if (_playerKeysCompatible(key, k)) k,
+    ];
+    if (hits.length == 1) return hits.first;
+    return key;
+  }
+
+  static String _richerPlayerKey(String a, String b) {
+    final na = _playerTokens(a);
+    final nb = _playerTokens(b);
+    if (nb.length != na.length) {
+      return nb.length > na.length ? b : a;
+    }
+    final la = na.fold<int>(0, (s, p) => s + p.length);
+    final lb = nb.fold<int>(0, (s, p) => s + p.length);
+    if (lb > la) return b;
+    return a;
+  }
+
+  static void _rekeyPlayerBucket<T>(
+    Map<String, T> map,
+    String currentKey,
+    String incomingKey,
+    T acc,
+  ) {
+    final richer = _richerPlayerKey(currentKey, incomingKey);
+    if (richer == currentKey) return;
+    map.remove(currentKey);
+    map[richer] = acc;
+  }
+
+  /// Préfère n° de maillot, sinon le libellé le plus complet (prénom > initiale).
+  static String _preferredPlayerLabel(String current, String candidate) {
+    final a = current.trim();
+    final b = candidate.trim();
+    if (b.isEmpty) return a;
+    if (a.isEmpty) return b;
+    final aNum = _hasLeadingJerseyNumber(a);
+    final bNum = _hasLeadingJerseyNumber(b);
+    if (bNum && !aNum) return b;
+    if (aNum && !bNum) return a;
+    final aScore = _labelCompleteness(a);
+    final bScore = _labelCompleteness(b);
+    if (bScore > aScore) return b;
+    return a;
+  }
+
+  /// Plus de jetons, puis longueur totale (Yeni > Y, Douada > D).
+  static int _labelCompleteness(String name) {
+    final parts = _playerTokens(_hdmKey(name));
+    final charLen = parts.fold<int>(0, (sum, p) => sum + p.length);
+    return parts.length * 1000 + charLen;
+  }
+
+  static bool _hasLeadingJerseyNumber(String name) =>
+      RegExp(r'^\d+\s*[-.]?\s*\S').hasMatch(name.trim());
 
   static String? _assistName(Map<String, dynamic> e) {
     for (final key in const [
@@ -375,16 +501,20 @@ class SeasonPalmares {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
     final key = _hdmKey(trimmed);
-    final acc = map[key];
+    if (key.isEmpty) return;
+    final bucket = _resolvePlayerBucket(map, key);
+    final acc = map[bucket];
     if (acc == null) {
-      map[key] = _StatAcc(displayName: trimmed, count: n, photoUrl: photoUrl);
+      map[bucket] = _StatAcc(displayName: trimmed, count: n, photoUrl: photoUrl);
     } else {
       acc.count += n;
+      acc.displayName = _preferredPlayerLabel(acc.displayName, trimmed);
       if ((acc.photoUrl == null || acc.photoUrl!.isEmpty) &&
           photoUrl != null &&
           photoUrl.isNotEmpty) {
         acc.photoUrl = photoUrl;
       }
+      _rekeyPlayerBucket(map, bucket, key, acc);
     }
   }
 
@@ -841,7 +971,7 @@ class _HdmAcc {
     this.clubName,
   });
 
-  final String displayName;
+  String displayName;
   final List<HdmMatchRef> matches;
   String? photoUrl;
   String? crestUrl;
@@ -851,7 +981,7 @@ class _HdmAcc {
 class _StatAcc {
   _StatAcc({required this.displayName, required this.count, this.photoUrl});
 
-  final String displayName;
+  String displayName;
   int count;
   String? photoUrl;
 }

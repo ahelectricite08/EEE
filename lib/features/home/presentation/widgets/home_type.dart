@@ -48,10 +48,10 @@ abstract final class HomeType {
         color: HomeTheme.text,
       );
 
+  // Pas de BlackItalic embarqué (allowRuntimeFetching=false) → Black upright.
   static TextStyle get masthead => GoogleFonts.barlowCondensed(
         fontSize: 52,
         fontWeight: FontWeight.w900,
-        fontStyle: FontStyle.italic,
         height: 0.86,
         letterSpacing: -0.8,
         color: HomeTheme.heroText,

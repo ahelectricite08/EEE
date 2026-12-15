@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 
 import '../../../../models/match_model.dart';
 import '../../admin_controller.dart';
@@ -304,12 +305,27 @@ class MatchAdminListTile extends StatelessWidget {
       final d = docSnap.data() as Map<String, dynamic>;
       final t1 = _fieldStr(d, 'team1');
       final t2 = _fieldStr(d, 'team2');
+      final compRaw = _fieldStr(d, 'competition');
+      final comp = (compRaw.isEmpty || compRaw.toLowerCase() == 'championnat')
+          ? 'Régional 1'
+          : compRaw;
+      final dateRaw = d['date'];
+      final kickoff = dateRaw is Timestamp ? dateRaw.toDate() : null;
+      final kickLabel = kickoff == null
+          ? null
+          : DateFormat("EEE d MMM · HH:mm", 'fr_FR').format(kickoff);
+      final bodyParts = <String>[
+        if (comp.isNotEmpty) comp,
+        if (kickLabel != null) kickLabel,
+      ];
       AdminController.of(context).openNotif(
         AdminNotifDraft(
           intent: 'reminder',
           matchId: docSnap.id,
-          title: '⚽ Match Sedan',
-          body: '$t1 vs $t2 — même rendez-vous que sur l’accueil.',
+          title: '⚽ $t1 – $t2',
+          body: bodyParts.isEmpty
+              ? 'Tous les détails du match sont dans l’app.'
+              : '${bodyParts.join(' · ')}. Tous les détails dans l’app.',
         ),
       );
     } else if (v == 'replay') {

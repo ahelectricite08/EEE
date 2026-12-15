@@ -53,8 +53,9 @@ class CalendarV2Hooks {
   /// Onglet Classement (tableau FFF existant). [r2] = onglet R2 actif.
   final Widget Function(BuildContext context, bool r2) classement;
 
-  /// Onglet Récap (notes + Hommes du match).
-  final WidgetBuilder recap;
+  /// Onglet Récap (notes + Hommes du match). [tab] = catégorie calendrier
+  /// (`CalendarCat.r1` / `r2` / `coupe` / …) pour caler le périmètre.
+  final Widget Function(BuildContext context, String tab) recap;
 
   /// Tirer pour rafraîchir (synchro FFF douce).
   final Future<void> Function()? onRefresh;

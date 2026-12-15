@@ -1,6 +1,9 @@
 import 'package:dvcr/features/home/domain/home_calendar_event.dart';
+import 'package:dvcr/features/home/presentation/widgets/home_palette.dart';
 import 'package:dvcr/models/match_model.dart';
+import 'package:dvcr/screens/calendar/theme/calendar_theme.dart';
 import 'package:dvcr/screens/calendar/v2/calendar_v2_logic.dart';
+import 'package:dvcr/screens/calendar/v2/calendar_v2_style.dart';
 import 'package:dvcr/services/live_state_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -25,6 +28,78 @@ void main() {
       expect(parisDay(summer), DateTime.utc(2026, 7, 1));
       expect(calendarHourShort(DateTime.utc(2026, 8, 22, 16)), '18h');
       expect(calendarHourShort(DateTime.utc(2026, 12, 19, 17, 30)), '18h30');
+    });
+
+    test('calendarDayToneMarks : favori + autre R1 = deux tons', () {
+      final favEntry = CalendarEntry.match(
+        fixtureMatch(
+          's',
+          'CS Sedan Ardennes',
+          'Thaon',
+          DateTime.utc(2026, 12, 20, 13, 30),
+        ),
+        category: CalendarCat.r1,
+      );
+      final other = CalendarEntry.match(
+        fixtureMatch(
+          'o',
+          'Metz C',
+          'Amnéville',
+          DateTime.utc(2026, 12, 20, 14),
+        ),
+        category: CalendarCat.r1,
+      );
+      final marks = calendarDayToneMarks([other, favEntry]);
+      expect(marks.map((e) => e.id), ['m:s', 'm:o']);
+      expect(
+        calendarMatchMarkColor(
+          isCup: false,
+          isFavorite: true,
+          fallback: CalendarV2Palette.r1,
+        ),
+        CalendarTheme.green,
+      );
+      expect(
+        calendarMatchMarkColor(
+          isCup: false,
+          isFavorite: false,
+          fallback: CalendarV2Palette.r1,
+        ),
+        CalendarV2Palette.otherTeam,
+      );
+      expect(
+        calendarMatchMarkColor(
+          isCup: true,
+          isFavorite: true,
+          fallback: CalendarV2Palette.r1,
+        ),
+        homeCupBlue,
+      );
+      expect(CalendarV2Palette.coupeMark, homeCupBlue);
+    });
+
+    test('calendarDayHourSummary : une heure +N', () {
+      final a = CalendarEntry.match(
+        fixtureMatch(
+          'a',
+          'A',
+          'B',
+          DateTime.utc(2026, 12, 20, 13, 30),
+        ),
+        category: CalendarCat.r1,
+      );
+      final b = CalendarEntry.match(
+        fixtureMatch(
+          'b',
+          'C',
+          'D',
+          DateTime.utc(2026, 12, 20, 15),
+        ),
+        category: CalendarCat.r1,
+      );
+      expect(calendarDayHourSummary([a]), '14h30');
+      expect(calendarDayHourSummary([a, b]), '14h30 +1');
+      expect(calendarDayHourSummary([a, b, b]), '14h30 +2');
     });
   });
 
@@ -369,7 +444,7 @@ void main() {
       expect(a.compo, isTrue);
     });
 
-    test('autre club R1 : pas de prono, équipe première seulement', () {
+    test('autre club R1 : prono score oui, rappel/compo non', () {
       final m = fixtureMatch(
         'o',
         'Hettange GDE FC',
@@ -378,8 +453,8 @@ void main() {
       );
       final a = calendarMatchActions(m, now: fixtureNow);
       expect(a.reminder, isFalse);
-      expect(a.pronoEligible, isFalse);
-      expect(a.pronoCanStart, isFalse);
+      expect(a.pronoEligible, isTrue);
+      expect(a.pronoCanStart, isTrue);
       expect(a.compo, isFalse);
     });
 

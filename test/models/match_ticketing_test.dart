@@ -80,4 +80,32 @@ void main() {
       isFalse,
     );
   });
+
+  test('discreetHomeUri : Sedan domicile R1 → URL CSSA même sans switch admin',
+      () {
+    final off = MatchTicketing.defaults;
+    expect(
+      off.discreetHomeUri(sedanIsHome: true, isR1Championship: true)?.toString(),
+      MatchTicketing.defaultSedanHomeUrl,
+    );
+    expect(
+      off.discreetHomeUri(sedanIsHome: true, isR1Championship: false),
+      isNull,
+    );
+    expect(
+      off.discreetHomeUri(sedanIsHome: false, isR1Championship: true),
+      isNull,
+    );
+  });
+
+  test('discreetHomeUri : switch admin ON → URL custom', () {
+    final on = MatchTicketing.fromMap({
+      'enabled': true,
+      'url': 'https://billets.example/match',
+    });
+    expect(
+      on.discreetHomeUri(sedanIsHome: true, isR1Championship: true)?.toString(),
+      'https://billets.example/match',
+    );
+  });
 }

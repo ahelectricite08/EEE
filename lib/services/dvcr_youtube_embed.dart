@@ -78,7 +78,7 @@ class DvcrYoutubeEmbed extends ChangeNotifier {
 
   /// Charge [videoId] dans le lecteur déjà ouvert, ou le prépare.
   /// Sous `flutter test`, mémorise l’id sans créer de WebView.
-  void load(String videoId, {bool autoPlay = true}) {
+  void load(String videoId, {bool autoPlay = false}) {
     final id = videoId.trim();
     if (id.isEmpty) return;
     if (!dvcrUseYoutubeIframe) {

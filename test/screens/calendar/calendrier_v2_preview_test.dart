@@ -142,7 +142,7 @@ CalendarV2Hooks _hooks() => CalendarV2Hooks(
         leagueLabel: 'Régional 1 · Grand Est',
         favoriteTeam: sedan,
       ),
-      recap: (_) => MatchesRecapPreviewBody(
+      recap: (_, __) => MatchesRecapPreviewBody(
         palmares: fakeRecapPalmaresR1(),
         scope: SeasonRecapScope.r1,
       ),

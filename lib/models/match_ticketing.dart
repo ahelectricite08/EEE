@@ -3,6 +3,9 @@
 class MatchTicketing {
   static const String firestoreDocId = 'match_ticketing';
 
+  /// Billetterie CSSA (Sedan domicile R1) si aucune URL admin n’est active.
+  static const String defaultSedanHomeUrl = 'https://cs-sedan.fr/billetterie';
+
   final bool enabled;
   final String url;
 
@@ -23,6 +26,17 @@ class MatchTicketing {
   /// Accueil : config OK **et** CSSA / Sedan à domicile (`isSedanTeam(team1)`).
   bool visibleOnHome({required bool sedanIsHome}) =>
       showOnHome && sedanIsHome;
+
+  /// Lien discret Accueil : Sedan domicile + championnat R1 uniquement.
+  /// URL admin si le switch est ON, sinon [defaultSedanHomeUrl].
+  Uri? discreetHomeUri({
+    required bool sedanIsHome,
+    required bool isR1Championship,
+  }) {
+    if (!sedanIsHome || !isR1Championship) return null;
+    if (showOnHome) return launchUri;
+    return Uri.tryParse(defaultSedanHomeUrl);
+  }
 
   Uri? get launchUri {
     if (!showOnHome) return null;

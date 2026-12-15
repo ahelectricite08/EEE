@@ -55,8 +55,8 @@ class TribuneSalonSkin {
     }
     if (has(['coupe'])) {
       return TribuneSalonSkin(
-        color: dvcrCompetitionColor(HomeCompetitionTone.cup),
-        ink: const Color(0xFF9E1B32),
+        color: homeCupBlue,
+        ink: homeCupBlue,
         icon: Icons.emoji_events_rounded,
         label: label,
         style: _barlow(18, FontWeight.w700, 2),
@@ -84,8 +84,8 @@ class TribuneSalonSkin {
     }
     if (has(['mercato', 'transfert'])) {
       return TribuneSalonSkin(
-        color: const Color(0xFF2F5D8A),
-        ink: const Color(0xFF2F5D8A),
+        color: homeMercatoAmber,
+        ink: homeMercatoAmber,
         icon: Icons.swap_horiz_rounded,
         label: label,
         style: GoogleFonts.inter(

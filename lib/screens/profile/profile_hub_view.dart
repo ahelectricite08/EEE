@@ -78,10 +78,10 @@ class ProfileHubView extends StatelessWidget {
     this.onFavoriteTeam,
     this.favoriteExtra,
     this.onAdhesion,
-    this.onHelp,
     this.staffTitle,
     this.adminSubtitle = '',
     this.onAdmin,
+    this.onSendNotif,
     this.benevoleSubtitle = '',
     this.onBenevole,
     this.benevoleDeskSubtitle = '',
@@ -111,10 +111,11 @@ class ProfileHubView extends StatelessWidget {
   final VoidCallback? onFavoriteTeam;
   final Widget? favoriteExtra;
   final VoidCallback? onAdhesion;
-  final VoidCallback? onHelp;
   final String? staffTitle;
   final String adminSubtitle;
   final VoidCallback? onAdmin;
+  /// Push manuelle match / événement (admin + CM).
+  final VoidCallback? onSendNotif;
   final String benevoleSubtitle;
   final VoidCallback? onBenevole;
   final String benevoleDeskSubtitle;
@@ -247,17 +248,6 @@ class ProfileHubView extends StatelessWidget {
                                 ),
                               ],
                             ),
-                            _section(
-                              'Aide',
-                              [
-                                ProfileHubLink(
-                                  icon: Icons.school_outlined,
-                                  title: 'Revoir le tuto',
-                                  subtitle: 'La présentation de l’appli.',
-                                  onTap: onHelp,
-                                ),
-                              ],
-                            ),
                             if (_staffLinks.isNotEmpty || staffExtra != null)
                               _section(
                                 staffTitle ?? 'Admin',
@@ -303,6 +293,13 @@ class ProfileHubView extends StatelessWidget {
           title: 'Back-office',
           subtitle: adminSubtitle,
           onTap: onAdmin,
+        ),
+      if (onSendNotif != null)
+        ProfileHubLink(
+          icon: Icons.campaign_rounded,
+          title: 'Envoyer une notification',
+          subtitle: 'Match ou événement — sans ouvrir l’admin.',
+          onTap: onSendNotif,
         ),
       if (onBenevole != null)
         ProfileHubLink(

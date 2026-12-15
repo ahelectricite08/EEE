@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../features/home/domain/home_calendar_event.dart';
+import '../../../features/home/presentation/widgets/home_palette.dart';
 import '../../../widgets/dvcr_wordmark_tab.dart';
 import '../theme/calendar_theme.dart';
 import 'calendar_v2_logic.dart';
@@ -11,10 +12,26 @@ import 'calendar_v2_logic.dart';
 abstract final class CalendarV2Palette {
   static const Color r1 = CalendarTheme.green;
   static const Color r2 = CalendarTheme.goldDeep;
-  static const Color coupe = Color(0xFF8E1B32);
+  /// Onglet / filet Coupes — même bleu que les bâtons (`homeCupBlue`).
+  static const Color coupe = homeCupBlue;
+  /// Coupe sur le bâton mois — partagé avec Accueil.
+  static const Color coupeMark = homeCupBlue;
   static const Color amical = Color(0xFF5E6662);
   static const Color autre = CalendarTheme.ink;
   static const Color live = CalendarTheme.red;
+  /// Matchs hors équipe suivie (bâton mois).
+  static const Color otherTeam = CalendarTheme.red;
+}
+
+/// Bâton d’une case mois : favori vert, autres rouge, coupe bleu foncé.
+Color calendarMatchMarkColor({
+  required bool isCup,
+  required bool isFavorite,
+  required Color fallback,
+}) {
+  if (isCup) return CalendarV2Palette.coupeMark;
+  if (isFavorite) return CalendarTheme.green;
+  return CalendarV2Palette.otherTeam;
 }
 
 Color calendarCategoryColor(String key, List<CalendarCategory> categories) {
@@ -32,9 +49,7 @@ Color calendarCategoryColor(String key, List<CalendarCategory> categories) {
     case CalendarCat.autre:
       return CalendarV2Palette.autre;
     case CalendarCat.coupe:
-      for (final c in categories) {
-        if (c.key == CalendarCat.coupe) return Color(c.argb);
-      }
+      // Toujours bleu coupe — ignore une ancienne couleur admin rouge/bleu ambiguë.
       return CalendarV2Palette.coupe;
   }
   return Color(calendarCategoryFor(key, categories).argb);

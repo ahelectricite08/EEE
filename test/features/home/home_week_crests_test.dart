@@ -122,6 +122,14 @@ void main() {
       _sedanFriEarly,
     );
     expect(homeWeekCrestMatch(const []), isNull);
+    // Équipe suivie ≠ Sedan : priorité au favori du profil.
+    expect(
+      homeWeekCrestMatch(
+        [_sedanSat, _otherSat],
+        favoriteTeam: 'FC Saint-Dizier',
+      ),
+      _otherSat,
+    );
   });
 
   for (final width in [320.0, 360.0, 412.0]) {
@@ -163,26 +171,30 @@ void main() {
       expect(tester.takeException(), isNull);
       // Lun, mer, ven (1er Sedan), sam, dim : 2 écussons. Mar sans Sedan : 0.
       expect(find.byType(DvcrClubCrest), findsNWidgets(10));
+      // Légende : nom d’équipe (CSSA), Régional 1, pas « Favori » / « Autre ».
+      expect(find.text('CSSA'), findsWidgets);
+      expect(find.text('Régional 1'), findsOneWidget);
+      expect(find.text('Favori'), findsNothing);
+      expect(find.text('Autre'), findsNothing);
       expect(find.text('DIRECT'), findsOneWidget);
       expect(find.text('1-2'), findsOneWidget);
+      // Sam : favori+autre → une seule heure (1er chrono), pas 15:00+18:30.
       expect(find.text('15:00'), findsOneWidget);
-      expect(find.text('18:30'), findsOneWidget);
-      expect(find.text('16:00'), findsOneWidget);
-      // Vendredi : Sedan + 3 autres → écussons du premier Sedan, pas les autres heures.
-      expect(find.text('+3'), findsOneWidget);
+      expect(find.text('18:30'), findsNothing);
+      // Ven : deux tons → heure du 1er chrono seule, pas de +N.
+      expect(find.text('12:30'), findsOneWidget);
+      expect(find.text('16:00'), findsNothing);
       expect(find.text('17:00'), findsNothing);
-      expect(find.text('12:30'), findsNothing);
       expect(find.text('13:30'), findsNothing);
-      expect(find.text('14:30'), findsOneWidget);
-      expect(find.text('10:30'), findsOneWidget);
-      // Colonne du dimanche + légende.
+      // Dim : émission 10:30 (chrono) + Sedan → une heure +1, pas 14:30 répété.
+      expect(find.text('14:30'), findsNothing);
+      expect(find.text('10:30 +1'), findsOneWidget);
       expect(find.text('DVCR FC'), findsNWidgets(2));
       expect(find.text('ÉMISSION'), findsOneWidget);
       expect(find.text('21:00'), findsOneWidget);
-      // Mardi : 4 matchs sans Sedan → 2 heures + « +2 », pas d’écussons.
-      expect(find.text('08:00'), findsOneWidget);
-      expect(find.text('09:00'), findsOneWidget);
-      expect(find.text('+2'), findsOneWidget);
+      // Mar : un ton, 4 matchs → une heure +3, pas 08:00 09:00…
+      expect(find.text('08:00 +3'), findsOneWidget);
+      expect(find.text('09:00'), findsNothing);
       expect(find.text('11:15'), findsNothing);
       expect(find.text('11:45'), findsNothing);
     });

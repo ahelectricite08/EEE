@@ -16,10 +16,23 @@ class DvcrPipSpot {
 
 /// Lecteur flottant façon PiP : vignette 16:9 + colonne de commandes,
 /// au-dessus de la barre de navigation. Glisser pour le déplacer ; il se cale
-/// à gauche ou à droite. À placer directement dans le [Stack] de la coque.
+/// à gauche ou à droite.
+///
+/// À monter dans le [Stack] du `MaterialApp.builder` (au-dessus du Navigator),
+/// pas seulement dans la coque à onglets — sinon un salon / toute route
+/// poussée sur le navigateur racine recouvre le PiP alors que l’audio continue.
 class DvcrPipDock extends StatefulWidget {
   static final ValueNotifier<DvcrPipSpot> spot =
       ValueNotifier(const DvcrPipSpot());
+
+  /// Marge basse publiée par [MainNavigation] (barre flottante visible ou non).
+  static final ValueNotifier<double> shellNavClearance =
+      ValueNotifier<double>(88);
+
+  /// true = un overlay coque (ex. recherche globale) doit peindre au-dessus
+  /// du PiP ; le lecteur reste monté (audio) mais n’est plus visible / cliquable.
+  static final ValueNotifier<bool> shellSuppressFloating =
+      ValueNotifier<bool>(false);
 
   final bool visible;
   final Widget child;

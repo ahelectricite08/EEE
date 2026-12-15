@@ -16,15 +16,28 @@ Future<void> _launchHomeExternal(String raw) async {
   } catch (_) {}
 }
 
+void _openHomeBilletterie(BuildContext context, Uri uri) {
+  Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => InAppWebScreen(title: 'Billetterie', uri: uri),
+    ),
+  );
+}
+
 /// « À l’affiche » : une seule carte (direct ou prochain match Sedan) en tête.
 /// Pendant un direct, c’est le **seul** endroit avec score, minute et faits de jeu.
 class _HomeAfficheSection extends StatefulWidget {
   final VoidCallback onShowStats;
   final void Function(int initialTab) onOpenLiveMatch;
 
+  /// Admin / CM : crayon pour corriger date / heure (match ou événement).
+  final bool canManage;
+
   const _HomeAfficheSection({
     required this.onShowStats,
     required this.onOpenLiveMatch,
+    this.canManage = false,
   });
 
   @override
@@ -115,6 +128,26 @@ class _HomeAfficheSectionState extends State<_HomeAfficheSection> {
                 }
                 final match = state.match;
                 final event = state.event;
+                final canEditMatch = match != null &&
+                    match.id.trim().isNotEmpty &&
+                    match.id != homeLiveHubSyntheticId;
+                final onEdit = widget.canManage &&
+                        (event != null || canEditMatch)
+                    ? () => _editHomeAffiche(
+                          context,
+                          match: match,
+                          event: event,
+                        )
+                    : null;
+                final billetterieUri = match == null || state.isLive
+                    ? null
+                    : MatchTicketingService.instance.lastKnown.discreetHomeUri(
+                        sedanIsHome: isSedanTeam(match.team1),
+                        isR1Championship:
+                            MatchCompetition.isPronoChampionshipPoule(
+                          match.competition,
+                        ),
+                      );
                 return Padding(
                   padding: const EdgeInsets.fromLTRB(
                     HomeTheme.gutter,
@@ -122,28 +155,25 @@ class _HomeAfficheSectionState extends State<_HomeAfficheSection> {
                     HomeTheme.gutter,
                     0,
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      HomeScaleOnPress(
-                        child: HomeAfficheCard(
-                          state: state,
-                          liveActions: _liveActions(state),
-                          onAvantMatchTap: _openDvcrYoutubeChannel,
-                          onTap: () => event != null
-                              ? _showHomeCalendarEventSheet(context, event)
-                              : _showHomeAfficheSheet(
-                                  context,
-                                  state,
-                                  hub: hub,
-                                  onShowStats: widget.onShowStats,
-                                  onOpenLiveMatch: widget.onOpenLiveMatch,
-                                ),
-                        ),
-                      ),
-                      if (!state.isLive && match != null)
-                        _HomeFeaturedTicketCta(match: match),
-                    ],
+                  child: HomeScaleOnPress(
+                    child: HomeAfficheCard(
+                      state: state,
+                      liveActions: _liveActions(state),
+                      onAvantMatchTap: _openDvcrYoutubeChannel,
+                      onBilletterieTap: billetterieUri == null
+                          ? null
+                          : () => _openHomeBilletterie(context, billetterieUri),
+                      onEdit: onEdit,
+                      onTap: () => event != null
+                          ? _showHomeCalendarEventSheet(context, event)
+                          : _showHomeAfficheSheet(
+                              context,
+                              state,
+                              hub: hub,
+                              onShowStats: widget.onShowStats,
+                              onOpenLiveMatch: widget.onOpenLiveMatch,
+                            ),
+                    ),
                   ),
                 );
               },
@@ -199,6 +229,60 @@ class _HomeLiveRadioChip extends StatelessWidget {
                 },
         );
       },
+    );
+  }
+}
+
+/// Admin / CM : événement → [showCalendarEventEditor] ; match → fiche admin
+/// ([MatchEditorScreen], date / heure incluses).
+Future<void> _editHomeAffiche(
+  BuildContext context, {
+  MatchModel? match,
+  CalendarEvent? event,
+}) async {
+  if (event != null) {
+    final saved = await showCalendarEventEditor(context, event: event);
+    if (saved == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Événement enregistré.')),
+      );
+    }
+    return;
+  }
+  if (match == null) return;
+  final id = match.id.trim();
+  if (id.isEmpty || id == homeLiveHubSyntheticId) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Lie ce direct à un match du calendrier pour l’éditer.',
+        ),
+      ),
+    );
+    return;
+  }
+  try {
+    final snap = await FirebaseFirestore.instance
+        .collection('matches')
+        .doc(id)
+        .get();
+    if (!context.mounted) return;
+    if (!snap.exists) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Match introuvable')),
+      );
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => MatchEditorScreen(doc: snap),
+      ),
+    );
+  } catch (e) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Impossible d’ouvrir l’éditeur : $e')),
     );
   }
 }
@@ -339,6 +423,14 @@ List<HomeSheetAction> _homeMatchSheetActions(
       ? homeAvantMatchFor(HomeAfficheState.next(match: match), now: now)
       : null;
   final replayId = match.replayVideoId?.trim() ?? '';
+  final ticketing = MatchTicketingService.instance.lastKnown;
+  final billetterieUri = upcoming
+      ? ticketing.discreetHomeUri(
+          sedanIsHome: isSedanTeam(match.team1),
+          isR1Championship:
+              MatchCompetition.isPronoChampionshipPoule(match.competition),
+        )
+      : null;
   return [
     if (reminder != null)
       HomeSheetAction(
@@ -360,6 +452,15 @@ List<HomeSheetAction> _homeMatchSheetActions(
         subtitle: avantMatch.subtitle,
         primary: avantMatch.onAir,
         onTap: _openDvcrYoutubeChannel,
+      ),
+    if (billetterieUri != null)
+      HomeSheetAction(
+        icon: Icons.confirmation_number_outlined,
+        title: 'Billetterie',
+        subtitle: 'Réserver sur cs-sedan.fr',
+        onTap: () => closeThen(
+          () => _openHomeBilletterie(context, billetterieUri),
+        ),
       ),
     ...liveExtras,
     if (phase == HomeMatchPhase.result && replayId.isNotEmpty)
@@ -595,7 +696,10 @@ Future<void> _toggleHomeMatchReminder(
 /// balayage — pas de listener. Les événements hors match viennent d’une seule
 /// lecture couvrant toute la plage ([CalendarEventsService]).
 class _HomeWeekSection extends StatefulWidget {
-  const _HomeWeekSection();
+  /// Admin / CM : crayon pour gérer émissions, DVCR FC, etc.
+  final bool canManageEvents;
+
+  const _HomeWeekSection({this.canManageEvents = false});
 
   @override
   State<_HomeWeekSection> createState() => _HomeWeekSectionState();
@@ -686,6 +790,7 @@ class _HomeWeekSectionState extends State<_HomeWeekSection> {
 
   void _openDay(HomeWeekDay day) {
     final cats = CalendarEventsService.instance.categories;
+    final fav = UserPreferencesService.instance.favoriteTeam;
     showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
@@ -706,10 +811,16 @@ class _HomeWeekSectionState extends State<_HomeWeekSection> {
             categories: cats,
             now: now,
             liveHub: hub,
+            favoriteTeam: fav,
             cardData: (entry) {
               final m = entry.match;
               if (m == null) {
-                return homeSheetCardData(entry, now: now, categories: cats);
+                return homeSheetCardData(
+                  entry,
+                  now: now,
+                  categories: cats,
+                  favoriteTeam: fav,
+                );
               }
               final live = homeMatchBroadcastLive(m, hub);
               final s = _homeStateForMatch(m, hub, now);
@@ -722,6 +833,7 @@ class _HomeWeekSectionState extends State<_HomeWeekSection> {
                 hub: hub,
                 phase: live ? HomeMatchPhase.live : null,
                 minuteLabel: live ? s.minuteLabel : null,
+                favoriteTeam: fav,
               );
             },
             detailBuilder: (detailCtx, entry) {
@@ -811,7 +923,7 @@ class _HomeWeekSectionState extends State<_HomeWeekSection> {
             ? 'Rien $favoriteLabel cette semaine.'
             : 'Rien au programme cette semaine.';
 
-        final week = HomeWeekStrip(
+        return HomeWeekStrip(
           weekOffset: _offset,
           monday: homeWeekMondayAt(now, _offset),
           controller: _pager,
@@ -824,6 +936,7 @@ class _HomeWeekSectionState extends State<_HomeWeekSection> {
             pool.isEmpty ? '' : pool.first.id,
             pool.isEmpty ? '' : pool.last.id,
             _filter,
+            fav,
             hub.isMatchLive,
             hub.liveMatchId,
           ),
@@ -835,6 +948,10 @@ class _HomeWeekSectionState extends State<_HomeWeekSection> {
           onDayTap: _openDay,
           onBackToToday: _offset == 0 ? null : _backToToday,
           favoriteLabel: favoriteLabel,
+          favoriteTeam: fav,
+          onManageEvents: widget.canManageEvents
+              ? () => showCalendarEventsManageSheet(context)
+              : null,
           emptyLabelFor: (days) {
             if (days.any((d) => !d.isEmpty)) return emptyFallback;
             return homeWeekEmptyLabel(
@@ -843,24 +960,6 @@ class _HomeWeekSectionState extends State<_HomeWeekSection> {
               fallback: emptyFallback,
             );
           },
-        );
-        final showSeason = _filter == HomeWeekFilter.favoris && !kIsWeb;
-        if (!showSeason) return week;
-        final saved = fav?.trim();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            week,
-            const SizedBox(height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: HomeTheme.gutter),
-              child: SeasonCalendarSyncButton(
-                team: (saved == null || saved.isEmpty) ? null : saved,
-                accent: HomeTheme.green,
-                surface: HomeTheme.surface,
-              ),
-            ),
-          ],
         );
       },
     );

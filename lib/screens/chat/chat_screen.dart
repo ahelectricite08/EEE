@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
+import '../../app/dvcr_orientation.dart';
 import '../../models/user_role.dart';
 import '../../features/community/data/tribune_repository.dart';
 import '../../features/community/domain/tribune_hub.dart';
@@ -509,7 +510,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     TribuneRepository.instance.noteOpenRoom(_salonId);
     unawaited(TribuneRepository.markSeen(_salonId));
-    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    lockUprightPortrait();
     _ctrl.addListener(_onTypingChanged);
     _authSub = FirebaseAuth.instance.authStateChanges().listen(_loadUser);
     _ensureDefaultSalon();
@@ -540,7 +541,7 @@ class _ChatScreenState extends State<ChatScreen> {
         'lastSeen': FieldValue.serverTimestamp()
       }).catchError((_) {});
     }
-    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    lockUprightPortrait();
     _authSub?.cancel();
     _userDocSub?.cancel();
     _badgesSub?.cancel();

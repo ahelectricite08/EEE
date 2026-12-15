@@ -10,8 +10,7 @@ import 'package:dvcr/widgets/dvcr_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Teinte d’une compétition — même palette que la légende du bandeau semaine
-/// (R1 vert, R2 or, Coupe bordeaux).
+/// Teinte d’une compétition (R1 vert, R2 or, Coupe bleu foncé).
 Color dvcrCompetitionColor(HomeCompetitionTone tone) {
   switch (tone) {
     case HomeCompetitionTone.r1:
@@ -19,9 +18,21 @@ Color dvcrCompetitionColor(HomeCompetitionTone tone) {
     case HomeCompetitionTone.r2:
       return homeGold;
     case HomeCompetitionTone.cup:
-      return homeRed;
+      return homeCupBlue;
     case HomeCompetitionTone.other:
       return homeMutedText;
+  }
+}
+
+/// Bande / pastille alignée sur les bâtons du semainier.
+Color dvcrWeekMarkerColor(HomeWeekMarkerTone tone) {
+  switch (tone) {
+    case HomeWeekMarkerTone.favorite:
+      return homeGreen;
+    case HomeWeekMarkerTone.other:
+      return homeRed;
+    case HomeWeekMarkerTone.cup:
+      return homeCupBlue;
   }
 }
 
@@ -109,9 +120,12 @@ class DvcrMatchCardData {
     int? scoreHome,
     int? scoreAway,
     String? minuteLabel,
+    /// Équipe suivie : bande verte / rouge R1 / bleu coupe (semainier).
+    String? favoriteTeam,
   }) {
     final p = phase ?? homeMatchPhase(m, now: now, hub: hub);
     final tone = homeCompetitionTone(m);
+    final marker = homeWeekMarkerTone(m, favoriteTeam: favoriteTeam);
     final competition = m.competition.trim();
     final s1 = scoreHome ?? m.score1;
     final s2 = scoreAway ?? m.score2;
@@ -122,7 +136,7 @@ class DvcrMatchCardData {
           : MatchCompetition.displayLabel(competition),
       categoryColor: competition.isEmpty && p == HomeMatchPhase.live
           ? homeRed
-          : dvcrCompetitionColor(tone),
+          : dvcrWeekMarkerColor(marker),
       categoryIcon: _competitionIcon(tone),
       dateLabel: homeAfficheDateLabel(p == HomeMatchPhase.live ? now : m.date),
       kicker: switch (p) {

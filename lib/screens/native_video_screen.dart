@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../services/dvcr_share_service.dart';
 import 'package:video_player/video_player.dart';
@@ -10,6 +9,7 @@ import 'package:chewie/chewie.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../app/dvcr_orientation.dart';
 import '../models/media_resume.dart';
 import '../models/video_model.dart';
 import '../services/dvcr_video_session.dart';
@@ -99,7 +99,8 @@ class _NativeVideoScreenState extends State<NativeVideoScreen>
           bufferedColor: Colors.white24,
           backgroundColor: Colors.white12,
         ),
-        deviceOrientationsAfterFullScreen: [DeviceOrientation.portraitUp],
+        deviceOrientationsOnEnterFullScreen: kUprightPortraitOrientations,
+        deviceOrientationsAfterFullScreen: kUprightPortraitOrientations,
       );
 
       if (mounted) setState(() => _loading = false);

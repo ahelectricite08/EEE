@@ -5,7 +5,6 @@ import 'package:dvcr/features/auth/domain/entities/auth_user.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../screens/tutorial/tutorial_screen.dart';
 import '../../../../services/referral_service.dart';
 import '../auth_providers.dart';
 import '../widgets/auth_canvas.dart';
@@ -87,7 +86,6 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             // Silent — do not block registration
           }
         }
-        await markTutorialDone();
         if (!mounted) return;
         widget.onRegistered?.call();
         if (widget.onRegistered == null) {

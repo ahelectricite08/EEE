@@ -14,4 +14,39 @@ void main() {
       isFalse,
     );
   });
+
+  test('R1 score : toute la poule ; coupes : Sedan seulement', () {
+    expect(
+      MatchCompetition.isPronoEligible(
+        'Régional 1',
+        team1: 'Hettange GDE FC',
+        team2: 'Villerupt Thil ES',
+      ),
+      isTrue,
+    );
+    expect(
+      MatchCompetition.isPronoEligible(
+        'Championnat',
+        team1: 'ASPTT Metz',
+        team2: 'Thaon ES',
+      ),
+      isTrue,
+    );
+    expect(
+      MatchCompetition.isPronoEligible(
+        'Coupe de France',
+        team1: 'CS Sedan Ardennes',
+        team2: 'Reims',
+      ),
+      isTrue,
+    );
+    expect(
+      MatchCompetition.isPronoEligible(
+        'Coupe de France',
+        team1: 'Nancy',
+        team2: 'Metz',
+      ),
+      isFalse,
+    );
+  });
 }

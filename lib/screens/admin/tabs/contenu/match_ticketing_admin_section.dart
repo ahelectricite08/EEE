@@ -117,11 +117,11 @@ class _MatchTicketingAdminSectionState extends State<MatchTicketingAdminSection>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Bouton « Choppe ton billet pour le match ! » sous '
-                    'Partager ce match. Visible uniquement si le switch est ON, '
-                    'un lien http(s) est enregistré, et le match actuel de '
-                    'l’accueil est un match à domicile (CSSA / Sedan en team1). '
-                    'Extérieur, pas de match, switch OFF ou URL vide = rien. '
+                    'Lien discret « Billetterie » à côté de L’avant-match DVCR '
+                    'sur À l’affiche (et dans la feuille match) pour les Sedan '
+                    'domicile R1. Sans config, cible '
+                    '${MatchTicketing.defaultSedanHomeUrl}. Switch ON + '
+                    'URL http(s) : remplace l’URL pour ces matchs. '
                     'app_config/${MatchTicketing.firestoreDocId}',
                     style: GoogleFonts.inter(
                       fontSize: 11,
@@ -133,7 +133,7 @@ class _MatchTicketingAdminSectionState extends State<MatchTicketingAdminSection>
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(
-                      'Afficher le bouton billet sur l’accueil',
+                      'Utiliser une URL billetterie custom',
                       style: GoogleFonts.inter(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -142,8 +142,8 @@ class _MatchTicketingAdminSectionState extends State<MatchTicketingAdminSection>
                     ),
                     subtitle: Text(
                       _enabled
-                          ? 'Actif : le bouton n’apparaît que pour un match à domicile'
-                          : 'Masqué — aucun bouton extra sur l’accueil',
+                          ? 'Actif : l’URL ci-dessous remplace le lien CSSA'
+                          : 'Lien CSSA par défaut pour les domicile R1',
                       style: GoogleFonts.inter(fontSize: 10, color: adminGrey),
                     ),
                     value: _enabled,
@@ -154,7 +154,7 @@ class _MatchTicketingAdminSectionState extends State<MatchTicketingAdminSection>
                   AdminField(
                     ctrl: _url,
                     label: 'Lien billetterie',
-                    hint: 'https://…',
+                    hint: MatchTicketing.defaultSedanHomeUrl,
                     keyboardType: TextInputType.url,
                     accent: AdminUniverse.contenuDiffusion.color,
                   ),

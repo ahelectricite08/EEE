@@ -18,10 +18,12 @@ class PlayerNameHit {
 }
 
 /// Trim, minuscules, sans accents, sans apostrophe/tiret, sans n° de maillot.
+/// Les points (ex. `D.Gueye`) deviennent des séparateurs avant le nettoyage.
 String normalizePlayerName(String raw) {
   var s = raw.trim().toLowerCase();
   if (s.isEmpty) return '';
   s = _stripDiacritics(s);
+  s = s.replaceAll('.', ' ');
   s = s.replaceAll(RegExp(r"[''`´’-]"), '');
   s = s.replaceFirst(RegExp(r'^\d+\s*[-.]?\s*'), '');
   s = s.replaceAll(RegExp(r'[^a-z0-9\s]+'), '');

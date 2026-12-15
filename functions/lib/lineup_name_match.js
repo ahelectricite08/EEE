@@ -22,6 +22,7 @@ function normalizePlayerName(raw) {
     .replace(/[ýÿ]/g, 'y')
     .replace(/ç/g, 'c')
     .replace(/ñ/g, 'n');
+  s = s.replace(/\./g, ' ');
   s = s.replace(/[''`´’-]/g, '');
   s = s.replace(/^\d+\s*[-.]?\s*/, '');
   s = s.replace(/[^a-z0-9\s]+/g, '');

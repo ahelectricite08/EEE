@@ -5,7 +5,9 @@ import '../../../features/home/domain/home_calendar_event.dart';
 import '../../../models/match_model.dart';
 import '../../../services/dvcr_share_service.dart';
 import '../../../services/live_state_service.dart';
+import '../../../utils/match_calendar_filter.dart';
 import '../../../utils/match_competition.dart';
+import '../../../widgets/dvcr_match_card.dart' show dvcrWeekMarkerColor;
 import '../../../widgets/youtube_logo.dart';
 import '../calendar_helpers.dart' show matchVenueLine, sedanFanResultStamp;
 import '../theme/calendar_theme.dart';
@@ -59,8 +61,11 @@ class CalendarV2EntryCard extends StatelessWidget {
 }
 
 class _CardShell extends StatelessWidget {
+  /// Bande basse (+ filet gauche) : ton semainier (vert / rouge / bleu coupe).
   final Color accent;
   final bool live;
+  /// Match de l’équipe suivie : papier légèrement teinté + filet coloré.
+  final bool emphasized;
   final VoidCallback? onTap;
   final Widget child;
 
@@ -68,11 +73,20 @@ class _CardShell extends StatelessWidget {
     required this.accent,
     required this.child,
     this.live = false,
+    this.emphasized = false,
     this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final Color edge = live
+        ? CalendarV2Palette.live.withValues(alpha: 0.45)
+        : emphasized
+            ? accent.withValues(alpha: 0.28)
+            : CalendarTheme.hairline;
+    final Color rail = live ? CalendarV2Palette.live : accent;
+    final Color band = live ? CalendarV2Palette.live : accent;
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         CalendarTheme.gutter,
@@ -89,26 +103,44 @@ class _CardShell extends StatelessWidget {
           highlightColor: accent.withValues(alpha: 0.04),
           child: Ink(
             decoration: CalendarTheme.fixturePaper(
-              edge: live
-                  ? CalendarV2Palette.live.withValues(alpha: 0.45)
-                  : CalendarTheme.hairline,
+              edge: edge,
+              sedan: emphasized,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-                  child: child,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(CalendarTheme.paperRadius),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (emphasized)
+                      Container(width: 3.5, color: rail),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              emphasized ? 13 : 16,
+                              14,
+                              16,
+                              12,
+                            ),
+                            child: child,
+                          ),
+                          Container(
+                            height: 4,
+                            margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                            decoration: BoxDecoration(
+                              color: band,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                Container(
-                  height: 4,
-                  margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-                  decoration: BoxDecoration(
-                    color: live ? CalendarV2Palette.live : accent,
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -122,20 +154,28 @@ class _CardKicker extends StatelessWidget {
   final String label;
   final Color color;
   final String trailing;
+  /// Pastille CSSA (uniquement match Sedan / équipe suivie CSSA).
+  final bool emphasized;
 
   const _CardKicker({
     required this.icon,
     required this.label,
     required this.color,
     required this.trailing,
+    this.emphasized = false,
   });
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, size: 14, color: color),
-        const SizedBox(width: 7),
+        if (emphasized) ...[
+          const _CssaChip(),
+          const SizedBox(width: 8),
+        ] else ...[
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 7),
+        ],
         Expanded(
           child: Text(
             label,
@@ -149,6 +189,29 @@ class _CardKicker extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Text(trailing, style: CalendarV2Type.kicker),
+      ],
+    );
+  }
+}
+
+/// Pastille CSSA discrète — même grammaire que le calendrier V1.
+class _CssaChip extends StatelessWidget {
+  const _CssaChip();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        CalendarTheme.clubRule(width: 12, height: 2),
+        const SizedBox(width: 6),
+        Text(
+          'CSSA',
+          style: CalendarV2Type.kicker.copyWith(
+            color: CalendarTheme.green,
+            letterSpacing: 1.4,
+          ),
+        ),
       ],
     );
   }
@@ -218,7 +281,8 @@ class _MatchCard extends StatelessWidget {
     final live = homeMatchBroadcastLive(m, liveHub);
     final today = parisDay(now);
     final day = parisDay(m.date);
-    final accent = calendarCategoryColor(category, categories);
+    final marker = homeWeekMarkerTone(m, favoriteTeam: favoriteTeam);
+    final accent = dvcrWeekMarkerColor(marker);
     final opp = calendarOpponent(m, favoriteTeam: favoriteTeam);
     final venue = matchVenueLine(m);
 
@@ -233,6 +297,10 @@ class _MatchCard extends StatelessWidget {
       left = _ResultBlock(match: m);
     }
 
+    final emphasized = marker == HomeWeekMarkerTone.favorite;
+    // Pastille « CSSA » seulement si c’est bien Sedan (pas une autre favori).
+    final cssaChip =
+        emphasized && MatchCalendarFilter.involvesSedan(m);
     final rules = calendarMatchActions(m, now: now, hub: liveHub);
     final shareUrl = calendarLiveShareUrl(m, hub: liveHub);
     final actions = <Widget>[
@@ -259,6 +327,7 @@ class _MatchCard extends StatelessWidget {
     return _CardShell(
       accent: accent,
       live: live,
+      emphasized: emphasized,
       onTap: () => hooks.openMatch(context, m),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -268,6 +337,7 @@ class _MatchCard extends StatelessWidget {
             label: MatchCompetition.displayLabel(m.competition).toUpperCase(),
             color: accent,
             trailing: calendarShortDate(day, today: today),
+            emphasized: cssaChip,
           ),
           const SizedBox(height: 12),
           Row(
@@ -423,6 +493,8 @@ class _OpponentBlock extends StatelessWidget {
         ],
       );
     }
+    // Domicile / extérieur : les deux écussons (Sedan + adversaire), pas
+    // seulement le blason adverse.
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
@@ -447,7 +519,9 @@ class _OpponentBlock extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 10),
-        hooks.crest(context, opp.logo, opp.name, 42),
+        hooks.crest(context, match.logo1, match.team1, 34),
+        const SizedBox(width: 4),
+        hooks.crest(context, match.logo2, match.team2, 34),
       ],
     );
   }

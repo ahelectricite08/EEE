@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:chewie/chewie.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:video_player/video_player.dart';
+import '../app/dvcr_orientation.dart';
 import '../models/media_resume.dart';
 import '../models/video_model.dart';
 import 'android_runtime_profile.dart';
@@ -221,6 +221,21 @@ class DvcrVideoSession extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  /// Coupe [v] si c’est encore la vidéo en cours. Le mode (page ou mini)
+  /// ne change pas : la page peut montrer une autre miniature.
+  Future<void> releaseIfCurrent(VideoModel v) async {
+    if (!isCurrent(v)) return;
+    if (embedPlayback) DvcrYoutubeEmbed.instance.clear();
+    _embedPlaying = false;
+    _embedMuted = false;
+    await _teardown(persist: true);
+    if (!isCurrent(v)) return;
+    _video = null;
+    _resumeAt = Duration.zero;
+    _phase = DvcrVideoPhase.idle;
+    notifyListeners();
+  }
+
   /// Croix du mini-lecteur : tout est libéré.
   Future<void> close() async {
     if (embedPlayback) DvcrYoutubeEmbed.instance.clear();
@@ -247,7 +262,8 @@ class DvcrVideoSession extends ChangeNotifier with WidgetsBindingObserver {
     await _stopPodcast();
     _phase = DvcrVideoPhase.ready;
     _embedPlaying = true;
-    DvcrYoutubeEmbed.instance.load(v.cleanId);
+    // play() n’est appelé qu’au tap : là, la lecture démarre.
+    DvcrYoutubeEmbed.instance.load(v.cleanId, autoPlay: true);
     notifyListeners();
   }
 
@@ -310,7 +326,8 @@ class DvcrVideoSession extends ChangeNotifier with WidgetsBindingObserver {
           bufferedColor: const Color(0x3DFFFFFF),
           backgroundColor: const Color(0x1FFFFFFF),
         ),
-        deviceOrientationsAfterFullScreen: const [DeviceOrientation.portraitUp],
+        deviceOrientationsOnEnterFullScreen: kUprightPortraitOrientations,
+        deviceOrientationsAfterFullScreen: kUprightPortraitOrientations,
       );
 
   /// Flux muxé YouTube (audio + vidéo) le plus net — partagé avec le

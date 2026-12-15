@@ -57,10 +57,18 @@ service firebase.storage {
         && request.resource.contentType == 'application/pdf';
     }
 
-    // PDF espace bénévoles — lecture : Membre DVCR ; écriture : admin
+    // Docs espace bénévoles (PDF admin + scripts HTML auto côté Functions)
+    // lecture : Membre DVCR ; écriture client : admin PDF uniquement
     match /benevole_docs/{fileId} {
       allow read: if isTeamDvcrMember() || isAdminUser();
-      allow create, update: if isAdminUser() && isPdfUpload();
+      allow create, update: if isAdminUser() && (
+        isPdfUpload()
+        || (
+          request.resource != null
+          && request.resource.size < 5 * 1024 * 1024
+          && request.resource.contentType.matches('text/html.*')
+        )
+      );
       allow delete: if isAdminUser();
     }
 

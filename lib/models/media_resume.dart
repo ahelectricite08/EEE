@@ -74,14 +74,17 @@ class MediaResumeItem {
     required String title,
     required Duration position,
     required Duration duration,
+    String? imageUrl,
     String? durationLabel,
     int? updatedAtMs,
   }) {
+    final thumb = imageUrl?.trim();
     return MediaResumeItem(
       kind: MediaResumeKind.podcast,
       id: mp3Url.trim(),
       title: title.trim(),
       subtitle: 'Podcast',
+      imageUrl: (thumb == null || thumb.isEmpty) ? null : thumb,
       positionMs: position.inMilliseconds,
       durationMs: duration.inMilliseconds,
       updatedAtMs: updatedAtMs ?? DateTime.now().millisecondsSinceEpoch,

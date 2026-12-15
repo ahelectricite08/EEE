@@ -120,6 +120,8 @@ exports.sendManualNotification = onDocumentCreated('notifications_queue/{id}', a
   const actionType = String(data.actionType || 'none').trim();
   const articleId = String(data.articleId || '').trim();
   const matchId = String(data.matchId || '').trim();
+  const eventId = String(data.eventId || '').trim();
+  const eventUrl = String(data.url || '').trim();
 
   switch (actionType) {
     case 'article':
@@ -134,6 +136,13 @@ exports.sendManualNotification = onDocumentCreated('notifications_queue/{id}', a
       if (matchId) {
         fcmData.type = 'match_recap';
         fcmData.matchId = matchId;
+      }
+      break;
+    case 'calendar_event':
+      fcmData.type = 'calendar_event';
+      if (eventId) fcmData.eventId = eventId;
+      if (eventUrl && /^https?:\/\//i.test(eventUrl)) {
+        fcmData.url = eventUrl.slice(0, 300);
       }
       break;
     case 'live':
@@ -171,8 +180,9 @@ exports.sendManualNotification = onDocumentCreated('notifications_queue/{id}', a
   }
 
   // Ancien admin (sans source) : « tout le monde » reste sur le topic club.
-  // Le nouvel écran Envoyer pose source=admin_envoyer et le topic est respecté.
-  const honorTopic = String(data.source || '') === 'admin_envoyer';
+  // Envoyer (admin) et raccourci profil honorent le topic (ex. dvcr_live événement).
+  const source = String(data.source || '').trim();
+  const honorTopic = source === 'admin_envoyer' || source === 'profile_envoyer';
   const abortOpts = {
     shouldAbort: () => _isQueueCancelled(queueRef),
     targetAdherentSeason,

@@ -106,6 +106,151 @@ String homeCompetitionShort(HomeCompetitionTone tone) {
   }
 }
 
+/// Bâton du semainier : pertinence équipe favorite, pas la poule R1/R2.
+/// Coupe → bleu foncé ; match de l’équipe suivie → vert ; sinon → rouge.
+enum HomeWeekMarkerTone { favorite, other, cup }
+
+/// `true` si le match implique l’équipe suivie (CSSA si aucune préférence).
+bool homeWeekIsFavoriteMatch(MatchModel m, String? favoriteTeam) {
+  final fav = favoriteTeam?.trim() ?? '';
+  return fav.isEmpty
+      ? isSedanMatch(m)
+      : matchIncludesPreferredTeam(m, fav);
+}
+
+HomeWeekMarkerTone homeWeekMarkerTone(
+  MatchModel m, {
+  String? favoriteTeam,
+}) {
+  if (MatchCompetition.isCup(m.competition)) return HomeWeekMarkerTone.cup;
+  return homeWeekIsFavoriteMatch(m, favoriteTeam)
+      ? HomeWeekMarkerTone.favorite
+      : HomeWeekMarkerTone.other;
+}
+
+/// Libellé légende du bâton vert : nom d’équipe suivie (CSSA par défaut).
+String homeWeekFavoriteLegendLabel(String? favoriteTeam) {
+  final fav = favoriteTeam?.trim() ?? '';
+  if (fav.isEmpty || isSedanTeam(fav)) return 'CSSA';
+  return fav;
+}
+
+/// Légende semainier : équipe suivie / Régional 1 / Coupe.
+String homeWeekMarkerShort(
+  HomeWeekMarkerTone tone, {
+  String? favoriteTeam,
+}) {
+  switch (tone) {
+    case HomeWeekMarkerTone.favorite:
+      return homeWeekFavoriteLegendLabel(favoriteTeam);
+    case HomeWeekMarkerTone.other:
+      return 'Régional 1';
+    case HomeWeekMarkerTone.cup:
+      return 'Coupe';
+  }
+}
+
+/// Tons de bâton présents sur les matchs du jour (ordre favori → autre → coupe).
+List<HomeWeekMarkerTone> homeWeekDayMatchTones(
+  Iterable<MatchModel> matches, {
+  String? favoriteTeam,
+}) {
+  final seen = <HomeWeekMarkerTone>{};
+  for (final m in matches) {
+    seen.add(homeWeekMarkerTone(m, favoriteTeam: favoriteTeam));
+  }
+  return [
+    for (final t in HomeWeekMarkerTone.values)
+      if (seen.contains(t)) t,
+  ];
+}
+
+/// Colonne jour : match à écussons + un 2ᵉ match au ton différent si possible
+/// (double bâton vert+rouge / bleu+autre). Le reste → « +N », tap = liste.
+List<Object> homeWeekVisibleDayEntries(
+  List<Object> entries, {
+  required MatchModel? crest,
+  String? favoriteTeam,
+  int maxVisible = 2,
+}) {
+  if (entries.isEmpty) return const [];
+  if (crest == null || entries.length == 1) {
+    return entries.take(maxVisible).toList();
+  }
+
+  final crestTone = homeWeekMarkerTone(crest, favoriteTeam: favoriteTeam);
+  Object? secondary;
+  for (final e in entries) {
+    if (identical(e, crest)) continue;
+    if (e is MatchModel) {
+      final tone = homeWeekMarkerTone(e, favoriteTeam: favoriteTeam);
+      if (tone != crestTone) {
+        secondary = e;
+        break;
+      }
+    }
+  }
+  secondary ??= entries.firstWhere(
+    (e) => !identical(e, crest),
+    orElse: () => crest,
+  );
+  if (identical(secondary, crest)) return [crest];
+  return [crest, secondary];
+}
+
+DateTime _homeWeekEntryStart(Object e) =>
+    e is MatchModel ? e.date : (e as CalendarEvent).startsAt;
+
+/// Premier rendez-vous du jour (ordre chronologique).
+Object? homeWeekDayLeadEntry(Iterable<Object> entries) {
+  Object? lead;
+  DateTime? best;
+  for (final e in entries) {
+    final at = _homeWeekEntryStart(e);
+    if (best == null || at.isBefore(best)) {
+      best = at;
+      lead = e;
+    }
+  }
+  return lead;
+}
+
+/// Alias de [homeWeekDayLeadEntry].
+Object? homeWeekDayChronoFirst(Iterable<Object> entries) =>
+    homeWeekDayLeadEntry(entries);
+
+/// Libellé d’état d’une entrée (DIRECT / score / heure).
+String homeWeekEntryTimeLabel(
+  Object entry, {
+  LiveHubState hub = LiveHubState.empty,
+}) {
+  if (entry is MatchModel) {
+    if (homeMatchBroadcastLive(entry, hub)) return 'DIRECT';
+    if (entry.status == MatchStatus.finished &&
+        entry.score1 != null &&
+        entry.score2 != null) {
+      return '${entry.score1}-${entry.score2}';
+    }
+    return homeKickoffHour(entry.date);
+  }
+  return homeKickoffHour((entry as CalendarEvent).startsAt);
+}
+
+/// Une seule heure par colonne : 1er match chrono. `+N` seulement s’il n’y a
+/// **pas** deux bâtons de ton (évite le chevauchement graphique).
+String homeWeekDayTimeSummary(
+  List<Object> entries, {
+  required int distinctMarkerTones,
+  LiveHubState hub = LiveHubState.empty,
+}) {
+  final lead = homeWeekDayLeadEntry(entries);
+  if (lead == null) return '';
+  final base = homeWeekEntryTimeLabel(lead, hub: hub);
+  if (distinctMarkerTones >= 2) return base;
+  final extra = entries.length - 1;
+  return extra > 0 ? '$base +$extra' : base;
+}
+
 // ── À l’affiche ─────────────────────────────────────────────────────────────
 
 enum HomeAfficheKind { live, next, none }

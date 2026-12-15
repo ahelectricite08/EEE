@@ -70,6 +70,23 @@ assert.strictEqual(m.status, 'finished');
 assert.strictEqual(m.logo1, 'a');
 assert.strictEqual(m.lieu, 'Dugauguez');
 
+// Logo admin / existant prioritaire sur une nouvelle URL FFF.
+m = mergeFffMatchFields(
+  prev,
+  { ...apiNoScore, logo1: 'https://cdn-fff.example/new.jpg', logo2: 'https://cdn-fff.example/new2.jpg' },
+  now,
+);
+assert.strictEqual(m.logo1, 'a');
+assert.strictEqual(m.logo2, 'b');
+// Trou : la FFF remplit seulement si la fiche n’a pas de logo.
+m = mergeFffMatchFields(
+  { ...prev, logo1: null, logo2: '' },
+  { ...apiNoScore, logo1: 'https://cdn-fff.example/fill.jpg', logo2: 'https://cdn-fff.example/fill2.jpg' },
+  now,
+);
+assert.strictEqual(m.logo1, 'https://cdn-fff.example/fill.jpg');
+assert.strictEqual(m.logo2, 'https://cdn-fff.example/fill2.jpg');
+
 m = mergeFffMatchFields(prev, { ...apiNoScore, dateMs: null }, now);
 assert.strictEqual(m.dateMs, prev.dateMs);
 assert.strictEqual(m.dateTbd, true);

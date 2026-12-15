@@ -138,10 +138,10 @@ mixin _HomeScreenHeroAppBarMixin on _HomeScreenController {
                   right: -24,
                   child: Text(
                     'DVCR',
+                    // Pas de BlackItalic embarqué → Black upright.
                     style: GoogleFonts.barlowCondensed(
                       fontSize: 160,
                       fontWeight: FontWeight.w900,
-                      fontStyle: FontStyle.italic,
                       color: Colors.white.withAlpha(12),
                       letterSpacing: -4,
                       height: 0.85,

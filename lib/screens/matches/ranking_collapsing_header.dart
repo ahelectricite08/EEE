@@ -25,19 +25,20 @@ abstract final class RankingChromeMetrics {
 
   static double titleH(double t) => _lerp(titleMax, titleMin, t);
 
-  static double tabsH(double t) => _lerp(tabsMax, tabsMin, t);
+  static double tabsH(double t, {bool showTabs = true}) =>
+      showTabs ? _lerp(tabsMax, tabsMin, t) : 0;
 
   static double heroH(bool hero, double t) => hero ? _lerp(heroMax, 0, t) : 0;
 
   static double mineH(bool hero, double t) =>
       hero ? _lerp(0, mineChip, t) : 0;
 
-  static double extent(bool hero, double t) =>
+  static double extent(bool hero, double t, {bool showTabs = true}) =>
       padTop +
       titleH(t) +
       heroH(hero, t) +
       mineH(hero, t) +
-      tabsH(t) +
+      tabsH(t, showTabs: showTabs) +
       padBottom;
 
   static double _lerp(double a, double b, double t) => a + (b - a) * t;
@@ -48,6 +49,7 @@ class RankingScrollChrome {
   final String leagueLabel;
   final MatchesFffDivision division;
   final ValueChanged<MatchesFffDivision> onDivisionChanged;
+  final bool showDivisionSwitcher;
   final String seasonLabel;
   final List<String> seasons;
   final ValueChanged<String>? onSeasonSelected;
@@ -62,6 +64,7 @@ class RankingScrollChrome {
     required this.division,
     required this.onDivisionChanged,
     required this.seasonLabel,
+    this.showDivisionSwitcher = true,
     this.seasons = const [],
     this.onSeasonSelected,
     this.trailing,
@@ -88,10 +91,18 @@ class _RankingChromeDelegate extends SliverPersistentHeaderDelegate {
   _RankingChromeDelegate(this.chrome);
 
   @override
-  double get maxExtent => RankingChromeMetrics.extent(chrome.hasHero, 0);
+  double get maxExtent => RankingChromeMetrics.extent(
+        chrome.hasHero,
+        0,
+        showTabs: chrome.showDivisionSwitcher,
+      );
 
   @override
-  double get minExtent => RankingChromeMetrics.extent(chrome.hasHero, 1);
+  double get minExtent => RankingChromeMetrics.extent(
+        chrome.hasHero,
+        1,
+        showTabs: chrome.showDivisionSwitcher,
+      );
 
   @override
   Widget build(
@@ -131,8 +142,9 @@ class _RankingChromeBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hero = chrome.hasHero;
+    final showTabs = chrome.showDivisionSwitcher;
     final titleH = RankingChromeMetrics.titleH(t);
-    final tabsH = RankingChromeMetrics.tabsH(t);
+    final tabsH = RankingChromeMetrics.tabsH(t, showTabs: showTabs);
     final mineH = RankingChromeMetrics.mineH(hero, t);
     final heroSpace = (height -
             RankingChromeMetrics.padTop -
@@ -175,24 +187,25 @@ class _RankingChromeBody extends StatelessWidget {
                           ? _MineChip(chrome: chrome)
                           : const SizedBox.shrink(),
                     ),
-                  SizedBox(
-                    height: tabsH,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: CalendarTheme.gutter,
-                      ),
-                      child: ClipRect(
-                        child: Align(
-                          alignment: Alignment.bottomLeft,
-                          child: _RankingDivisionTabs(
-                            division: chrome.division,
-                            onChanged: chrome.onDivisionChanged,
-                            dense: t > 0.55,
+                  if (showTabs)
+                    SizedBox(
+                      height: tabsH,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: CalendarTheme.gutter,
+                        ),
+                        child: ClipRect(
+                          child: Align(
+                            alignment: Alignment.bottomLeft,
+                            child: _RankingDivisionTabs(
+                              division: chrome.division,
+                              onChanged: chrome.onDivisionChanged,
+                              dense: t > 0.55,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),

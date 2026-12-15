@@ -186,7 +186,8 @@ void main() {
     expect(find.text('5e · 17 pts'), findsOneWidget);
     expect(find.text('2025-2026'), findsWidgets);
     expect(find.byIcon(Icons.sync_rounded), findsOneWidget);
-    expect(find.text('RÉGIONAL 2'), findsWidgets);
+    // Pas de 2ᵉ sélecteur R1/R2 : la division suit l’onglet calendrier.
+    expect(find.text('RÉGIONAL 2'), findsNothing);
     expect(tester.takeException(), isNull);
 
     await tester.drag(find.byType(CustomScrollView), const Offset(0, 1400));

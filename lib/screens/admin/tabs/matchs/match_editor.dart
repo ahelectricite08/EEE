@@ -5,10 +5,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../models/match_model.dart';
 import '../../../../models/match_stats_schema.dart';
-import '../../../../models/benevole_posts.dart';
 import '../../../../services/match_stats_sheet_service.dart';
 import '../../../../services/season_config_service.dart';
 import '../../../../utils/match_competition.dart';
+import '../../../../utils/remote_image_url.dart';
 import '../../../../utils/youtube_parser.dart';
 import '../../admin_palette.dart';
 import '../../admin_form_widgets.dart';
@@ -81,7 +81,6 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
     'corners', 'horsJeu', 'fautes', 'arretsGardien',
   };
   late String _competition;
-  late String _benevoleType;
   late String _status;
   late DateTime _date;
   bool _saving = false;
@@ -189,12 +188,6 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
     final rawComp = (d?['competition'] ?? '').toString().trim();
     _competition =
         rawComp.isNotEmpty ? rawComp : _competitions.first;
-    final rawBenevoleType = (d?['benevoleType'] ?? '').toString().trim();
-    if (rawBenevoleType.isNotEmpty) {
-      _benevoleType = BenevolePosts.normalizeType(rawBenevoleType);
-    } else {
-      _benevoleType = BenevolePosts.inferTypeFromCompetition(rawComp);
-    }
     _status = d?['status'] ?? 'upcoming';
     _earlyPublish = d?['earlyPublish'] == true;
     _streamBroadcast = d?['streamBroadcast'] != false;
@@ -850,6 +843,32 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
     c.text = v.clamp(0, 999).toString();
   }
 
+  /// Logos / photo stade : toute URL http(s) affichable (CDN sans extension OK).
+  /// Champ vide = suppression sur update. Canva / lien signé périmé refusés.
+  String? _applyOptionalImageUrl({
+    required Map<String, dynamic> payload,
+    required String field,
+    required String raw,
+    required String label,
+  }) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      if (widget.doc != null) payload[field] = FieldValue.delete();
+      return null;
+    }
+    final normalized = normalizeHttpImageUrl(trimmed);
+    if (normalized == null) {
+      return '$label : colle une URL http(s) d’image (n’importe quel CDN).';
+    }
+    // Seulement ce qui ne peut vraiment pas s’afficher (pas de whitelist domaine).
+    if (shouldSkipNetworkImageUrl(normalized)) {
+      return remoteImageAdminWarning(normalized) ??
+          '$label : URL non affichable.';
+    }
+    payload[field] = normalized;
+    return null;
+  }
+
   Future<void> _save() async {
     if (_team1.text.trim().isEmpty || _team2.text.trim().isEmpty) return;
     setState(() => _saving = true);
@@ -859,17 +878,72 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
         'team1': _team1.text.trim(),
         'team2': _team2.text.trim(),
         'competition': _competition,
-        'benevoleType': _benevoleType,
         'status': _status,
         'date': Timestamp.fromDate(_date),
         'fffSeason': seasonLabel,
       };
-      if (_logo1.text.trim().isNotEmpty) payload['logo1'] = _logo1.text.trim();
-      if (_logo2.text.trim().isNotEmpty) payload['logo2'] = _logo2.text.trim();
-      if (_stadiumImage.text.trim().isNotEmpty) {
-        payload['stadiumImageUrl'] = _stadiumImage.text.trim();
-      } else if (widget.doc != null) {
-        payload['stadiumImageUrl'] = FieldValue.delete();
+      final logo1Err = _applyOptionalImageUrl(
+        payload: payload,
+        field: 'logo1',
+        raw: _logo1.text,
+        label: 'Logo domicile',
+      );
+      if (logo1Err != null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                logo1Err,
+                style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+              ),
+              backgroundColor: adminRed,
+            ),
+          );
+          setState(() => _saving = false);
+        }
+        return;
+      }
+      final logo2Err = _applyOptionalImageUrl(
+        payload: payload,
+        field: 'logo2',
+        raw: _logo2.text,
+        label: 'Logo extérieur',
+      );
+      if (logo2Err != null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                logo2Err,
+                style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+              ),
+              backgroundColor: adminRed,
+            ),
+          );
+          setState(() => _saving = false);
+        }
+        return;
+      }
+      final stadiumErr = _applyOptionalImageUrl(
+        payload: payload,
+        field: 'stadiumImageUrl',
+        raw: _stadiumImage.text,
+        label: 'Photo du stade',
+      );
+      if (stadiumErr != null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                stadiumErr,
+                style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+              ),
+              backgroundColor: adminRed,
+            ),
+          );
+          setState(() => _saving = false);
+        }
+        return;
       }
       final ville = _ville.text.trim();
       if (ville.isNotEmpty) {
@@ -1215,12 +1289,28 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
               ]),
               const SizedBox(height: 12),
               Row(children: [
-                Expanded(child: AdminField(ctrl: _logo1, label: 'Logo domicile (URL)')),
+                Expanded(
+                  child: AdminField(
+                    ctrl: _logo1,
+                    label: 'Logo domicile (URL)',
+                    hint: 'https://… n’importe quelle photo',
+                  ),
+                ),
                 const SizedBox(width: 8),
-                Expanded(child: AdminField(ctrl: _logo2, label: 'Logo extérieur (URL)')),
+                Expanded(
+                  child: AdminField(
+                    ctrl: _logo2,
+                    label: 'Logo extérieur (URL)',
+                    hint: 'https://… n’importe quelle photo',
+                  ),
+                ),
               ]),
               const SizedBox(height: 12),
-              AdminField(ctrl: _stadiumImage, label: 'Photo du stade domicile (URL)'),
+              AdminField(
+                ctrl: _stadiumImage,
+                label: 'Photo du stade domicile (URL)',
+                hint: 'https://… n’importe quelle photo',
+              ),
               const SizedBox(height: 12),
               Row(children: [
                 Expanded(
@@ -1325,23 +1415,6 @@ class _MatchEditorScreenState extends State<MatchEditorScreen> {
                     : _competitionDropdownItems().first,
                 items: _competitionDropdownItems(),
                 onChanged: (v) => setState(() => _competition = v!),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Type événement bénévoles (R1 / Coupe / Réserve / Flammes / Perso)',
-                style: GoogleFonts.inter(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: adminGrey,
-                ),
-              ),
-              const SizedBox(height: 6),
-              _Dropdown(
-                value: BenevolePosts.eventTypes.contains(_benevoleType)
-                    ? _benevoleType
-                    : BenevolePosts.typePremiere,
-                items: BenevolePosts.eventTypes,
-                onChanged: (v) => setState(() => _benevoleType = v!),
               ),
               const SizedBox(height: 12),
               _DropdownEnum(

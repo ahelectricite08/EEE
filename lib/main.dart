@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,8 +34,8 @@ import 'screens/admin_web_screen.dart';
 import 'features/auth/auth.dart';
 import 'features/auth/presentation/widgets/guest_connect_sheet.dart';
 import 'features/home/presentation/widgets/home_video_mini_player.dart';
-import 'screens/tutorial_screen.dart';
 import 'app/app_router.dart';
+import 'app/dvcr_orientation.dart';
 import 'navigation/app_shell_navigation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -92,9 +93,6 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = false;
   AndroidRuntimeProfile.applyConservativeMobileDefaults();
-  unawaited(
-    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]),
-  );
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -103,7 +101,9 @@ void main() async {
       systemNavigationBarIconBrightness: Brightness.dark,
     ),
   );
-  debugPrint('DVCR: start init');
+  debugPrint(
+    'DVCR: start init shell=${kIsWeb ? 'web-admin' : 'mobile'}',
+  );
   if (!kIsWeb) {
     unawaited(MatchController.instance.warmDiskCache());
   }
@@ -113,9 +113,29 @@ void main() async {
       child: DVCRApp(bootstrap: bootstrap),
     ),
   );
+  // Portrait (0° et 180°) seulement après runApp. Avant, le platform
+  // channel peut ne jamais répondre (tablette paysage, multi-fenêtre,
+  // Android 16 sw >= 600) et la première frame ne part pas. Le manifeste
+  // est déjà en sensorPortrait ; ici on le redemande sans bloquer.
+  if (!kIsWeb) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_requestPortrait());
+    });
+  }
   // Web = back-office admin : pas de podcast / FCM / météo / FFF.
   if (!kIsWeb) {
     unawaited(_initDeferredServices(bootstrap));
+  }
+}
+
+/// Portrait sans bloquer l’UI. Timeout : si Android ignore la rotation
+/// (grand écran), on n’attend pas indéfiniment.
+Future<void> _requestPortrait() async {
+  try {
+    await lockUprightPortrait().timeout(const Duration(seconds: 2));
+    debugPrint('DVCR: portrait ok');
+  } catch (e) {
+    debugPrint('DVCR: portrait preference: $e');
   }
 }
 

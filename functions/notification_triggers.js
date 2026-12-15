@@ -64,7 +64,10 @@ exports.notifyArticlePublished = onDocumentWritten('articles/{id}', async (event
   }, 'article published');
 });
 
-// ── Notification PDF bénévoles (Team DVCR uniquement) ─────────────────────────
+// ── Notification PDF / script bénévoles ───────────────────────────────────────
+// Lecture : toute la Team DVCR (règles Firestore).
+// Notif : si `notifyUserIds` est présent (script auto bureau des dispos),
+// uniquement ces uid ; sinon broadcast Team DVCR (upload admin manuel).
 exports.notifyTeamDvcrPdfUpdated = onDocumentWritten('benevole_documents/{id}', async (event) => {
   const before = event.data?.before?.exists ? (event.data.before.data() || {}) : null;
   const after = event.data?.after?.exists ? (event.data.after.data() || {}) : null;
@@ -72,18 +75,88 @@ exports.notifyTeamDvcrPdfUpdated = onDocumentWritten('benevole_documents/{id}', 
   if (after.published === false) return;
 
   const isCreate = !before;
+  const fingerprint = String(after.scriptFingerprint || '');
+  const prevFingerprint = before ? String(before.scriptFingerprint || '') : '';
+  const nonce = String(after.scriptNotifyNonce || '');
+  const prevNonce = before ? String(before.scriptNotifyNonce || '') : '';
+  const forceNotify = !!(nonce && nonce !== prevNonce);
   const changed =
     isCreate
+    || forceNotify
     || String(before.fileUrl || '') !== String(after.fileUrl || '')
     || String(before.title || '') !== String(after.title || '')
-    || before.published === false;
+    || before.published === false
+    || (fingerprint && fingerprint !== prevFingerprint);
   if (!changed) return;
 
+  const hasTargetField = Array.isArray(after.notifyUserIds);
+  const targetUserIds = hasTargetField
+    ? [...new Set(
+        after.notifyUserIds
+          .map((id) => String(id || '').trim())
+          .filter(Boolean),
+      )]
+    : null;
+
+  // Script auto sans affectés : document lisible, pas de push.
+  if (hasTargetField && (!targetUserIds || !targetUserIds.length)) {
+    console.log(
+      `[team_dvcr] notifyTeamDvcrPdfUpdated: skip (aucun concerné) ${event.params.id}`,
+    );
+    return;
+  }
+
+  // Anti-double : même empreinte déjà notifiée (sauf renvoi forcé via nonce).
+  const notifClaimKey = forceNotify
+    ? `nonce:${nonce}`
+    : fingerprint;
+  if (
+    !forceNotify &&
+    fingerprint &&
+    after.scriptNotifFingerprint === fingerprint
+  ) {
+    console.log(
+      `[team_dvcr] notifyTeamDvcrPdfUpdated: skip (déjà notifié) ${event.params.id}`,
+    );
+    return;
+  }
+
   const db = getFirestore();
-  const title = '📄 Nouveau script de match disponible';
-  const body = (after.title && String(after.title).trim())
-    ? `Nouveau script : ${String(after.title).trim()}`
-    : 'Consulte le nouveau script dans l’espace bénévoles.';
+  const ref = event.data.after.ref;
+  const claimed = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const d = snap.data() || {};
+    if (d.published === false) return false;
+    if (
+      !forceNotify &&
+      fingerprint &&
+      d.scriptNotifFingerprint === fingerprint
+    ) {
+      return false;
+    }
+    if (forceNotify && d.scriptNotifClaimKey === notifClaimKey) return false;
+    tx.update(ref, {
+      scriptNotifFingerprint: fingerprint || FieldValue.delete(),
+      scriptNotifClaimKey: notifClaimKey || FieldValue.delete(),
+      scriptNotifSentAt: FieldValue.serverTimestamp(),
+    });
+    return true;
+  });
+  if (!claimed) return;
+
+  const kind = String(after.scriptNotifyKind || '').trim();
+  const isUpdate =
+    kind === 'updated' ||
+    (!!before && !!String(before.scriptNotifFingerprint || '').trim());
+  const docTitle = (after.title && String(after.title).trim()) || '';
+  const title = isUpdate ? '✏️ Script modifié' : '📄 Script disponible';
+  const body = isUpdate
+    ? (docTitle
+      ? `Le script a été mis à jour : ${docTitle}`
+      : 'Le script a été modifié — consulte la nouvelle version dans l’espace bénévoles.')
+    : (docTitle
+      ? `Nouveau script : ${docTitle}`
+      : 'Consulte le nouveau script dans l’espace bénévoles.');
 
   const messageBase = {
     notification: { title, body },
@@ -97,9 +170,15 @@ exports.notifyTeamDvcrPdfUpdated = onDocumentWritten('benevole_documents/{id}', 
   const sent = await _sendTeamDvcrNotification(
     db,
     messageBase,
-    'team_dvcr pdf updated',
+    targetUserIds
+      ? 'team_dvcr script concernés'
+      : 'team_dvcr pdf updated',
+    targetUserIds ? { targetUserIds } : {},
   );
-  console.log(`[team_dvcr] notifyTeamDvcrPdfUpdated: ${sent} envoi(s)`);
+  console.log(
+    `[team_dvcr] notifyTeamDvcrPdfUpdated: ${sent} envoi(s)` +
+      (targetUserIds ? ` → ${targetUserIds.length} concerné(s)` : ' → toute la Team DVCR'),
+  );
 });
 
 exports.notifyChatMention = onDocumentCreated(

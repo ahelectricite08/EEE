@@ -320,5 +320,125 @@ void main() {
         HomeCompetitionTone.cup,
       );
     });
+
+    test('bâtons semainier : favori / autre / coupe', () {
+      expect(
+        homeWeekMarkerTone(sedanR1),
+        HomeWeekMarkerTone.favorite,
+      );
+      expect(
+        homeWeekMarkerTone(otherR1),
+        HomeWeekMarkerTone.other,
+      );
+      expect(
+        homeWeekMarkerTone(
+          _m('c', 'CS Sedan Ardennes', 'A', d, competition: 'Coupe de France'),
+        ),
+        HomeWeekMarkerTone.cup,
+      );
+      expect(
+        homeWeekMarkerTone(otherR1, favoriteTeam: 'Reims B'),
+        HomeWeekMarkerTone.favorite,
+      );
+      expect(
+        homeWeekMarkerTone(sedanR1, favoriteTeam: 'Reims B'),
+        HomeWeekMarkerTone.other,
+      );
+    });
+
+    test('légende semainier : nom d’équipe / Régional 1 / Coupe', () {
+      expect(homeWeekFavoriteLegendLabel(null), 'CSSA');
+      expect(homeWeekFavoriteLegendLabel(''), 'CSSA');
+      expect(homeWeekFavoriteLegendLabel('CS Sedan Ardennes'), 'CSSA');
+      expect(homeWeekFavoriteLegendLabel('Reims B'), 'Reims B');
+      expect(
+        homeWeekMarkerShort(HomeWeekMarkerTone.favorite),
+        'CSSA',
+      );
+      expect(
+        homeWeekMarkerShort(
+          HomeWeekMarkerTone.favorite,
+          favoriteTeam: 'Thaon ES',
+        ),
+        'Thaon ES',
+      );
+      expect(
+        homeWeekMarkerShort(HomeWeekMarkerTone.other),
+        'Régional 1',
+      );
+      expect(
+        homeWeekMarkerShort(HomeWeekMarkerTone.cup),
+        'Coupe',
+      );
+    });
+
+    test('jour multi-match : 2ᵉ entrée au ton distinct (vert+rouge)', () {
+      final sedan = _m(
+        's',
+        'CS Sedan Ardennes',
+        'Thaon',
+        DateTime.utc(2026, 12, 20, 13, 30),
+      );
+      final other = _m(
+        'o',
+        'Metz C',
+        'Amnéville',
+        DateTime.utc(2026, 12, 20, 13, 30),
+      );
+      final cup = _m(
+        'c',
+        'Prix',
+        'Reims',
+        DateTime.utc(2026, 12, 20, 15),
+        competition: 'Coupe de France',
+      );
+      final entries = <Object>[sedan, other, cup];
+      final visible = homeWeekVisibleDayEntries(
+        entries,
+        crest: sedan,
+        favoriteTeam: null,
+      );
+      expect(visible, [sedan, other]);
+      expect(
+        homeWeekDayMatchTones([sedan, other]),
+        [HomeWeekMarkerTone.favorite, HomeWeekMarkerTone.other],
+      );
+      expect(
+        homeWeekDayMatchTones([sedan, cup]),
+        [HomeWeekMarkerTone.favorite, HomeWeekMarkerTone.cup],
+      );
+    });
+
+    test('heure colonne : une seule, +N seulement si un bâton', () {
+      final early = _m(
+        'a',
+        'Metz C',
+        'Amnéville',
+        DateTime.utc(2026, 12, 20, 11, 30),
+      );
+      final late = _m(
+        'b',
+        'CS Sedan Ardennes',
+        'Thaon',
+        DateTime.utc(2026, 12, 20, 13, 30),
+      );
+      expect(homeWeekDayLeadEntry([late, early]), early);
+      // Deux tons → pas de +N.
+      expect(
+        homeWeekDayTimeSummary(
+          [early, late],
+          distinctMarkerTones: 2,
+        ),
+        '12:30',
+      );
+      // Un ton → +N OK.
+      expect(
+        homeWeekDayTimeSummary(
+          [early, early, early, early],
+          distinctMarkerTones: 1,
+        ),
+        '12:30 +3',
+      );
+    });
   });
 }

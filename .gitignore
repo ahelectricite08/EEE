@@ -3,6 +3,8 @@ android/key.properties
 android/app/upload-keystore.jks
 functions/serviceAccountKey.json
 functions/backups/
+scripts/fff_sync_cron/secrets/
+scripts/fff_sync_cron/logs/
 
 # Firebase Cloud Functions — never commit dependencies
 functions/node_modules/

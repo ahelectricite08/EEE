@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../features/home/domain/home_podcasts.dart';
 import '../features/home/presentation/widgets/home_shelf_widgets.dart';
 import '../features/home/presentation/widgets/home_theme.dart';
 import '../features/home/presentation/widgets/home_type.dart';
@@ -28,16 +29,61 @@ class MediaResumeRail extends StatefulWidget {
 }
 
 class _MediaResumeRailState extends State<MediaResumeRail> {
+  late final Listenable _listenables = Listenable.merge([
+    MediaResumeStore.instance,
+    PodcastController.instance,
+  ]);
+
   @override
   void initState() {
     super.initState();
-    unawaited(MediaResumeStore.instance.ensureLoaded());
+    unawaited(_bootstrapCovers());
+  }
+
+  /// Charge le store, puis le RSS si un podcast « Reprendre » n’a pas encore
+  /// de vignette (anciennes progressions sans `imageUrl`).
+  Future<void> _bootstrapCovers() async {
+    await MediaResumeStore.instance.ensureLoaded();
+    final needsCover = MediaResumeStore.instance.items.any(
+      (e) => e.isPodcast && (e.imageUrl == null || e.imageUrl!.trim().isEmpty),
+    );
+    if (!needsCover || !mounted) return;
+    final ctrl = PodcastController.instance;
+    if (ctrl.episodes.isEmpty) await ctrl.fetchRss();
+    if (!mounted) return;
+    await _backfillPodcastCovers();
+  }
+
+  Future<void> _backfillPodcastCovers() async {
+    final store = MediaResumeStore.instance;
+    final episodes = PodcastController.instance.episodes;
+    if (episodes.isEmpty) return;
+    for (final item in List<MediaResumeItem>.from(store.items)) {
+      if (!item.isPodcast) continue;
+      if ((item.imageUrl ?? '').trim().isNotEmpty) continue;
+      String? imageUrl;
+      for (final ep in episodes) {
+        if (ep.mp3Url == item.id) {
+          imageUrl = ep.imageUrl;
+          break;
+        }
+      }
+      if (imageUrl == null || imageUrl.trim().isEmpty) continue;
+      await store.upsertPodcast(
+        mp3Url: item.id,
+        title: item.title,
+        position: item.position,
+        duration: item.duration,
+        imageUrl: imageUrl,
+        durationLabel: item.durationLabel,
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: MediaResumeStore.instance,
+      listenable: _listenables,
       builder: (context, _) {
         final items = MediaResumeStore.instance.items;
         if (items.isEmpty) return const SizedBox.shrink();
@@ -242,33 +288,45 @@ class _ResumeCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final url = item.imageUrl?.trim() ?? '';
-    if (item.isVideo && (url.isNotEmpty || item.id.isNotEmpty)) {
-      final thumb = url.isNotEmpty
-          ? url
-          : bestYoutubeThumbnailUrl(item.id);
+    final thumb = _coverUrl(item);
+    if (thumb != null) {
       return DvcrNetworkImage(
         thumb,
         fit: BoxFit.cover,
         filterQuality: FilterQuality.low,
         cacheWidth: dvcrImageCacheWidth(context, 220),
-        errorBuilder: (_, __, ___) => const _PodcastFallback(),
+        errorBuilder: (_, __, ___) => const _ResumeCoverFallback(),
       );
     }
-    return const _PodcastFallback();
+    return const _ResumeCoverFallback();
+  }
+
+  /// Vignette VOD (YouTube) ou podcast (épisode / catalogue RSS).
+  static String? _coverUrl(MediaResumeItem item) {
+    final stored = item.imageUrl?.trim() ?? '';
+    if (item.isVideo) {
+      if (stored.isNotEmpty) return stored;
+      if (item.id.isNotEmpty) return bestYoutubeThumbnailUrl(item.id);
+      return null;
+    }
+    if (stored.isNotEmpty) return podcastThumbUrl(stored);
+    for (final ep in PodcastController.instance.episodes) {
+      if (ep.mp3Url == item.id) return podcastThumbUrl(ep.imageUrl);
+    }
+    return null;
   }
 }
 
-class _PodcastFallback extends StatelessWidget {
-  const _PodcastFallback();
+/// Même photo patrimoine que la liste podcasts — pas de bloc vert plat.
+class _ResumeCoverFallback extends StatelessWidget {
+  const _ResumeCoverFallback();
 
   @override
   Widget build(BuildContext context) {
-    return const ColoredBox(
-      color: Color(0xFF0A4438),
-      child: Center(
-        child: Icon(Icons.headphones_rounded, color: Colors.white70, size: 32),
-      ),
+    return const HomeShelfAssetImage(
+      'assets/images/IMG_0377.JPG',
+      size: Size(176, 99),
+      alignment: Alignment(0.1, -0.3),
     );
   }
 }

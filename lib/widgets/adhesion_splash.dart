@@ -24,7 +24,7 @@ class AdhesionSplashOverlay extends StatefulWidget {
   /// Aperçu admin : ignore le gate session et Firestore.
   final HelloAssoAdhesionConfig? preview;
 
-  /// Si false, n’affiche rien (ex. phase loading / tutorial).
+  /// Si false, n’affiche rien (ex. phase loading / register).
   final bool active;
 
   const AdhesionSplashOverlay({

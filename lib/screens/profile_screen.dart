@@ -5,7 +5,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../features/auth/presentation/widgets/guest_connect_sheet.dart';
@@ -35,9 +34,9 @@ import 'profile/profile_avatar_screen.dart';
 import 'profile/profile_favorites_screen.dart';
 import 'profile/profile_hub_view.dart';
 import 'profile/profile_palette.dart';
+import 'profile/profile_send_notif_sheet.dart';
 import 'profile/profile_shell_widgets.dart';
 import 'profile/profile_type.dart';
-import 'tutorial/tutorial_screen.dart';
 
 String _roleLabel(UserRole r) {
   switch (r) {
@@ -208,18 +207,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Future<void> _replayTutorial() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('tutorial_done_v1', false);
-    if (!mounted) return;
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => TutorialScreen(
-          onDone: () => Navigator.of(context).pop(),
-        ),
-      ),
-    );
+  void _openSendNotif() {
+    unawaited(showProfileSendNotifSheet(context));
   }
 
   Future<void> _pickFavoriteTeam() async {
@@ -306,6 +295,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final hasTeam = team != null && team.isNotEmpty;
     final liveDesk = DirectPosteDesk.of(_roles);
     final showAdmin = UserService.canOpenAdminFromProfile(_roles);
+    final showSendNotif = UserService.canSendManualNotifsFromProfile(_roles);
     final isTeamDvcr = _roles.contains(UserRole.teamDvcr);
     final isDvcrAdmin =
         _roles.contains(UserRole.admin) || _role == UserRole.admin;
@@ -313,8 +303,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final showBenevoleDesk = canManageBenevoleDesk(_roles);
     final staffTools = _staffTools(liveDesk);
     String? staffTitle;
-    if (showAdmin || showBenevole || showBenevoleDesk || staffTools != null) {
-      staffTitle = showAdmin ? 'Admin' : liveDesk.posteLabel;
+    if (showAdmin ||
+        showSendNotif ||
+        showBenevole ||
+        showBenevoleDesk ||
+        staffTools != null) {
+      staffTitle = showAdmin || showSendNotif ? 'Admin' : liveDesk.posteLabel;
       if (staffTitle.trim().isEmpty) staffTitle = _roleLabel(_role);
     }
 
@@ -335,12 +329,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
       onFavoriteTeam: () => unawaited(_pickFavoriteTeam()),
       favoriteExtra: hasTeam && !kIsWeb ? const FavoriteTeamCalendarRow() : null,
       onAdhesion: () => unawaited(_openAdhesion()),
-      onHelp: () => unawaited(_replayTutorial()),
       staffTitle: staffTitle,
       adminSubtitle: _roles.contains(UserRole.admin)
           ? 'Toutes les pages, membres, réglages.'
           : 'Tes pages selon ton poste (CM, éditeur).',
       onAdmin: showAdmin ? _openAdmin : null,
+      onSendNotif: showSendNotif ? _openSendNotif : null,
       benevoleSubtitle: isDvcrAdmin && !isTeamDvcr
           ? 'Dispos, PDF et planning — même vue que les bénévoles (aperçu admin).'
           : 'Dispos, documents PDF et planning — réservé Team DVCR.',

@@ -100,6 +100,19 @@ void main() {
     expect(copy.fraction, closeTo(0.05, 0.0001));
   });
 
+  test('podcast conserve la vignette', () {
+    final item = MediaResumeItem.podcast(
+      mp3Url: 'https://example.com/a.mp3',
+      title: 'Émission du dimanche',
+      position: const Duration(minutes: 3),
+      duration: const Duration(hours: 1),
+      imageUrl: 'https://cdn.example.com/ep-t500x500.jpg',
+    );
+    expect(item.imageUrl, 'https://cdn.example.com/ep-t500x500.jpg');
+    final copy = MediaResumeItem.fromJson(item.toJson());
+    expect(copy.imageUrl, item.imageUrl);
+  });
+
   test('asVideo reconstruit un VideoModel lisible', () {
     final video = _video().asVideo;
     expect(video, isNotNull);

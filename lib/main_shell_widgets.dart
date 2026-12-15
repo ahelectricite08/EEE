@@ -145,6 +145,82 @@ class _SplashScreenState extends State<_SplashScreen>
   }
 }
 
+/// Lecteurs flottants (vidéo + podcast) au-dessus de toutes les routes
+/// MaterialApp — salon tribune inclus.
+///
+/// Monte dans [MaterialApp.builder] dès le 1er frame, avant la fin de
+/// [Firebase.initializeApp] : ne pas toucher [FirebaseAuth] tant que
+/// `[DEFAULT]` n’existe pas (sinon `[core/no-app]` en spam).
+class _DvcrFloatingMediaHost extends StatefulWidget {
+  const _DvcrFloatingMediaHost();
+
+  @override
+  State<_DvcrFloatingMediaHost> createState() => _DvcrFloatingMediaHostState();
+}
+
+class _DvcrFloatingMediaHostState extends State<_DvcrFloatingMediaHost> {
+  StreamSubscription<User?>? _authSub;
+  User? _user;
+  bool _authBound = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_bindAuthWhenFirebaseReady());
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _bindAuthWhenFirebaseReady() async {
+    for (var i = 0; i < 200 && !AppSettingsService.firebaseReady; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (!mounted) return;
+    }
+    if (!mounted || !AppSettingsService.firebaseReady) return;
+    _user = FirebaseAuth.instance.currentUser;
+    _authSub = FirebaseAuth.instance.authStateChanges().listen((user) {
+      if (!mounted) return;
+      setState(() => _user = user);
+    });
+    if (!mounted) return;
+    setState(() => _authBound = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        DvcrPipDock.shellNavClearance,
+        DvcrPipDock.shellSuppressFloating,
+      ]),
+      builder: (context, _) {
+        final clearance = DvcrPipDock.shellNavClearance.value;
+        final suppress = DvcrPipDock.shellSuppressFloating.value;
+        // Avant init Firebase : traiter comme invité (pas de podcast).
+        final guest = !_authBound || _user == null;
+        // Stack dédié : [DvcrPipDock] pose des [AnimatedPositioned].
+        // deferToChild → les zones vides laissent passer les taps vers la route.
+        return Visibility(
+          visible: !suppress,
+          maintainState: true,
+          maintainAnimation: true,
+          maintainSize: false,
+          child: Stack(
+            children: [
+              if (!guest) _DraggablePodcastPlayer(navClearance: clearance),
+              HomeVideoMiniPlayerHost(navClearance: clearance),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// Lecteur podcast flottant — même carte PiP que la vidéo DVCR TV
 /// ([DvcrPipDock] : glisser pour le déplacer, calé à gauche ou à droite).
 class _DraggablePodcastPlayer extends StatelessWidget {

@@ -242,6 +242,23 @@ exports.benevolesDesk = onRequest(
       _sendFile(res, 'benevole_catalog.js', 'application/javascript; charset=utf-8');
       return;
     }
+    if (
+      urlPath.endsWith('/script-template-default.json') ||
+      urlPath.endsWith('/benevole_script_template_default.json')
+    ) {
+      try {
+        const {
+          defaultScriptTemplate,
+        } = require('./lib/benevole_script');
+        const body = JSON.stringify(defaultScriptTemplate(), null, 2);
+        res.set('Cache-Control', 'no-store');
+        res.set('Content-Type', 'application/json; charset=utf-8');
+        res.status(200).send(body);
+      } catch (err) {
+        res.status(500).send(String((err && err.message) || err));
+      }
+      return;
+    }
     const htmlPath = path.join(__dirname, 'benevoles_desk', 'index.html');
     let html = fs.readFileSync(htmlPath, 'utf8');
     html = html.replaceAll('%%BASE%%', _deskBase(req));

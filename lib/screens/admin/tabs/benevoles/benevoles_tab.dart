@@ -13,7 +13,9 @@ import '../../admin_form_widgets.dart';
 import '../../admin_interior_hub.dart';
 import '../../admin_module_colors.dart';
 import '../../admin_dialogs.dart';
+import 'benevole_members_section.dart';
 import 'benevole_notifs_section.dart';
+import 'benevole_script_template_section.dart';
 
 /// Admin — espace bénévoles : PDF + URL Google Sheet.
 class BenevolesTab extends StatefulWidget {
@@ -214,6 +216,13 @@ class _BenevolesTabState extends State<BenevolesTab> {
       icon: Icons.volunteer_activism_rounded,
       accent: AdminModuleColors.communaute,
       items: [
+        const AdminInteriorItem(
+          title: 'Voir les bénévoles',
+          subtitle: 'Rôle Team DVCR — nom, e-mail, ajout depuis l’app.',
+          icon: Icons.groups_rounded,
+          group: 'Équipe',
+          child: BenevoleMembersSection(),
+        ),
         AdminInteriorItem(
           title: 'Bureau des dispos',
           subtitle: 'Community Manager et admin — événements, présents, postes.',
@@ -264,6 +273,13 @@ class _BenevolesTabState extends State<BenevolesTab> {
               ],
             ),
           ),
+        ),
+        AdminInteriorItem(
+          title: 'Modèle de script',
+          subtitle: 'Consignes et postes du script jour de match.',
+          icon: Icons.description_rounded,
+          group: 'Script',
+          child: const BenevoleScriptTemplateSection(),
         ),
         AdminInteriorItem(
           title: 'Espace app',

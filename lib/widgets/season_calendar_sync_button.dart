@@ -67,6 +67,7 @@ class _SeasonCalendarSyncButtonState extends State<SeasonCalendarSyncButton> {
   bool _busy = false;
   bool _writing = false;
   bool _synced = false;
+  bool _needsUpdate = false;
   String? _syncedFor;
 
   @override
@@ -85,21 +86,34 @@ class _SeasonCalendarSyncButtonState extends State<SeasonCalendarSyncButton> {
     final key = team?.trim();
     _syncedFor = key;
     if (key == null || key.isEmpty) {
-      _applySynced(false);
+      _applySyncState(synced: false, needsUpdate: false);
       return;
     }
     try {
       final synced = await FavoriteTeamCalendarService.hasSynced(key);
       if (!mounted || _syncedFor != key) return;
-      _applySynced(synced);
+      var needsUpdate = false;
+      if (synced) {
+        needsUpdate = await FavoriteTeamCalendarService.needsDeviceUpdate(
+          favoriteTeam: key,
+        );
+        if (!mounted || _syncedFor != key) return;
+      }
+      _applySyncState(synced: synced, needsUpdate: needsUpdate);
     } catch (_) {
-      if (mounted && _syncedFor == key) _applySynced(false);
+      if (mounted && _syncedFor == key) {
+        _applySyncState(synced: false, needsUpdate: false);
+      }
     }
   }
 
-  void _applySynced(bool value) {
-    if (!mounted || _synced == value) return;
-    setState(() => _synced = value);
+  void _applySyncState({required bool synced, required bool needsUpdate}) {
+    if (!mounted) return;
+    if (_synced == synced && _needsUpdate == needsUpdate) return;
+    setState(() {
+      _synced = synced;
+      _needsUpdate = needsUpdate;
+    });
   }
 
   void _snack(String message) {
@@ -162,7 +176,10 @@ class _SeasonCalendarSyncButtonState extends State<SeasonCalendarSyncButton> {
       }
       _snack(FavoriteTeamCalendarService.userMessage(outcome));
       if (outcome.status == FavoriteTeamCalendarStatus.synced) {
-        setState(() => _synced = true);
+        setState(() {
+          _synced = true;
+          _needsUpdate = false;
+        });
       }
     } catch (_) {
       if (mounted) {
@@ -186,6 +203,11 @@ class _SeasonCalendarSyncButtonState extends State<SeasonCalendarSyncButton> {
     final label = update
         ? 'Mettre à jour le calendrier'
         : 'Ajouter la saison au calendrier';
+    final caption = _writing
+        ? 'Ajout en cours…'
+        : (update && _needsUpdate
+            ? FavoriteTeamCalendarService.changedAttentionMessage
+            : _seasonCalendarCaption);
     const onButton = Color(0xFFFFFDF8);
     return Semantics(
       button: true,
@@ -200,8 +222,10 @@ class _SeasonCalendarSyncButtonState extends State<SeasonCalendarSyncButton> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
               children: [
-                const Icon(
-                  Icons.calendar_month_rounded,
+                Icon(
+                  update && _needsUpdate
+                      ? Icons.warning_amber_rounded
+                      : Icons.calendar_month_rounded,
                   size: 18,
                   color: onButton,
                 ),
@@ -223,8 +247,8 @@ class _SeasonCalendarSyncButtonState extends State<SeasonCalendarSyncButton> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        _writing ? 'Ajout en cours…' : _seasonCalendarCaption,
-                        maxLines: 1,
+                        caption,
+                        maxLines: update && _needsUpdate ? 2 : 1,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.inter(
                           fontSize: 11.5,

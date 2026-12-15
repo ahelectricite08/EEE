@@ -77,7 +77,13 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
-    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    // BOM 33.7.0 : common 21.0.0, firestore 25.1.1, messaging 24.1.0.
+    // Timestamp n’est que dans firebase-common. Un BOM 32.8.0 laisse
+    // firestore 24.11.0 (qui contient aussi Timestamp) face à messaging 24
+    // exigé par live_activities. enforcedPlatform empêche ce mélange.
+    // Dépendance directe : le plugin Flutter ne réexporte pas messaging.
+    implementation(enforcedPlatform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-messaging")
 }
 
 val syncFlutterDebugApk by tasks.registering(org.gradle.api.tasks.Copy::class) {

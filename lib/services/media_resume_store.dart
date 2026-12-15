@@ -88,6 +88,7 @@ class MediaResumeStore extends ChangeNotifier {
     required String title,
     required Duration position,
     required Duration duration,
+    String? imageUrl,
     String? durationLabel,
   }) {
     return upsert(
@@ -96,6 +97,7 @@ class MediaResumeStore extends ChangeNotifier {
         title: title,
         position: position,
         duration: duration,
+        imageUrl: imageUrl,
         durationLabel: durationLabel,
       ),
     );
@@ -142,7 +144,9 @@ class MediaResumeStore extends ChangeNotifier {
     for (var i = 0; i < a.length; i++) {
       if (a[i].key != b[i].key ||
           a[i].positionMs != b[i].positionMs ||
-          a[i].durationMs != b[i].durationMs) {
+          a[i].durationMs != b[i].durationMs ||
+          a[i].imageUrl != b[i].imageUrl ||
+          a[i].title != b[i].title) {
         return false;
       }
     }

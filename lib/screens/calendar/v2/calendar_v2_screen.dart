@@ -308,7 +308,7 @@ class CalendarV2ScreenState extends State<CalendarV2Screen> {
       case CalendarV2SubTab.classement:
         return widget.hooks.classement(context, _filter.tab == CalendarCat.r2);
       case CalendarV2SubTab.recap:
-        return widget.hooks.recap(context);
+        return widget.hooks.recap(context, _filter.tab);
     }
   }
 

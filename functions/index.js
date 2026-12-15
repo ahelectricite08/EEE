@@ -50,3 +50,6 @@ const benevoleDispos = require('./benevole_dispos');
 exports.listBenevoleMatches = benevoleDispos.listBenevoleMatches;
 exports.submitBenevoleAvailability = benevoleDispos.submitBenevoleAvailability;
 exports.benevolesDesk = benevoleDispos.benevolesDesk;
+
+const benevoleScriptGen = require('./benevole_script_gen');
+exports.syncBenevoleMatchScript = benevoleScriptGen.syncBenevoleMatchScript;

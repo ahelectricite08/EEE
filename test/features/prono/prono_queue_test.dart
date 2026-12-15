@@ -24,7 +24,7 @@ PronoMatchListItem _m({
 }
 
 void main() {
-  test('file prono : Sedan R1 et coupe, jamais R2 ni un autre club', () {
+  test('file prono : R1 toute la poule + coupe Sedan, jamais R2', () {
     final rows = [
       _m(id: 'fff_r1', team1: 'Sedan Ardennes CS', team2: 'Épernay'),
       _m(
@@ -38,6 +38,13 @@ void main() {
         id: 'fff_pool',
         team1: 'Hettange GDE FC',
         team2: 'Villerupt Thil ES',
+      ),
+      _m(
+        id: 'fff_cup_other',
+        team1: 'Nancy',
+        team2: 'Metz',
+        competition: 'Coupe de France',
+        date: DateTime(2026, 1, 19),
       ),
       _m(
         id: 'fff_r2',
@@ -60,7 +67,7 @@ void main() {
     ];
 
     final queue = filterPronoQueue(rows);
-    expect(queue.map((m) => m.id), ['fff_r1', 'fff_cup']);
+    expect(queue.map((m) => m.id), ['fff_r1', 'fff_pool', 'fff_cup']);
     expect(
       queue.any((m) => MatchCompetition.isReserveOrR2(m.competition, matchId: m.id)),
       isFalse,

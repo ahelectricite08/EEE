@@ -115,17 +115,24 @@ class _AdherentsTabState extends State<AdherentsTab> {
   }
 
   Future<DateTime?> _pickDateTime(DateTime initial) async {
+    // Pas de locale: ici — MaterialApp est déjà fr_FR ; un override async
+    // fait planter DatePickerDialog (No MaterialLocalizations found).
     final date = await showDatePicker(
       context: context,
       initialDate: initial,
       firstDate: DateTime(2024),
       lastDate: DateTime(2035),
-      locale: const Locale('fr', 'FR'),
+      useRootNavigator: true,
     );
     if (date == null || !mounted) return null;
     final time = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.fromDateTime(initial),
+      useRootNavigator: true,
+      builder: (ctx, child) => MediaQuery(
+        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true),
+        child: child ?? const SizedBox.shrink(),
+      ),
     );
     if (!mounted) return null;
     return DateTime(

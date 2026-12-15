@@ -205,8 +205,10 @@ class _MainNavigationState extends State<MainNavigation>
           settings: settings,
           builder: (_) => HomeScreen(
             onSwitchTab: _setMainTab,
-            onOpenGlobalSearch: () =>
-                setState(() => _globalSearchOpen = true),
+            onOpenGlobalSearch: () {
+              setState(() => _globalSearchOpen = true);
+              _publishPipClearance();
+            },
           ),
         );
       },
@@ -217,9 +219,20 @@ class _MainNavigationState extends State<MainNavigation>
     final canPop = _homeTabNavigatorKey.currentState?.canPop() ?? false;
     if (canPop == _homeHasPushedRoute) return;
     setState(() => _homeHasPushedRoute = canPop);
+    _publishPipClearance();
   }
 
   bool get _hideFloatingNav => _globalSearchOpen || _homeHasPushedRoute;
+
+  void _publishPipClearance() {
+    final v = _hideFloatingNav ? 16.0 : 88.0;
+    if (DvcrPipDock.shellNavClearance.value != v) {
+      DvcrPipDock.shellNavClearance.value = v;
+    }
+    if (DvcrPipDock.shellSuppressFloating.value != _globalSearchOpen) {
+      DvcrPipDock.shellSuppressFloating.value = _globalSearchOpen;
+    }
+  }
 
   Widget _matchesScreenChild() {
     return _matchesScreenCache ??= MatchesScreen(key: _matchesScreenKey);
@@ -264,6 +277,9 @@ class _MainNavigationState extends State<MainNavigation>
       end: Offset.zero,
     ).animate(curve);
     _startHeroImageWarming();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _publishPipClearance();
+    });
   }
 
   void _warmRemotePhoto(String raw, [int revisionMillis = 0]) {
@@ -364,6 +380,8 @@ class _MainNavigationState extends State<MainNavigation>
     _tabSwitchAnim.dispose();
     _navScaleResetTimer?.cancel();
     _navScaleNotifier.dispose();
+    DvcrPipDock.shellNavClearance.value = 88;
+    DvcrPipDock.shellSuppressFloating.value = false;
     super.dispose();
   }
 
@@ -557,19 +575,15 @@ class _MainNavigationState extends State<MainNavigation>
               ),
             ),
             const NetworkBanner(),
-            // ── Lecteur podcast flottant & déplaçable
-            if (!widget.guestMode)
-              _DraggablePodcastPlayer(
-                navClearance: _hideFloatingNav ? 16 : 88,
-              ),
-            // ── Mini-lecteur DVCR TV (exclusif avec le podcast)
-            HomeVideoMiniPlayerHost(
-              navClearance: _hideFloatingNav ? 16 : 88,
-            ),
+            // Mini vidéo / podcast : [_DvcrFloatingMediaHost] dans
+            // MaterialApp.builder (au-dessus des routes racine, ex. salon).
             if (_globalSearchOpen)
               Positioned.fill(
                 child: GlobalSearchScreen(
-                  onDismiss: () => setState(() => _globalSearchOpen = false),
+                  onDismiss: () {
+                    setState(() => _globalSearchOpen = false);
+                    _publishPipClearance();
+                  },
                 ),
               ),
           ],
@@ -584,6 +598,7 @@ class _MainNavigationState extends State<MainNavigation>
   bool _handleSystemBack() {
     if (_globalSearchOpen) {
       setState(() => _globalSearchOpen = false);
+      _publishPipClearance();
       return true;
     }
     final root = dvcrNavigatorKey.currentState;

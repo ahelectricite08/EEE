@@ -8,8 +8,8 @@ import '../../admin_palette.dart';
 
 /// Bandeau « Synchroniser maintenant » (Admin › Matchs).
 ///
-/// La sync passe par cet appareil : le WAF FFF bloque Google Cloud.
-/// Dernier résultat lu dans `app_config/fff_sync_status`.
+/// Affiche le dernier succès (`lastOkAt` / `script` / `device`).
+/// Bouton = sync appareil (secours). Cron hors GCP = source primaire.
 class FffSyncNowCard extends StatefulWidget {
   const FffSyncNowCard({super.key, required this.accent});
 
@@ -126,25 +126,66 @@ class _FffSyncNowCardState extends State<FffSyncNowCard> {
   }
 }
 
-/// Résumé lisible du dernier run (appareil prioritaire, le cloud est bloqué).
+/// Résumé lisible : préfère `lastOkAt` (script/PC/cron), puis `device`.
+/// Filet stale : > 6 h depuis le dernier succès → isError.
 @visibleForTesting
 ({String text, bool isError}) fffSyncStatusLine(
   Map<String, dynamic>? doc, {
   DateTime? now,
+  Duration staleAfter = const Duration(hours: 6),
 }) {
+  final clock = now ?? DateTime.now();
+  int n(Object? v) => v is num ? v.round() : 0;
+
+  final lastOkAt = doc?['lastOkAt'];
+  if (lastOkAt is Timestamp) {
+    final okAt = lastOkAt.toDate();
+    final source = (doc?['lastOkSource'] as String?)?.trim();
+    final sourceLabel = switch (source) {
+      'script' => 'cron/PC',
+      'device' || 'admin_button' => 'téléphone',
+      'cloud' => 'cloud (souvent bloqué)',
+      null || '' => 'sync',
+      _ => source,
+    };
+    final payload = doc?[source ?? ''] is Map
+        ? doc![source] as Map
+        : (doc?['script'] is Map
+            ? doc!['script'] as Map
+            : (doc?['device'] is Map ? doc!['device'] as Map : const {}));
+    final bits = <String>[
+      if (n(payload['matchesWritten']) > 0)
+        '${n(payload['matchesWritten'])} fiche(s) match',
+      if (n(payload['rankingJournee']) > 0)
+        'classement J${n(payload['rankingJournee'])}',
+    ];
+    final stale = clock.difference(okAt) > staleAfter;
+    final when = _ago(okAt, clock);
+    final detail = bits.isEmpty ? sourceLabel : '$sourceLabel · ${bits.join(' · ')}';
+    if (stale) {
+      return (
+        text: 'Sync en retard (dernier OK $when, $detail).',
+        isError: true,
+      );
+    }
+    return (text: 'Dernière synchro $when · $detail', isError: false);
+  }
+
   final device = doc?['device'];
   if (device is! Map) {
-    return (text: 'Jamais synchronisé depuis un appareil admin.', isError: false);
+    return (
+      text: 'Jamais synchronisé (cron PC / téléphone admin).',
+      isError: false,
+    );
   }
   final at = device['at'];
-  final when = at is Timestamp ? _ago(at.toDate(), now ?? DateTime.now()) : '';
+  final when = at is Timestamp ? _ago(at.toDate(), clock) : '';
   if (device['ok'] != true) {
     return (
       text: 'Dernier essai $when : API FFF injoignable, rien modifié.',
       isError: true,
     );
   }
-  int n(Object? v) => v is num ? v.round() : 0;
   final bits = <String>[
     '${n(device['matchesWritten'])} fiche(s) match',
     if (n(device['rankingJournee']) > 0) 'classement J${n(device['rankingJournee'])}',

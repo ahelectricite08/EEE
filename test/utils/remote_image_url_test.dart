@@ -56,4 +56,22 @@ void main() {
       isTrue,
     );
   });
+
+  test('normalizeHttpImageUrl accepts any http(s) CDN without extension', () {
+    expect(
+      normalizeHttpImageUrl(
+        'https://cdn.example.com/v1/resize?id=abc&w=200',
+      ),
+      'https://cdn.example.com/v1/resize?id=abc&w=200',
+    );
+    expect(
+      normalizeHttpImageUrl('http://img.example/crest'),
+      'http://img.example/crest',
+    );
+    expect(normalizeHttpImageUrl('  https://a.b/c.png  '), 'https://a.b/c.png');
+    expect(normalizeHttpImageUrl(''), isNull);
+    expect(normalizeHttpImageUrl('ftp://x/y.png'), isNull);
+    expect(normalizeHttpImageUrl('not-a-url'), isNull);
+    expect(normalizeHttpImageUrl('https://'), isNull);
+  });
 }

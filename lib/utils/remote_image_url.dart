@@ -7,6 +7,26 @@ const kDvcrImageHttpHeaders = <String, String>{
   'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
 };
 
+/// Longueur max raisonnable pour une URL d’image collée en admin (Firestore).
+const kDvcrRemoteImageUrlMaxLength = 2048;
+
+/// Normalise une URL d’image collée (logos clubs, photos, etc.).
+///
+/// Accepte **tout** `http://` ou `https://` avec un hôte — pas de whitelist
+/// de domaine, pas d’extension `.png`/`.jpg` obligatoire (CDN sans suffixe OK).
+///
+/// Retourne `null` si vide, trop long, ou pas une URL http(s) utilisable.
+String? normalizeHttpImageUrl(String? raw) {
+  final t = (raw ?? '').trim();
+  if (t.isEmpty) return null;
+  if (t.length > kDvcrRemoteImageUrlMaxLength) return null;
+  final uri = Uri.tryParse(t);
+  if (uri == null || uri.host.isEmpty) return null;
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme != 'http' && scheme != 'https') return null;
+  return t;
+}
+
 /// Canva `media.canva.com` : URLs signées, hotlink souvent refusé (403),
 /// et `exp=` périme. Ne jamais les passer à [NetworkImage].
 bool looksLikeCanvaHotlinkUrl(String url) {

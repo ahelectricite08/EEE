@@ -1,5 +1,6 @@
 import 'package:dvcr/features/community/domain/tribune_hub.dart';
 import 'package:dvcr/features/community/presentation/widgets/tribune_salon_skin.dart';
+import 'package:dvcr/features/home/domain/home_affiche.dart';
 import 'package:dvcr/features/home/presentation/widgets/home_palette.dart';
 import 'package:dvcr/features/home/presentation/widgets/home_theme.dart';
 import 'package:dvcr/features/home/presentation/widgets/home_type.dart';
@@ -255,7 +256,9 @@ class _LiveCard extends StatelessWidget {
     final emission = live.kind == TribuneLiveKind.emission;
     final rail = emission
         ? const Color(0xFFB0521A)
-        : dvcrCompetitionColor(live.tone);
+        : live.tone == HomeCompetitionTone.cup
+            ? homeCupBlue
+            : dvcrCompetitionColor(live.tone);
     final lines = ticker.take(3).toList();
     return Column(
       key: const Key('tribune-live'),

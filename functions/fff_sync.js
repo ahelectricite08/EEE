@@ -1785,8 +1785,9 @@ async function _writeMatch(db, match, seenIds, cfg, options = {}) {
     }
   }
 
-  // `manual` protège le SCORE seulement. Date, statut, logos, fffId continuent
-  // d’être alignés. Le rattachement d’un doublon staff retire le drapeau.
+  // `manual` protège le SCORE seulement. Date, statut, fffId continuent
+  // d’être alignés. Logos : on garde ceux déjà en fiche (admin), FFF ne
+  // remplit que les trous. Le rattachement d’un doublon staff retire le drapeau.
   const scoreLocked = !!(prevData && prevData.manual === true && !linkedFromManualTwin);
 
   const prevFields = prevData ? _fffMatchFieldsFromDoc(prevData) : null;
@@ -1888,12 +1889,42 @@ function _isSedanCssaReminderMatch(m) {
   return isSedanCssaMatch(m.team1, m.team2);
 }
 
-function _defaultMatchReminderTitle() {
-  return '⚽ Match Sedan';
+function _matchReminderCompetitionLabel(m) {
+  const raw = String(m?.competition || '').trim();
+  if (!raw || raw.toLowerCase() === 'championnat') return 'Régional 1';
+  return raw;
+}
+
+function _matchReminderKickoffLabel(m) {
+  const ms = m?.date?.toMillis?.() ?? null;
+  if (!ms) return '';
+  try {
+    return new Intl.DateTimeFormat('fr-FR', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(ms));
+  } catch (_) {
+    return '';
+  }
+}
+
+function _defaultMatchReminderTitle(m) {
+  const a = String(m?.team1 || '').trim() || '?';
+  const b = String(m?.team2 || '').trim() || '?';
+  return `⚽ ${a} – ${b}`;
 }
 
 function _defaultMatchReminderBody(m) {
-  const a = m.team1 || '?';
-  const b = m.team2 || '?';
-  return `${a} vs ${b} — même rendez-vous que sur l’accueil.`;
+  const parts = [];
+  const comp = _matchReminderCompetitionLabel(m);
+  if (comp) parts.push(comp);
+  const kick = _matchReminderKickoffLabel(m);
+  if (kick) parts.push(kick);
+  if (parts.length === 0) {
+    return 'Tous les détails du match sont dans l’app.';
+  }
+  return `${parts.join(' · ')}. Tous les détails dans l’app.`;
 }

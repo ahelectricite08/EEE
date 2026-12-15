@@ -242,6 +242,62 @@ void main() {
     expect(store.snapshot.eventsFor('CSSA').containsKey('old'), isTrue);
   });
 
+  test('needsDeviceUpdate : détecte horaire / matchs changés', () async {
+    final store = MemorySeasonCalendarSyncStore();
+    var catalog = <MatchModel>[
+      _match(id: 'a', date: DateTime(2026, 11, 7, 18, 30), team2: 'Épernay'),
+      _match(
+        id: 'b',
+        date: DateTime(2026, 11, 21, 15),
+        team2: 'Reims Sainte-Anne',
+      ),
+    ];
+    Future<List<MatchModel>> load(DateTime _, DateTime __) async => catalog;
+
+    final gate = _Gate();
+    await FavoriteTeamCalendarService.syncToDevice(
+      favoriteTeam: 'CSSA',
+      now: now,
+      gateway: gate,
+      store: store,
+      loadMatches: load,
+    );
+    expect(
+      await FavoriteTeamCalendarService.needsDeviceUpdate(
+        favoriteTeam: 'CSSA',
+        now: now,
+        store: store,
+        loadMatches: load,
+      ),
+      isFalse,
+    );
+
+    catalog = [
+      _match(id: 'a', date: DateTime(2026, 11, 7, 20), team2: 'Épernay'),
+      catalog[1],
+    ];
+    expect(
+      await FavoriteTeamCalendarService.needsDeviceUpdate(
+        favoriteTeam: 'CSSA',
+        now: now,
+        store: store,
+        loadMatches: load,
+      ),
+      isTrue,
+    );
+
+    catalog = [catalog[1]];
+    expect(
+      await FavoriteTeamCalendarService.needsDeviceUpdate(
+        favoriteTeam: 'CSSA',
+        now: now,
+        store: store,
+        loadMatches: load,
+      ),
+      isTrue,
+    );
+  });
+
   test('aucun horaire connu, permission refusée, équipe vide', () async {
     final gate = _Gate();
     final store = MemorySeasonCalendarSyncStore();

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>DVCR · Bureau des dispos</title>
-  <base href="/benevoles/">
+  <base href="%%BASE%%">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -62,6 +62,15 @@
       color: var(--ink);
     }
     textarea { min-height: 72px; resize: vertical; }
+    textarea.tall { min-height: 180px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+    details.template > summary {
+      cursor: pointer;
+      font-weight: 800;
+      color: var(--green);
+      list-style: none;
+    }
+    details.template > summary::-webkit-details-marker { display: none; }
+    .hint { font-size: 12px; color: var(--soft); line-height: 1.4; margin: 0 0 8px; }
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .checks { display: flex; flex-wrap: wrap; gap: 12px 18px; margin-top: 8px; }
     .checks label { font-weight: 600; margin: 0; }
@@ -105,6 +114,9 @@
     th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
     th { font-size: 11px; letter-spacing: 0.04em; color: var(--soft); }
     .slot { display: grid; grid-template-columns: 1.2fr 1.4fr; gap: 8px; align-items: center; margin-bottom: 8px; }
+    .slot select option[data-status="PRESENT"] { font-weight: 600; }
+    .slot select option[data-status="ABSENT"] { color: var(--soft); }
+    #plan-filter { margin-bottom: 10px; }
     .cat { margin-top: 12px; }
     .cat h3 { margin: 0 0 6px; font-size: 13px; color: var(--green); }
     .post {
@@ -127,7 +139,7 @@
   <header>
     <div class="mark">DRAPEAU VERT CARTON ROUGE</div>
     <h1>Bureau des dispos</h1>
-    <p>Tu publies les événements. Les bénévoles répondent dans l’app : Profil → Bénévoles → Disponibilités. Réservé au Community Manager et aux admins.</p>
+    <p>Tu publies les événements. À chaque Enregistrer, un script (météo + planning) est généré pour l’app. Quand le script est prêt avec des affectés, les dispos se ferment pour ce match. Tu peux encore modifier le script et renvoyer une notif « Script modifié ». Réservé au Community Manager et aux admins.</p>
   </header>
   <main>
     <section id="login" class="card">
@@ -161,6 +173,30 @@
         <h2>Événements</h2>
         <div id="event-list"></div>
       </div>
+      <details class="card template" id="template-card">
+        <summary>Modèle du script (tous les matchs)</summary>
+        <p class="hint">
+          Surcharge le modèle intégré (consignes d’intro + postes). Match / météo / équipe restent automatiques.
+          Après enregistrement, régénère un événement pour appliquer. CM et admin.
+        </p>
+        <label for="tpl-title">Titre H1 du script</label>
+        <input id="tpl-title" type="text" maxlength="120" placeholder="Script - Jour de Match DVCR">
+        <label for="tpl-intro">Consignes d’intro (une ligne = une consigne)</label>
+        <textarea id="tpl-intro" maxlength="4000" placeholder="MERCI de PORTER LA TENUE ROBEY…"></textarea>
+        <label for="tpl-global">Notes supplémentaires (toujours ajoutées)</label>
+        <textarea id="tpl-global" maxlength="2000" placeholder="Ex. nouvelle consigne club…"></textarea>
+        <div class="checks">
+          <label><input id="tpl-override" type="checkbox"> Remplacer les consignes de postes (JSON)</label>
+        </div>
+        <label for="tpl-sections">Sections postes (JSON)</label>
+        <textarea id="tpl-sections" class="tall" maxlength="900000" spellcheck="false"></textarea>
+        <div class="actions">
+          <button id="tpl-load-default" type="button" class="ghost">Charger le modèle intégré</button>
+          <button id="tpl-save" type="button">Enregistrer le modèle</button>
+          <button id="tpl-reset" type="button" class="ghost">Revenir au modèle intégré</button>
+        </div>
+        <p id="tpl-msg" class="msg"></p>
+      </details>
       <form id="editor" class="card" hidden>
         <h2 id="editor-title">Événement</h2>
         <div class="row">
@@ -211,11 +247,14 @@
         </div>
         <label for="extra">Consignes (covoiturage, accès…)</label>
         <textarea id="extra" maxlength="2000"></textarea>
+        <label for="script-extra">Notes script (ce match uniquement)</label>
+        <textarea id="script-extra" maxlength="2000" placeholder="Ajoutées dans le script généré (sous les consignes d’intro)."></textarea>
         <div class="checks">
           <label><input id="published" type="checkbox" checked> Publié dans l’app</label>
           <label><input id="open" type="checkbox" checked> Dispos ouvertes</label>
           <label><input id="planning" type="checkbox"> Montrer le poste aux bénévoles</label>
         </div>
+        <p id="script-status" class="hint"></p>
         <div id="posts"></div>
         <div class="actions">
           <button type="submit">Enregistrer l’événement</button>
@@ -241,11 +280,14 @@
       </section>
       <section id="plan" class="card" hidden>
         <h2>Affectation des postes</h2>
-        <p class="who">Une personne, un poste. La proposition suit les vœux et les postes cochés dans l’app.</p>
+        <p class="who">Une personne, un poste. Tu peux affecter n’importe quel bénévole Team DVCR, même s’il n’a pas répondu présent. La proposition auto privilégie les présents et leurs vœux.</p>
+        <label for="plan-filter">Rechercher un bénévole</label>
+        <input id="plan-filter" type="search" placeholder="Nom ou e-mail…" autocomplete="off">
         <div id="slots"></div>
         <div class="actions">
           <button id="propose" type="button" class="ghost">Proposer une répartition</button>
           <button id="save-plan" type="button">Enregistrer le planning</button>
+          <button id="resend-script" type="button" class="ghost" hidden>Régénérer + notif « Script modifié »</button>
         </div>
         <p id="plan-msg" class="msg"></p>
       </section>
@@ -286,6 +328,8 @@
     let unsubEvents = null;
     let unsubReplies = null;
     let unsubAffect = null;
+    let unsubScriptWatch = null;
+    let scriptWatchTimer = null;
     let me = null;
     let planDirty = false;
 
@@ -298,6 +342,66 @@
       const el = document.getElementById(id);
       el.textContent = text || '';
       el.classList.toggle('bad', !!bad);
+    }
+    function clearScriptWatch() {
+      if (unsubScriptWatch) {
+        unsubScriptWatch();
+        unsubScriptWatch = null;
+      }
+      if (scriptWatchTimer) {
+        clearTimeout(scriptWatchTimer);
+        scriptWatchTimer = null;
+      }
+    }
+    /** Suit scriptGenStatus posé par syncBenevoleMatchScript (souvent 2–10 s). */
+    function awaitScriptGeneration(eventId, msgId) {
+      if (!eventId) return;
+      clearScriptWatch();
+      const startedAt = Date.now() - 5000;
+      setMsg(
+        msgId,
+        'Script en cours de génération… (souvent 2 à 10 s, jusqu’à ~30 s au premier lancement)',
+      );
+      unsubScriptWatch = db.collection('benevole_events').doc(eventId).onSnapshot(
+        (snap) => {
+          const d = snap.data() || {};
+          const status = String(d.scriptGenStatus || '');
+          const at =
+            d.scriptGenAt && typeof d.scriptGenAt.toMillis === 'function'
+              ? d.scriptGenAt.toMillis()
+              : 0;
+          if (!status || at < startedAt) return;
+          if (status === 'ready') {
+            clearScriptWatch();
+            const closed = d.open === false;
+            setMsg(
+              msgId,
+              closed
+                ? 'Script prêt — dispos fermées pour ce match. Visible dans l’espace bénévoles (Documents / Scripts).'
+                : 'Script prêt — visible dans l’espace bénévoles (Documents / Scripts). Dispos encore ouvertes (pas d’affecté).',
+            );
+          } else if (status === 'error') {
+            clearScriptWatch();
+            const detail = String(d.scriptGenError || '').trim();
+            setMsg(
+              msgId,
+              detail
+                ? `Échec de la génération du script : ${detail}`
+                : 'Échec de la génération du script. Réessaie dans un instant.',
+              true,
+            );
+          }
+        },
+        () => {},
+      );
+      scriptWatchTimer = setTimeout(() => {
+        clearScriptWatch();
+        setMsg(
+          msgId,
+          'Génération lente ou bloquée. Vérifie Scripts dans l’app, ou réenregistre pour relancer.',
+          true,
+        );
+      }, 45000);
     }
     function nameOf(data, fallback) {
       const direct = String((data && data.displayName) || '').trim();
@@ -400,6 +504,85 @@
           pastAssignments: 0
         }));
     }
+    /** Toute la Team DVCR — affectable même sans réponse « présent ». */
+    function assignablePeople() {
+      const byId = new Map();
+      const replyByUid = new Map(replies.map((row) => [row.uid, row]));
+      team.forEach((data, uid) => {
+        const reply = replyByUid.get(uid);
+        const status = reply
+          ? String(reply.status || '').toUpperCase()
+          : 'SILENT';
+        const statusLabel = status === 'PRESENT'
+          ? 'présent'
+          : status === 'ABSENT'
+            ? 'absent'
+            : 'sans réponse';
+        const displayName = nameOf(data, data.email || data.emailLower || 'Bénévole');
+        byId.set(uid, {
+          userId: uid,
+          displayName,
+          email: String(data.email || data.emailLower || '').trim(),
+          status,
+          statusLabel,
+          label: `${displayName} · ${statusLabel}`,
+          postes: (profils.get(uid) && profils.get(uid).postes) || [],
+          wishes: (reply && reply.wishes) || [],
+          pastAssignments: 0
+        });
+      });
+      replies.forEach((row) => {
+        if (byId.has(row.uid)) return;
+        const status = String(row.status || '').toUpperCase() || 'SILENT';
+        const statusLabel = status === 'PRESENT'
+          ? 'présent'
+          : status === 'ABSENT'
+            ? 'absent'
+            : 'sans réponse';
+        const displayName = row.displayName || row.email || 'Bénévole';
+        byId.set(row.uid, {
+          userId: row.uid,
+          displayName,
+          email: String(row.email || '').trim(),
+          status,
+          statusLabel,
+          label: `${displayName} · ${statusLabel}`,
+          postes: (profils.get(row.uid) && profils.get(row.uid).postes) || [],
+          wishes: row.wishes || [],
+          pastAssignments: 0
+        });
+      });
+      return [...byId.values()].sort((a, b) => {
+        const rank = (s) => (s === 'PRESENT' ? 0 : s === 'ABSENT' ? 2 : 1);
+        const d = rank(a.status) - rank(b.status);
+        if (d) return d;
+        return String(a.displayName).localeCompare(String(b.displayName), 'fr');
+      });
+    }
+    function applyPlanFilter() {
+      const q = String(document.getElementById('plan-filter').value || '')
+        .trim()
+        .toLowerCase();
+      document.querySelectorAll('#slots select').forEach((select) => {
+        const selected = select.value;
+        [...select.options].forEach((opt) => {
+          if (!opt.value) {
+            opt.hidden = false;
+            return;
+          }
+          if (opt.value === selected) {
+            opt.hidden = false;
+            return;
+          }
+          if (!q) {
+            opt.hidden = false;
+            return;
+          }
+          const hay = `${opt.textContent || ''} ${opt.getAttribute('data-email') || ''}`.toLowerCase();
+          opt.hidden = !hay.includes(q);
+        });
+      });
+    }
     function renderEvents() {
       const host = document.getElementById('event-list');
       host.replaceChildren();
@@ -415,10 +598,14 @@
         btn.type = 'button';
         btn.className = 'event' + (event.id === selectedId ? ' on' : '');
         const title = (event.title || '').trim() || `${event.homeTeam} – ${event.awayTeam}`;
+        const scriptReady = String(event.scriptGenStatus || '') === 'ready';
         const flags = [
           event.published ? '<span class="badge live">Publié</span>' : '<span class="badge">Brouillon</span>',
-          event.open ? '<span class="badge live">Dispos ouvertes</span>' : '<span class="badge shut">Dispos closes</span>'
-        ].join('');
+          event.open
+            ? '<span class="badge live">Dispos ouvertes</span>'
+            : '<span class="badge shut">Dispos closes</span>',
+          scriptReady ? '<span class="badge live">Script prêt</span>' : ''
+        ].filter(Boolean).join('');
         btn.innerHTML = `<strong>${esc(title)}</strong><small>${esc(whenLabel(event.kickoffAt))} · ${flags}</small>`;
         btn.addEventListener('click', () => openEvent(event.id));
         host.appendChild(btn);
@@ -435,12 +622,29 @@
       document.getElementById('venue').value = event ? (event.venue || '') : '';
       document.getElementById('city').value = event ? (event.city || '') : '';
       document.getElementById('extra').value = event ? (event.extraInfo || '') : '';
+      document.getElementById('script-extra').value = event ? (event.scriptExtraNotes || '') : '';
       document.getElementById('published').checked = event ? event.published === true : true;
       document.getElementById('open').checked = event ? event.open === true : true;
       document.getElementById('planning').checked = event ? event.planningVisible === true : false;
       renderPostPicker(event ? (event.posts || []) : null);
       document.getElementById('delete-event').hidden = !event;
+      document.getElementById('resend-script').hidden = !event;
+      if (!event) document.getElementById('plan-filter').value = '';
       document.getElementById('editor-title').textContent = event ? 'Modifier l’événement' : 'Nouvel événement';
+      const statusEl = document.getElementById('script-status');
+      if (!event) {
+        statusEl.textContent = '';
+      } else if (String(event.scriptGenStatus || '') === 'ready') {
+        statusEl.textContent = event.open
+          ? 'Script prêt. Les dispos restent ouvertes tant qu’il n’y a pas d’affecté — elles se ferment dès qu’au moins une personne est au planning.'
+          : 'Script prêt — dispos fermées pour ce match (les bénévoles ne voient plus la demande de dispo). Tu peux encore modifier et renvoyer.';
+      } else if (String(event.scriptGenStatus || '') === 'pending') {
+        statusEl.textContent = 'Génération du script en cours…';
+      } else if (String(event.scriptGenStatus || '') === 'error') {
+        statusEl.textContent = `Échec script : ${String(event.scriptGenError || 'erreur').trim()}`;
+      } else {
+        statusEl.textContent = 'Pas encore de script généré pour ce match.';
+      }
       createdAt = event ? event.createdAt : null;
       createdBy = event ? event.createdBy : (me && me.uid);
     }
@@ -483,7 +687,7 @@
       const event = events.find((item) => item.id === selectedId);
       const slots = slotsOf(event ? event.posts : selectedPosts());
       const byId = new Map(affectations.map((row) => [row.id, row]));
-      const people = presentPeople();
+      const people = assignablePeople();
       if (!slots.length) {
         const p = document.createElement('p');
         p.className = 'who';
@@ -508,7 +712,10 @@
         people.forEach((person) => {
           const opt = document.createElement('option');
           opt.value = person.userId;
-          opt.textContent = person.displayName;
+          opt.textContent = person.label || person.displayName;
+          opt.setAttribute('data-display-name', person.displayName || '');
+          opt.setAttribute('data-status', person.status || '');
+          if (person.email) opt.setAttribute('data-email', person.email);
           select.appendChild(opt);
         });
         const current = byId.get(id);
@@ -516,20 +723,23 @@
           const opt = document.createElement('option');
           opt.value = current.userId;
           opt.textContent = current.displayName || current.userId;
+          opt.setAttribute('data-display-name', current.displayName || current.userId);
           select.appendChild(opt);
         }
         select.value = current && current.userId ? current.userId : '';
-        select.addEventListener('change', () => { planDirty = true; });
+        select.addEventListener('change', () => { planDirty = true; applyPlanFilter(); });
         line.appendChild(label);
         line.appendChild(select);
         host.appendChild(line);
       });
+      applyPlanFilter();
     }
     function stopDetail() {
       if (unsubReplies) unsubReplies();
       if (unsubAffect) unsubAffect();
       unsubReplies = null;
       unsubAffect = null;
+      clearScriptWatch();
     }
     function openEvent(id) {
       selectedId = id;
@@ -601,6 +811,21 @@
         if (current) {
           if (!createdAt && current.createdAt) createdAt = current.createdAt;
           if (!createdBy && current.createdBy) createdBy = current.createdBy;
+          // Rafraîchir statut script / dispos sans écraser une saisie en cours
+          // sauf champs dérivés (statut + cases si génération vient de finir).
+          const statusEl = document.getElementById('script-status');
+          if (statusEl && !editorEl.hidden) {
+            document.getElementById('open').checked = current.open === true;
+            if (String(current.scriptGenStatus || '') === 'ready') {
+              statusEl.textContent = current.open
+                ? 'Script prêt. Les dispos restent ouvertes tant qu’il n’y a pas d’affecté — elles se ferment dès qu’au moins une personne est au planning.'
+                : 'Script prêt — dispos fermées pour ce match (les bénévoles ne voient plus la demande de dispo). Tu peux encore modifier et renvoyer.';
+            } else if (String(current.scriptGenStatus || '') === 'pending') {
+              statusEl.textContent = 'Génération du script en cours…';
+            } else if (String(current.scriptGenStatus || '') === 'error') {
+              statusEl.textContent = `Échec script : ${String(current.scriptGenError || 'erreur').trim()}`;
+            }
+          }
         }
         renderEvents();
       }, (err) => setMsg('login-msg', err.message || 'Liste indisponible', true));
@@ -624,6 +849,7 @@
       document.getElementById('who').textContent = `${me.name} · ${me.email}`;
       await loadDirectories();
       watchEvents();
+      loadTemplateForm();
     }
 
     document.getElementById('login-form').addEventListener('submit', async (event) => {
@@ -673,12 +899,15 @@
         venue: document.getElementById('venue').value.trim(),
         city: document.getElementById('city').value.trim(),
         extraInfo: document.getElementById('extra').value.trim(),
+        scriptExtraNotes: document.getElementById('script-extra').value.trim(),
         published: document.getElementById('published').checked,
         open: document.getElementById('open').checked,
         planningVisible: document.getElementById('planning').checked,
         posts,
         createdBy: createdBy || me.uid,
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        // Déclenche la génération auto du script (météo + planning).
+        scriptRefreshAt: firebase.firestore.FieldValue.serverTimestamp()
       };
       if (!payload.homeTeam || !payload.awayTeam) {
         setMsg('editor-msg', 'Les deux équipes sont obligatoires.', true);
@@ -693,12 +922,12 @@
           const saved = await ref.get();
           createdAt = (saved.data() || {}).createdAt || null;
           createdBy = me.uid;
-          setMsg('editor-msg', 'Événement publié.');
           openEvent(ref.id);
+          awaitScriptGeneration(ref.id, 'editor-msg');
         } else {
           payload.createdAt = createdAt || firebase.firestore.FieldValue.serverTimestamp();
           await db.collection('benevole_events').doc(selectedId).set(payload);
-          setMsg('editor-msg', 'Événement mis à jour.');
+          awaitScriptGeneration(selectedId, 'editor-msg');
         }
       } catch (err) {
         setMsg('editor-msg', (err && err.message) || 'Enregistrement refusé.', true);
@@ -727,6 +956,113 @@
       }
     });
 
+    const TEMPLATE_DOC = 'benevole_script_template';
+    async function loadTemplateForm() {
+      try {
+        const snap = await db.collection('app_config').doc(TEMPLATE_DOC).get();
+        const d = snap.exists ? (snap.data() || {}) : {};
+        document.getElementById('tpl-title').value = String(d.documentTitle || '');
+        const intro = Array.isArray(d.introNotes) ? d.introNotes.join('\n') : '';
+        document.getElementById('tpl-intro').value = intro;
+        const global = Array.isArray(d.globalNotes) ? d.globalNotes.join('\n') : String(d.globalNotes || '');
+        document.getElementById('tpl-global').value = global;
+        document.getElementById('tpl-override').checked = d.overrideSections === true;
+        document.getElementById('tpl-sections').value =
+          Array.isArray(d.sections) ? JSON.stringify(d.sections, null, 2) : '';
+        setMsg('tpl-msg', snap.exists ? 'Modèle personnalisé chargé.' : 'Aucun surcharge — modèle intégré actif.');
+      } catch (err) {
+        setMsg('tpl-msg', (err && err.message) || 'Lecture modèle impossible.', true);
+      }
+    }
+    document.getElementById('tpl-load-default').addEventListener('click', async () => {
+      setMsg('tpl-msg', 'Chargement du modèle intégré…');
+      try {
+        const res = await fetch(
+          'https://europe-west1-drapeau-vert-app.cloudfunctions.net/benevolesDesk/script-template-default.json',
+          { cache: 'no-store' },
+        );
+        if (!res.ok) throw new Error('Modèle intégré indisponible');
+        const data = await res.json();
+        document.getElementById('tpl-title').value = String(data.documentTitle || '');
+        document.getElementById('tpl-intro').value = (data.introNotes || []).join('\n');
+        document.getElementById('tpl-override').checked = true;
+        document.getElementById('tpl-sections').value = JSON.stringify(data.sections || [], null, 2);
+        setMsg('tpl-msg', 'Modèle intégré collé dans le formulaire — enregistre pour l’activer.');
+      } catch (err) {
+        setMsg('tpl-msg', (err && err.message) || 'Chargement refusé.', true);
+      }
+    });
+    document.getElementById('tpl-save').addEventListener('click', async () => {
+      setMsg('tpl-msg', 'Enregistrement du modèle…');
+      try {
+        const override = document.getElementById('tpl-override').checked;
+        let sections = null;
+        if (override) {
+          const raw = document.getElementById('tpl-sections').value.trim();
+          if (!raw) throw new Error('JSON des sections requis si le remplacement est coché.');
+          sections = JSON.parse(raw);
+          if (!Array.isArray(sections)) throw new Error('Les sections doivent être un tableau JSON.');
+        }
+        const introNotes = document.getElementById('tpl-intro').value
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .slice(0, 40);
+        const globalNotes = document.getElementById('tpl-global').value
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .slice(0, 40);
+        const payload = {
+          documentTitle: document.getElementById('tpl-title').value.trim().slice(0, 120),
+          introNotes,
+          globalNotes,
+          overrideSections: override,
+          sections: override ? sections : firebase.firestore.FieldValue.delete(),
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          updatedBy: me && me.uid ? me.uid : null,
+        };
+        await db.collection('app_config').doc(TEMPLATE_DOC).set(payload, { merge: true });
+        setMsg('tpl-msg', 'Modèle enregistré. Régénère un événement pour l’appliquer aux scripts.');
+      } catch (err) {
+        setMsg('tpl-msg', (err && err.message) || 'Enregistrement modèle refusé.', true);
+      }
+    });
+    document.getElementById('tpl-reset').addEventListener('click', async () => {
+      if (!window.confirm('Supprimer la surcharge et revenir au modèle intégré ?')) return;
+      setMsg('tpl-msg', 'Réinitialisation…');
+      try {
+        await db.collection('app_config').doc(TEMPLATE_DOC).delete();
+        document.getElementById('tpl-title').value = '';
+        document.getElementById('tpl-intro').value = '';
+        document.getElementById('tpl-global').value = '';
+        document.getElementById('tpl-override').checked = false;
+        document.getElementById('tpl-sections').value = '';
+        setMsg('tpl-msg', 'Modèle intégré rétabli.');
+      } catch (err) {
+        setMsg('tpl-msg', (err && err.message) || 'Réinit refusée.', true);
+      }
+    });
+    document.getElementById('plan-filter').addEventListener('input', () => {
+      applyPlanFilter();
+    });
+
+    document.getElementById('resend-script').addEventListener('click', async () => {
+      if (!selectedId) return;
+      setMsg('plan-msg', 'Régénération + notif « Script modifié »…');
+      try {
+        await db.collection('benevole_events').doc(selectedId).set({
+          scriptExtraNotes: document.getElementById('script-extra').value.trim(),
+          scriptRefreshAt: firebase.firestore.FieldValue.serverTimestamp(),
+          scriptForceNotifyAt: firebase.firestore.FieldValue.serverTimestamp(),
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        }, { merge: true });
+        awaitScriptGeneration(selectedId, 'plan-msg');
+      } catch (err) {
+        setMsg('plan-msg', (err && err.message) || 'Renvoi refusé.', true);
+      }
+    });
+
     document.getElementById('propose').addEventListener('click', () => {
       const event = events.find((item) => item.id === selectedId);
       const slots = slotsOf(event ? event.posts : []);
@@ -751,13 +1087,18 @@
           keep.add(id);
           const userId = select.value || '';
           const option = select.selectedOptions[0];
+          const displayName = userId
+            ? ((option && option.getAttribute('data-display-name')) ||
+              (option && option.textContent) ||
+              '')
+            : '';
           batch.set(
             db.collection('benevole_events').doc(selectedId).collection('affectations').doc(id),
             {
               postName: select.getAttribute('data-post-name'),
               slotIndex: Number(select.getAttribute('data-slot-index')) || 0,
               userId,
-              displayName: userId ? (option ? option.textContent : '') : '',
+              displayName,
               updatedAt: firebase.firestore.FieldValue.serverTimestamp()
             }
           );
@@ -766,8 +1107,12 @@
           if (!keep.has(doc.id)) batch.delete(doc.ref);
         });
         await batch.commit();
+        await db.collection('benevole_events').doc(selectedId).set({
+          scriptRefreshAt: firebase.firestore.FieldValue.serverTimestamp(),
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
         planDirty = false;
-        setMsg('plan-msg', 'Planning enregistré.');
+        awaitScriptGeneration(selectedId, 'plan-msg');
       } catch (err) {
         setMsg('plan-msg', (err && err.message) || 'Planning refusé.', true);
       }

@@ -4,16 +4,62 @@
 
 | Source | Quand | Statut |
 |---|---|---|
-| Téléphone **admin** (`FffSyncService` → `FffDeviceScoreSync`) | auto à l’ouverture de l’app : toutes les 6 h, toutes les heures sam./dim./lundi matin ; bouton « Synchroniser maintenant » (Admin › Matchs) ou « Synchroniser classement » (onglet Classement) | **source principale** |
-| PC : `node functions/scripts/run_fff_sync_now.js [--dry-run]` | à la main | fonctionne (IP non bloquée) |
-| Cloud Functions `syncFffData*` (cron 2 h, soirs de match, 8 h) | planifié | **bloqué** : le WAF FFF répond 403 à toutes les IP Google Cloud. Le run s’arrête dès la sonde (≈3 s) et n’écrit rien. |
+| **PC Windows** (`sync_now.bat` / tâche à la connexion) | **à l’allumage** (logon) + **manuel** (double-clic `.bat`) | **source primaire** — même merge que Cloud (`runFffCourier` / `fff_sync.js`) |
+| Téléphone **admin** (`FffSyncService` → `FffDeviceScoreSync`) | auto à l’ouverture : ~6 h / ~1 h week-end ; bouton Admin › Matchs | **secours** (idempotent si le PC a déjà sync) |
+| Cloud Functions `syncFffData*` (cron 2 h, soirs de match, 8 h) | planifié | **WAF mort** : 403 sur toutes les IP Google Cloud. Sonde puis abort, **aucune écriture**. Laisser en place comme no-op documenté — **ne pas « réparer » le fetch GCP**. |
+| VPS OVH (`scripts/fff_sync_cron`) | désactivé | **403 WAF** FFF + Firestore depuis cette IP — ne pas réactiver tant que l’egress est filtré |
 
-WAF côté appareil : ne jamais envoyer de User-Agent Chrome depuis Dart (403 — UA et empreinte TLS incohérents). L’UA par défaut `Dart/x (dart:io)` passe. C’est ce qui bloquait le téléphone depuis début décembre.
+### Usage quotidien (Axel, PC Windows)
+
+1. **Allumer le PC / ouvrir la session** → la tâche `DVCR-FFF-Sync-Logon` lance **une** sync en arrière-plan, puis s’arrête. Pas besoin de laisser le PC allumé toute la journée.
+2. **Besoin d’une sync tout de suite** (soir de match, score manquant) → double-clic sur le raccourci Bureau **« DVCR Sync FFF »** ou sur `scripts/fff_sync_cron/sync_now.bat`. Une fenêtre s’affiche, sync, message OK/échec, fermeture automatique.
+3. **Secours** : ouvrir l’app admin sur le téléphone (sync auto ou bouton Admin › Matchs).
+4. **VPS** : inutilisable (403) — ignorer.
+
+Credentials : `%USERPROFILE%\.dvcr\firebase-adminsdk.json` (hors git). Install / réinstall tâche + raccourci :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/fff_sync_cron/install_windows_task.ps1
+```
+
+Idempotence : téléphone + logon + `.bat` partagent les mêmes règles d’écriture (`fffId`, `manual`, scores jamais remis à null). Pas de double corruption.
+
+WAF côté appareil : ne jamais envoyer de User-Agent Chrome depuis Dart (403 — UA et empreinte TLS incohérents). L’UA par défaut `Dart/x (dart:io)` passe.
+
+## Auth / Firebase
+
+- Script et cron : **Firebase Admin** via `GOOGLE_APPLICATION_CREDENTIALS` (service account `firebase-adminsdk-…@drapeau-vert-app.iam.gserviceaccount.com`) ou ADC.
+- **Ne pas forker** le merge : uniquement `functions/scripts/run_fff_sync_now.js` → `runFffCourier` dans `fff_sync.js` (R1 poule entière, coupes Sedan, R2 `sedanOnly`, classements inchangés).
+- Les scheduled Cloud Functions restent ; elles ne cassent rien (abort WAF).
+
+## Statut & filet stale
 
 Dernier résultat de chaque source : `app_config/fff_sync_status`
 (`device`, `cloud`, `script` → `{ ok, reason, matchesWritten, matchesNew, matchesUpdated, rankingJournee, rankingWrites, fetchFail, errors[], at }`,
 plus `lastAt`, `lastOk`, `lastOkAt`, `lastOkSource`).
+
+- Admin › Matchs (`FffSyncNowCard`) : affiche le **dernier succès** (`lastOkAt`) ; **rouge si > 6 h**.
+- Check CLI : `node functions/scripts/check_fff_sync_stale.js [--hours 6]` (exit 2 si stale).
+- Cron VPS : `check_stale.sh` toutes les 6 h → log `logs/stale.log`.
+
 `app_config/fff_daily_auto.doneAt` n’est plus posé quand l’API FFF n’a pas répondu.
+
+## Déploiement rapide
+
+```bash
+# PC (Windows) — source primaire
+# 1) placer le JSON service account dans %USERPROFILE%\.dvcr\firebase-adminsdk.json
+# 2) installer tâche At logon + raccourci Bureau (supprime aussi l’ancien cron 2 h)
+powershell -ExecutionPolicy Bypass -File scripts/fff_sync_cron/install_windows_task.ps1
+# 3) test manuel
+scripts\fff_sync_cron\sync_now.bat
+# ou : powershell -File scripts/fff_sync_cron/run.ps1 -DryRun
+
+# VPS (infra prête ; WAF 403 — ne pas compter dessus)
+bash scripts/fff_sync_cron/deploy_to_vps.sh
+```
+
+Logs : `scripts/fff_sync_cron/logs/` (PC).
 
 ## Règles d’écriture (serveur et appareil identiques)
 

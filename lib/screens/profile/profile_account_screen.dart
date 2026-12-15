@@ -22,7 +22,6 @@ import '../../services/referral_service.dart';
 import '../../services/team_dvcr_members_service.dart';
 import '../../services/user_preferences_service.dart';
 import '../../widgets/favorite_team_picker_sheet.dart';
-import '../tutorial/tutorial_screen.dart';
 import 'profile_avatar_screen.dart';
 import 'profile_palette.dart';
 import 'profile_shell_widgets.dart';
@@ -291,20 +290,6 @@ class _ProfileAccountScreenState extends State<ProfileAccountScreen> {
     }
   }
 
-  Future<void> _replayTutorial() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('tutorial_done_v1', false);
-    if (!mounted) return;
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => TutorialScreen(
-          onDone: () => Navigator.of(context).pop(),
-        ),
-      ),
-    );
-  }
-
   Future<void> _editFavoriteTeam() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || !mounted) return;
@@ -498,13 +483,6 @@ class _ProfileAccountScreenState extends State<ProfileAccountScreen> {
                         title: 'Changer mon mot de passe',
                         subtitle: 'Recevoir un lien sécurisé par e-mail.',
                         onTap: _sendPasswordReset,
-                      ),
-                      _divider(),
-                      _linkRow(
-                        icon: Icons.school_outlined,
-                        title: 'Revoir le tuto',
-                        subtitle: 'Relancer la présentation de l’appli.',
-                        onTap: _replayTutorial,
                       ),
                     ],
                   ),
