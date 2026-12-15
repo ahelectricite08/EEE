@@ -678,7 +678,40 @@ function buildScriptHtml({
   };
 }
 
-function pickHourlyReading(wxJson, kickoff) {
+/** Open-Meteo `timezone: Europe/Paris` → "YYYY-MM-DDTHH:mm" sans offset. */
+const OPEN_METEO_TZ = 'Europe/Paris';
+
+/** Horloge murale YYYY-MM-DDTHH:mm dans un fuseau (indépendant du TZ process). */
+function wallClockInTimeZone(date, timeZone) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const get = (type) => {
+    const hit = parts.find((p) => p.type === type);
+    return hit ? hit.value : '00';
+  };
+  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`;
+}
+
+/** Minutes depuis epoch fictive pour comparer des horloges murales ISO. */
+function wallClockMinutes(raw) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(raw || '').trim());
+  if (!m) return null;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) / 60000;
+}
+
+/**
+ * Open-Meteo renvoie des heures locales sans offset. `new Date('2026-09-12T18:00')`
+ * dépend du TZ du runtime (UTC sur Cloud Functions / CI) → mauvaise heure.
+ * On compare en horloge murale Europe/Paris, alignée sur le fetch.
+ */
+function pickHourlyReading(wxJson, kickoff, timeZone = OPEN_METEO_TZ) {
   const hourly = wxJson && wxJson.hourly;
   const times = hourly && hourly.time;
   if (!Array.isArray(times) || !times.length) return null;
@@ -690,14 +723,21 @@ function pickHourlyReading(wxJson, kickoff) {
   const windSpeed = hourly.wind_speed_10m;
   const windDir = hourly.wind_direction_10m;
 
+  const targetMin = wallClockMinutes(wallClockInTimeZone(kickoff, timeZone));
   let bestIdx = 0;
   let bestDiff = Number.POSITIVE_INFINITY;
   for (let i = 0; i < times.length; i += 1) {
     const raw = times[i] != null ? String(times[i]) : '';
     if (!raw) continue;
-    const t = new Date(raw);
-    if (Number.isNaN(t.getTime())) continue;
-    const diff = Math.abs(t.getTime() - kickoff.getTime());
+    let tMin = wallClockMinutes(raw);
+    if (tMin == null) {
+      // Déjà Z / offset explicite → instant réel.
+      const t = new Date(raw);
+      if (Number.isNaN(t.getTime()) || targetMin == null) continue;
+      tMin = wallClockMinutes(wallClockInTimeZone(t, timeZone));
+    }
+    if (tMin == null || targetMin == null) continue;
+    const diff = Math.abs(tMin - targetMin);
     if (diff < bestDiff) {
       bestDiff = diff;
       bestIdx = i;
