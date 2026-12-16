@@ -85,6 +85,9 @@ class _DvcrPipDockState extends State<DvcrPipDock> {
           bottom: bottom - _drag.dy,
           left: spot.right ? null : DvcrPipDock.edge + _drag.dx,
           right: spot.right ? DvcrPipDock.edge - _drag.dx : null,
+          // Toujours monter [child] (même opaque à 0) : le lecteur YouTube DVCR
+          // TV se reparent via GlobalKey page ↔ mini ; un SizedBox.shrink
+          // détruisait la WebView et coupait la lecture au changement d’onglet.
           child: IgnorePointer(
             ignoring: !widget.visible,
             child: AnimatedSlide(
@@ -94,19 +97,24 @@ class _DvcrPipDockState extends State<DvcrPipDock> {
               child: AnimatedOpacity(
                 opacity: widget.visible ? 1 : 0,
                 duration: const Duration(milliseconds: 220),
-                child: widget.visible
-                    ? LayoutBuilder(
-                        builder: (context, _) => GestureDetector(
-                          onPanStart: (_) => setState(() => _dragging = true),
-                          onPanUpdate: (d) => setState(() => _drag += d.delta),
-                          onPanEnd: (d) {
-                            final box = context.findRenderObject() as RenderBox?;
+                child: LayoutBuilder(
+                  builder: (context, _) => GestureDetector(
+                    onPanStart: widget.visible
+                        ? (_) => setState(() => _dragging = true)
+                        : null,
+                    onPanUpdate: widget.visible
+                        ? (d) => setState(() => _drag += d.delta)
+                        : null,
+                    onPanEnd: widget.visible
+                        ? (d) {
+                            final box =
+                                context.findRenderObject() as RenderBox?;
                             _end(d, screen, box?.size.width ?? 0, spot);
-                          },
-                          child: widget.child,
-                        ),
-                      )
-                    : const SizedBox.shrink(),
+                          }
+                        : null,
+                    child: widget.child,
+                  ),
+                ),
               ),
             ),
           ),

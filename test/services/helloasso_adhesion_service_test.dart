@@ -220,6 +220,23 @@ void main() {
         contains('utm_medium=support_banner'),
       );
     });
+
+    test('motm support URL uses formulaires/2 fallback + utm_medium', () {
+      final url = cfg(support: '').buildMotmSupportTrackedUrl();
+      expect(
+        url,
+        contains(
+          'helloasso.com/associations/drapeau-vert-carton-rouge/formulaires/2',
+        ),
+      );
+      expect(url, contains('utm_medium=motm_vote'));
+      expect(url, contains('utm_source=dvcr_app'));
+
+      final customUrl = cfg(support: 'https://www.helloasso.com/custom-soutien')
+          .buildMotmSupportTrackedUrl();
+      expect(customUrl, contains('custom-soutien'));
+      expect(customUrl, contains('utm_medium=motm_vote'));
+    });
   });
 
   group('HelloAssoAdhesionService imported amount label', () {

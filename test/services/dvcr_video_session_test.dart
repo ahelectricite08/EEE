@@ -201,4 +201,30 @@ void main() {
     expect(embed.video, isNull);
     expect(DvcrYoutubeEmbed.instance.videoId, isNull);
   });
+
+  test('iframe : quitter DVCR TV en lecture → mini sans couper', () async {
+    final embed = DvcrVideoSession(
+      embedPlayback: true,
+      podcast: podcast,
+      persistProgress: false,
+    );
+    embed.attachFull();
+    await embed.play(_v('a'));
+    expect(embed.isPlaying, isTrue);
+
+    embed.detachFull();
+    expect(embed.mode, DvcrVideoMode.mini);
+    expect(embed.showMini, isTrue);
+    await Future<void>.delayed(Duration.zero);
+    expect(embed.isPlaying, isTrue);
+
+    await embed.togglePlay();
+    expect(embed.isPlaying, isFalse);
+    embed.attachFull();
+    embed.detachFull();
+    await Future<void>.delayed(Duration.zero);
+    expect(embed.isPlaying, isFalse);
+
+    await embed.close();
+  });
 }

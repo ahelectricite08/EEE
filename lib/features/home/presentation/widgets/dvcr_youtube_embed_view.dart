@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dvcr/services/dvcr_video_session.dart';
 import 'package:dvcr/services/dvcr_youtube_embed.dart';
 import 'package:flutter/material.dart';
@@ -12,7 +14,7 @@ enum DvcrYoutubePlace { page, mini }
 
 /// Iframe YouTube sans chrome DVCR par-dessus. Le noir autour est seulement
 /// le fond du lecteur, le temps que la WebView se dessine.
-class DvcrYoutubeEmbedView extends StatelessWidget {
+class DvcrYoutubeEmbedView extends StatefulWidget {
   final DvcrYoutubePlace place;
   final DvcrVideoSession session;
 
@@ -23,13 +25,59 @@ class DvcrYoutubeEmbedView extends StatelessWidget {
   });
 
   @override
+  State<DvcrYoutubeEmbedView> createState() => _DvcrYoutubeEmbedViewState();
+}
+
+class _DvcrYoutubeEmbedViewState extends State<DvcrYoutubeEmbedView> {
+  bool _wasHere = false;
+
+  bool _isHere() {
+    final onPage = widget.session.mode != DvcrVideoMode.mini;
+    return widget.place == DvcrYoutubePlace.page ? onPage : !onPage;
+  }
+
+  void _onSession() {
+    final here = _isHere();
+    if (here && !_wasHere && widget.session.isPlaying) {
+      // Reparent page → mini : YouTube coupe souvent ; relancer une fois monté.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_isHere() || !widget.session.isPlaying) return;
+        unawaited(DvcrYoutubeEmbed.instance.resume());
+      });
+    }
+    _wasHere = here;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _wasHere = _isHere();
+    widget.session.addListener(_onSession);
+  }
+
+  @override
+  void didUpdateWidget(covariant DvcrYoutubeEmbedView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      oldWidget.session.removeListener(_onSession);
+      widget.session.addListener(_onSession);
+      _wasHere = _isHere();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.session.removeListener(_onSession);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final embed = DvcrYoutubeEmbed.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([session, embed]),
+      listenable: Listenable.merge([widget.session, embed]),
       builder: (context, _) {
-        final onPage = session.mode != DvcrVideoMode.mini;
-        final here = place == DvcrYoutubePlace.page ? onPage : !onPage;
+        final here = _isHere();
         final controller = embed.controller;
         if (!here || controller == null) {
           return const ColoredBox(color: Color(0xFF000000));

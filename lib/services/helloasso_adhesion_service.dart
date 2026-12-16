@@ -96,6 +96,10 @@ class HelloAssoAdhesionConfig {
   static const String splashStorageFolder = 'adhesion_splash';
   static const int splashMaxFileBytes = 1536 * 1024;
 
+  /// Checkout soutien HelloAsso (formulaires/2) — fallback si config vide.
+  static const String defaultSupportCheckoutUrl =
+      'https://www.helloasso.com/associations/drapeau-vert-carton-rouge/formulaires/2';
+
   static final DateTime defaultExpiresAt =
       DateTime.utc(2027, 6, 1, 21, 59, 59);
 
@@ -381,6 +385,17 @@ class HelloAssoAdhesionConfig {
     return buildTrackedUrl(
       urlOverride: helloAssoSupportUrl,
       mediumOverride: 'support_banner',
+    );
+  }
+
+  /// CTA post-vote Homme du match → HelloAsso (UTM `motm_vote`).
+  String buildMotmSupportTrackedUrl() {
+    final base = canOpenSupport
+        ? helloAssoSupportUrl.trim()
+        : defaultSupportCheckoutUrl;
+    return buildTrackedUrl(
+      urlOverride: base,
+      mediumOverride: 'motm_vote',
     );
   }
 }

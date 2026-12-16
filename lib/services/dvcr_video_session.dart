@@ -94,6 +94,9 @@ class DvcrVideoSession extends ChangeNotifier with WidgetsBindingObserver {
   bool _podcastWasPlaying = false;
   bool _listening = false;
   bool _wasPlaying = false;
+  /// Intention utilisateur : continuer après handoff page → mini (YouTube /
+  /// TickerMode coupent souvent le décodeur sans tap pause).
+  bool _wantsPlaying = false;
   Timer? _releaseTimer;
 
   VideoModel? get video => _video;
@@ -126,10 +129,12 @@ class DvcrVideoSession extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     _setMode(DvcrVideoMode.mini);
+    if (_wantsPlaying) _scheduleResumeAfterHandoff();
   }
 
   /// Lance [v] (ou reprend si c’est déjà elle). Arrête le podcast.
   Future<void> play(VideoModel v) async {
+    _wantsPlaying = true;
     if (embedPlayback) {
       await _playEmbed(v);
       return;
@@ -153,9 +158,11 @@ class DvcrVideoSession extends ChangeNotifier with WidgetsBindingObserver {
     if (embedPlayback) {
       if (_video == null) return;
       if (_embedPlaying) {
+        _wantsPlaying = false;
         await DvcrYoutubeEmbed.instance.pause();
         _embedPlaying = false;
       } else {
+        _wantsPlaying = true;
         await _stopPodcast();
         await DvcrYoutubeEmbed.instance.resume();
         _embedPlaying = true;
@@ -166,14 +173,17 @@ class DvcrVideoSession extends ChangeNotifier with WidgetsBindingObserver {
     final v = _video;
     if (v == null) return;
     if (_phase == DvcrVideoPhase.released || _phase == DvcrVideoPhase.failed) {
+      _wantsPlaying = true;
       await _load(v);
       return;
     }
     final c = _controller;
     if (c == null || !c.value.isInitialized) return;
     if (c.value.isPlaying) {
+      _wantsPlaying = false;
       await c.pause();
     } else {
+      _wantsPlaying = true;
       await _stopPodcast();
       await c.play();
     }
@@ -194,6 +204,7 @@ class DvcrVideoSession extends ChangeNotifier with WidgetsBindingObserver {
   /// Un autre lecteur (Shorts) prend la main : pause en gardant la position ;
   /// une vidéo encore en chargement est abandonnée (elle démarrerait par-dessus).
   Future<void> yieldToOtherPlayer() async {
+    _wantsPlaying = false;
     if (embedPlayback) {
       await pause();
       return;
@@ -228,6 +239,7 @@ class DvcrVideoSession extends ChangeNotifier with WidgetsBindingObserver {
     if (embedPlayback) DvcrYoutubeEmbed.instance.clear();
     _embedPlaying = false;
     _embedMuted = false;
+    _wantsPlaying = false;
     await _teardown(persist: true);
     if (!isCurrent(v)) return;
     _video = null;
@@ -241,6 +253,7 @@ class DvcrVideoSession extends ChangeNotifier with WidgetsBindingObserver {
     if (embedPlayback) DvcrYoutubeEmbed.instance.clear();
     _embedPlaying = false;
     _embedMuted = false;
+    _wantsPlaying = false;
     await _teardown(persist: true);
     _video = null;
     _resumeAt = Duration.zero;
@@ -248,6 +261,32 @@ class DvcrVideoSession extends ChangeNotifier with WidgetsBindingObserver {
     _mode = DvcrVideoMode.none;
     _unlisten();
     notifyListeners();
+  }
+
+  void _scheduleResumeAfterHandoff() {
+    void go() => unawaited(_resumeAfterSurfaceHandoff());
+    scheduleMicrotask(go);
+    WidgetsBinding.instance.addPostFrameCallback((_) => go());
+  }
+
+  /// YouTube / TickerMode coupent souvent au reparent page → mini : on relance
+  /// si l’utilisateur n’a pas mis pause.
+  Future<void> _resumeAfterSurfaceHandoff() async {
+    if (_mode != DvcrVideoMode.mini || !_wantsPlaying || _video == null) return;
+    if (embedPlayback) {
+      await DvcrYoutubeEmbed.instance.resume();
+      if (_mode != DvcrVideoMode.mini || !_wantsPlaying) return;
+      if (!_embedPlaying) {
+        _embedPlaying = true;
+        notifyListeners();
+      }
+      return;
+    }
+    final c = _controller;
+    if (c == null || !c.value.isInitialized) return;
+    if (c.value.isPlaying) return;
+    await _stopPodcast();
+    await c.play();
   }
 
   // ── Chargement ────────────────────────────────────────────────────────────

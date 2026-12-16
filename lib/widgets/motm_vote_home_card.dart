@@ -15,6 +15,7 @@ import '../services/sedan_squad_service.dart';
 import '../theme/app_colors.dart';
 import 'dvcr_network_image.dart';
 import 'live_interaction_card_ui.dart';
+import 'motm_dvcr_support.dart';
 import 'xi_mini_pitch.dart';
 
 const _kGold = Color(0xFFC8A436);
@@ -105,9 +106,7 @@ class _MotmVoteHomeCardState extends State<MotmVoteHomeCard> {
     try {
       await MotmVoteService.castVote(candidateId: candidateId);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ton vote a bien été enregistré.')),
-      );
+      await showMotmDvcrSupportSheet(context);
     } on StateError catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -521,6 +520,12 @@ class _MotmVoteHomeCardState extends State<MotmVoteHomeCard> {
                                   onTap: () => _vote(candidateId),
                                 );
                               }),
+                            if (selectedCandidateId.isNotEmpty &&
+                                !MotmVoteService.isSedanMotmTeam(
+                                  widget.liveData,
+                                  selectedTeam,
+                                ))
+                              const MotmDvcrSupportStrip(),
                           ],
                         );
                       },
@@ -813,6 +818,7 @@ class _MotmSedanCandidateGrid extends StatelessWidget {
               color: AppColorsLight.textMuted,
             ),
           ),
+          const MotmDvcrSupportStrip(),
         ],
       ],
     );
