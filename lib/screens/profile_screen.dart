@@ -23,6 +23,7 @@ import '../widgets/live_match_quick_panel.dart';
 import '../widgets/powered_by_partner_image.dart';
 import 'admin/tabs/direct/direct_poste_desk.dart';
 import 'admin_web_screen.dart';
+import 'previews/pack_stade_tcg_preview.dart';
 import 'benevole/benevole_space_screen.dart';
 import 'notifications/notifications_center_screen.dart';
 import 'profile/favorite_team_calendar_row.dart';
@@ -301,7 +302,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _roles.contains(UserRole.admin) || _role == UserRole.admin;
     final showBenevole = _benevoleEnabled && (isTeamDvcr || isDvcrAdmin);
     final showBenevoleDesk = canManageBenevoleDesk(_roles);
-    final staffTools = _staffTools(liveDesk);
+    final staffTools = _staffTools(liveDesk, isDvcrAdmin: isDvcrAdmin);
     String? staffTitle;
     if (showAdmin ||
         showSendNotif ||
@@ -358,7 +359,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget? _staffTools(DirectPosteDesk liveDesk) {
+  Widget? _staffTools(
+    DirectPosteDesk liveDesk, {
+    required bool isDvcrAdmin,
+  }) {
     final children = <Widget>[
       if (UserService.canSeeMatchSheetShare(_roles))
         const MatchSheetSharePlate(),
@@ -374,6 +378,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           showStoryKit: liveDesk.allows(DirectLivePart.stories),
         ),
       if (_role == UserRole.admin) const _ReportsSection(),
+      // Preview TCG — tous les comptes avec rôle admin.
+      if (isDvcrAdmin || _roles.contains(UserRole.admin))
+        const PackStadeTcgPreviewPlate(),
     ];
     if (children.isEmpty) return null;
     return Column(

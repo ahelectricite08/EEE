@@ -5,9 +5,10 @@ import 'package:url_launcher/url_launcher.dart';
 import '../navigation/app_store_safe_mode.dart';
 import '../services/helloasso_adhesion_service.dart';
 
-const _kInk = Color(0xFF041612);
-const _kGreenDeep = Color(0xFF062921);
-const _kGreenMid = Color(0xFF0B3D32);
+/// Vert CSSA / Sedan (même token que [AppColors.green] / homeGreen).
+const _kCssaGreen = Color(0xFF0A4438);
+const _kCssaGreenDeep = Color(0xFF062921);
+const _kCssaGreenLift = Color(0xFF167A5F);
 const _kGold = Color(0xFFC8A436);
 const _kIvory = Color(0xFFF4F0E6);
 
@@ -49,7 +50,7 @@ class _MotmDvcrSupportSheet extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.fromLTRB(12, 0, 12, 12 + bottom),
         child: Material(
-          color: _kInk,
+          color: _kCssaGreen,
           elevation: 12,
           shadowColor: Colors.black54,
           borderRadius: BorderRadius.circular(28),
@@ -59,8 +60,8 @@ class _MotmDvcrSupportSheet extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [_kGreenDeep, _kInk, _kGreenMid],
-                stops: [0, 0.55, 1],
+                colors: [_kCssaGreenLift, _kCssaGreen, _kCssaGreenDeep],
+                stops: [0, 0.45, 1],
               ),
             ),
             child: Padding(
@@ -104,8 +105,7 @@ class _MotmDvcrSupportSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Soutiens-nous.\n'
-                    'C’est ce qui fait tenir le direct, le projet, et la suite.',
+                    'Merci pour votre soutien.',
                     textAlign: TextAlign.center,
                     style: GoogleFonts.inter(
                       fontSize: 14,
@@ -122,7 +122,7 @@ class _MotmDvcrSupportSheet extends StatelessWidget {
                     },
                     style: FilledButton.styleFrom(
                       backgroundColor: _kGold,
-                      foregroundColor: _kGreenDeep,
+                      foregroundColor: _kCssaGreenDeep,
                       elevation: 0,
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       shape: RoundedRectangleBorder(
@@ -130,7 +130,7 @@ class _MotmDvcrSupportSheet extends StatelessWidget {
                       ),
                     ),
                     child: Text(
-                      'SOUTIENS-NOUS',
+                      'SOUTENIR DVCR',
                       style: GoogleFonts.inter(
                         fontSize: 15,
                         fontWeight: FontWeight.w900,
@@ -172,7 +172,7 @@ class MotmDvcrSupportStrip extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.only(top: 12),
         child: Material(
-          color: _kGreenDeep,
+          color: _kCssaGreen,
           borderRadius: BorderRadius.circular(16),
           child: InkWell(
             onTap: () => openMotmDvcrSupportCheckout(),
@@ -196,7 +196,7 @@ class MotmDvcrSupportStrip extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Soutiens-nous — ça fait tenir le projet.',
+                          'Merci pour votre soutien.',
                           style: GoogleFonts.inter(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,

@@ -6,6 +6,7 @@ import 'app_store_safe_mode_admin_section.dart';
 import 'app_version_admin_section.dart';
 import 'extra_admin_sections.dart';
 import 'fff_season_settings_panel.dart';
+import 'pack_stade_tcg_admin_section.dart';
 import 'season_lifecycle_admin_section.dart';
 
 class SettingsTab extends StatelessWidget {
@@ -19,6 +20,13 @@ class SettingsTab extends StatelessWidget {
       icon: Icons.settings_rounded,
       accent: AdminModuleColors.administration,
       items: [
+        AdminInteriorItem(
+          title: 'Cartes TCG · Saison 2026-2027',
+          subtitle: 'Preview boosters & collection (admin).',
+          icon: Icons.style_rounded,
+          group: 'Preview',
+          child: PackStadeTcgAdminSection(),
+        ),
         AdminInteriorItem(
           title: 'Passage App Store',
           subtitle: 'Mode review : masquer dons, adhésion, contenus sensibles.',

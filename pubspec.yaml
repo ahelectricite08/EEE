@@ -3,7 +3,7 @@ description: "DVCR - Drapeau Vert Carton Rouge. Application mobile moderne pour 
 
 publish_to: 'none'
 
-version: 1.1.9+104
+version: 1.1.9+105
 # Marketing version must be higher than the last App Store–approved train (1.1.8 is closed).
 # Increment +N on every TestFlight upload; bump x.y.z when Apple closes the train.
 
@@ -75,6 +75,9 @@ dependencies:
   # Un match : feuille Calendrier. Saison favorite : écriture native + mise à jour.
   add_2_calendar: ^3.0.1
   device_calendar: ^4.3.3
+  flutter_animate: ^4.5.2
+  holo_card: ^0.1.0
+  smooth_page_indicator: ^3.0.0
 
 dev_dependencies:
   flutter_test:
@@ -107,6 +110,7 @@ flutter:
   # Assets DVCR
   assets:
     - assets/images/
+    - assets/images/tcg/
     - assets/sounds/
     - assets/avatars/
     - assets/league_avatars/
